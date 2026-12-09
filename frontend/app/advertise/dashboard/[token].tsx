@@ -5,6 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Palette } from '../../../constants/Colors';
 import { useTheme, useThemedStyles } from '../../../lib/theme';
+import AdExportButton from '../../../components/AdExportButton';
 import { adsApi, AdsApiError, MyCampaign, CampaignStatus } from '../../../lib/adsApi';
 import VideoPlayer from '../../../components/VideoPlayer';
 import RankedBarChart from '../../../components/charts/RankedBarChart';
@@ -111,6 +112,7 @@ export default function AdvertiserPanelScreen() {
           <Text style={styles.headerTitle}>{t('ads.panel.title')}</Text>
           {campaign && campaign.status !== 'awaiting_content' && (
             <View style={styles.headerActions}>
+              <AdExportButton urlFor={(format) => adsApi.myCampaignExportUrl(token, format, groupBy)} />
               <TouchableOpacity
                 style={styles.actionPill}
                 onPress={() => router.push(`/advertise/dashboard/edit/${token}` as any)}

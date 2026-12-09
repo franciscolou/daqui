@@ -25,6 +25,10 @@ def get_db():
 
 def suspension_message(user: User) -> str:
     """Mensagem exibida quando a conta está suspensa (login bloqueado ou sessão encerrada)."""
+    # Conta excluída (pela moderação ou pelo próprio usuário — ver
+    # services/user.py::_anonymize) também fica "suspensa" pra sempre.
+    if (user.suspension_reason or "").startswith("Conta excluída"):
+        return "Esta conta foi excluída."
     if user.suspended_until is None:
         return "Sua conta foi suspensa por tempo indeterminado. Entre em contato com o suporte para mais informações."
     until = user.suspended_until

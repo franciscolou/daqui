@@ -6,11 +6,14 @@ import {
   buildLeafletHtml,
   LeafletHtmlOptions,
   MapBounds,
+  MapFlyTo,
   MAP_MESSAGE_TYPE,
 } from './leafletHtml';
 
 export interface LeafletMapProps extends LeafletHtmlOptions {
-  onSelectMarker?: (id: string) => void;
+  // `fromCard`: veio do clique no balão do pin (não no pin em si) — a tela
+  // cheia do mapa usa isso pra separar "selecionar" de "abrir o post".
+  onSelectMarker?: (id: string, info: { fromCard: boolean }) => void;
   onPick?: (coords: { latitude: number; longitude: number }) => void;
   // Disparado a cada pan/zoom (e uma vez ao carregar) com a área realmente
   // visível — ver (tabs)/map.tsx, que rebusca posts/anúncios por esse recorte
@@ -21,6 +24,8 @@ export interface LeafletMapProps extends LeafletHtmlOptions {
   // posts agrupados ali, pra tela listar embaixo do mapa em vez de abrir um
   // post só.
   onSelectStack?: (ids: string[]) => void;
+  // Move a câmera sem recriar o mapa (preserva pins/estado) — ver MapFlyTo.
+  flyTo?: MapFlyTo | null;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -30,6 +35,7 @@ export default function LeafletMap({
   onPick,
   onBoundsChange,
   onSelectStack,
+  flyTo,
   style,
   ...options
 }: LeafletMapProps) {
@@ -49,6 +55,7 @@ export default function LeafletMap({
     options.pickable,
     options.pickedLocation?.latitude,
     options.pickedLocation?.longitude,
+    options.cardHint,
     appearance,
   ]);
 
@@ -69,6 +76,13 @@ export default function LeafletMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [JSON.stringify(options.markers)]);
 
+  useEffect(() => {
+    if (!flyTo) return;
+    webviewRef.current?.injectJavaScript(
+      `window.daquiFlyTo && window.daquiFlyTo(${JSON.stringify(flyTo)}); true;`,
+    );
+  }, [flyTo]);
+
   return (
     <WebView
       ref={webviewRef}
@@ -83,7 +97,7 @@ export default function LeafletMap({
           if (data?.type !== MAP_MESSAGE_TYPE) return;
           if (data.bounds) onBoundsChange?.(data.bounds);
           else if (data.stackIds) onSelectStack?.(data.stackIds.map(String));
-          else if (data.id) onSelectMarker?.(String(data.id));
+          else if (data.id) onSelectMarker?.(String(data.id), { fromCard: !!data.card });
           else if (data.latitude != null && data.longitude != null) {
             onPick?.({ latitude: data.latitude, longitude: data.longitude });
           }

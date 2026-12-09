@@ -15,11 +15,16 @@ import MobileMenu from './MobileMenu';
 export default function FeedLayout({
   children,
   showMobileMenu = true,
+  hideRightSidebar = false,
 }: {
   children: React.ReactNode;
   // Telas que já têm ações no topo (ex.: um botão de criar) podem esconder o
   // FAB do menu para ele não colidir com seus próprios botões.
   showMobileMenu?: boolean;
+  // Telas que precisam de mais largura (ex.: o Mapa) absorvem a coluna de
+  // widgets: o centro cresce pra ocupar a região dela, e a largura total
+  // continua a mesma — a barra esquerda não muda de posição entre telas.
+  hideRightSidebar?: boolean;
 }) {
   const { width } = useWindowDimensions();
   const isWide = width >= WIDE;
@@ -32,10 +37,12 @@ export default function FeedLayout({
           <ScrollView style={styles.leftCol} showsVerticalScrollIndicator={false}>
             <LeftSidebar />
           </ScrollView>
-          <View style={styles.centerCol}>{children}</View>
-          <ScrollView style={styles.rightCol} showsVerticalScrollIndicator={false}>
-            <RightSidebar />
-          </ScrollView>
+          <View style={[styles.centerCol, hideRightSidebar && styles.centerColFull]}>{children}</View>
+          {!hideRightSidebar && (
+            <ScrollView style={styles.rightCol} showsVerticalScrollIndicator={false}>
+              <RightSidebar />
+            </ScrollView>
+          )}
         </View>
       ) : (
         <View style={styles.mobileBody}>{children}</View>
@@ -63,6 +70,8 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     borderRightWidth: StyleSheet.hairlineWidth,
     borderRightColor: Colors.border,
   },
+  // 640 (centro) + 280 (coluna direita).
+  centerColFull: { width: 920 },
   rightCol: { width: 280, flexShrink: 0, backgroundColor: Colors.background },
   mobileBody: { flex: 1, backgroundColor: Colors.surface },
 });

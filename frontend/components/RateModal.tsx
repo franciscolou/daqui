@@ -40,7 +40,10 @@ export default function RateModal({ visible, onClose }: { visible: boolean; onCl
 const makeStyles = (Colors: Palette) => StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(15,23,42,0.45)',
+    // Fundo bem escuro (+ blur na web) pra o card se destacar do conteúdo
+    // atrás — com 45% ele se misturava com a página, sobretudo no tema escuro.
+    backgroundColor: 'rgba(2,6,23,0.78)',
+    backdropFilter: 'blur(3px)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
@@ -52,6 +55,8 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     backgroundColor: Colors.surface,
     borderRadius: 20,
     padding: 18,
+    borderWidth: 1,
+    borderColor: Colors.border,
     ...Colors.shadow.lg,
   },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },

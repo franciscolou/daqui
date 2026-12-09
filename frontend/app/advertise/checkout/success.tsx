@@ -2,7 +2,8 @@ import { View, Text, StyleSheet, TouchableOpacity, Platform, Share } from 'react
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useAuth } from '../../../lib/auth';
 import { Palette } from '../../../constants/Colors';
 import { useTheme, useThemedStyles } from '../../../lib/theme';
 import { useT } from '../../../lib/i18n';
@@ -13,6 +14,12 @@ export default function CheckoutSuccessScreen() {
   const { t } = useT();
   const { token } = useLocalSearchParams<{ token?: string }>();
   const [copied, setCopied] = useState(false);
+  // Primeira campanha contratada: recarrega o usuário pra sidebar já trocar
+  // "Anuncie conosco" por "Meus anúncios" (user.hasAdCampaigns, /auth/me).
+  const { signedIn, refresh } = useAuth();
+  useEffect(() => {
+    if (signedIn) refresh().catch(() => {});
+  }, [signedIn, refresh]);
 
   const panelPath = token ? `/advertise/dashboard/${token}` : '';
   const panelUrl =

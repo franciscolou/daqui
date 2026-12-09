@@ -1,13 +1,14 @@
 from fastapi import APIRouter
 
 from app.controllers import report
+from app.core.rate_limit import rate_limit
 from app.schemas.attachment import AttachmentItem
 from app.schemas.report import ReportAdminOut, ReportOut, ReportStats
 
 # App Daqui (usuário): denunciar posts, comentários ou perfis.
 router = APIRouter(prefix="/reports", tags=["reports"])
-router.post("/attachments", response_model=AttachmentItem)(report.upload_attachment)
-router.post("/", response_model=ReportOut, status_code=201)(report.submit_report)
+router.post("/attachments", response_model=AttachmentItem, dependencies=[rate_limit("uploads")])(report.upload_attachment)
+router.post("/", response_model=ReportOut, status_code=201, dependencies=[rate_limit("reports.create")])(report.submit_report)
 
 # App de moderação: rotas restritas a moderadores.
 admin_router = APIRouter(prefix="/admin/reports", tags=["moderation"])

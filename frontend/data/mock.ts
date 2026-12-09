@@ -49,6 +49,7 @@ export interface User {
   locked?: boolean;           // perfil de outro bairro: só nome, @username, foto e nº de posts
   twoFactorEnabled?: boolean; // só presente em /auth/me (conta do próprio usuário)
   hasPassword?: boolean;      // false = conta via Google que nunca definiu senha própria; só em /auth/me
+  hasAdCampaigns?: boolean;   // já contratou anúncio com este e-mail ("Meus anúncios" na sidebar); só em /auth/me
   pendingNotice?: string;     // aviso de moderação (post/comentário removido), só em /auth/me
   email?: string;             // só presente em /auth/me — usado p/ escopar "Meus anúncios" no ads-backend
   // Privacidade e preferências de notificação — só presentes em /auth/me (tela Configurações).
@@ -69,6 +70,13 @@ export interface PostMedia {
   type: 'image' | 'video';
 }
 
+// Tipo de evento ("Esporte", "Shows"...) — tag criada pelos próprios usuários.
+export interface EventTypeRef {
+  id: number;
+  name: string;
+  color: string; // "#RRGGBB", sorteada pelo backend na criação do tipo
+}
+
 export interface Post {
   id: string;
   // Identificador de URL (estilo Twitter, opaco) — usado em /post/{username}/status/{publicId}
@@ -84,6 +92,8 @@ export interface Post {
   likesCount: number;
   commentsCount: number;
   sharesCount: number;
+  // Pessoas distintas que viram o post (ver lib/postImpressions.ts).
+  impressionsCount?: number;
   neighborhood: string;
   distance: string;
   latitude?: number;          // coordenadas do local do post (quando validado no bairro)
@@ -107,6 +117,8 @@ export interface Post {
   eventDates?: string[];      // ISO YYYY-MM-DD, um ou mais dias (evento)
   allDay?: boolean;           // evento o dia inteiro
   eventTime?: string;         // "HH:MM" quando não é o dia inteiro
+  eventEndTime?: string;      // "HH:MM" opcional — fim do evento
+  eventTypes?: EventTypeRef[]; // tipos (tags dos usuários) — só eventos
   placeName?: string;         // recomendação: nome do local
   location?: string;          // texto livre (evento, recomendação, venda, perdidos)
   price?: number;             // venda: preço em R$
@@ -499,6 +511,13 @@ export const CATEGORY_LABELS: Record<PostCategory, string> = {
   perdidos: 'Perdidos',
   enquete: 'Enquete',
 };
+
+// Categorias que podem aparecer como pin no mapa — e por isso as do filtro
+// de lá. Todas menos Enquete (sem local): hoje só alguns formulários pedem
+// local, mas posts mais antigos de outras categorias também têm coordenadas.
+export const MAP_CATEGORIES: PostCategory[] = [
+  'evento', 'recomendacao', 'venda', 'perdidos', 'seguranca', 'aviso', 'geral', 'pets', 'ajuda',
+];
 
 export const CATEGORY_ICONS: Record<PostCategory, string> = {
   geral: 'chatbubbles',

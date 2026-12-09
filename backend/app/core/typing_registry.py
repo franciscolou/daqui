@@ -30,6 +30,15 @@ def set_group_typing(group_id: int, from_id: int) -> None:
     _group_typing[(group_id, from_id)] = datetime.now(timezone.utc)
 
 
+def clear_dm_typing(from_id: int, to_id: int) -> None:
+    """Mensagem enviada: o remetente parou de digitar (sem esperar o TTL)."""
+    _dm_typing.pop((from_id, to_id), None)
+
+
+def clear_group_typing(group_id: int, from_id: int) -> None:
+    _group_typing.pop((group_id, from_id), None)
+
+
 def typing_to(user_id: int) -> list[int]:
     """Quem está digitando para `user_id` agora, numa DM."""
     return [

@@ -9,6 +9,7 @@ import { DESKTOP_BREAKPOINT } from '../../../constants/config';
 import { useTheme, useThemedStyles, useThemeMode } from '../../../lib/theme';
 import { useAuth } from '../../../lib/auth';
 import { goBack } from '../../../lib/navigation';
+import AdExportButton from '../../../components/AdExportButton';
 import { adsApi, AdFormat, CampaignSeries, CampaignSummary, MyCampaignsAnalytics } from '../../../lib/adsApi';
 import TimeseriesChart from '../../../components/charts/TimeseriesChart';
 import RankedBarChart from '../../../components/charts/RankedBarChart';
@@ -128,18 +129,26 @@ export default function MyCampaignsDashboard() {
       .finally(() => setMasterLoaded(true));
   }, [email]);
 
+  // Recorte atual (chips de campanha > filtro de status) — o mesmo vai pra
+  // exportação, pra o arquivo bater com o que está na tela.
+  const filterIds = useMemo(
+    () =>
+      selectedIds.length > 0
+        ? selectedIds
+        : statusFilter === 'all' ? [] : allCampaigns.filter((c) => c.status === statusFilter).map((c) => c.id),
+    [selectedIds, statusFilter, allCampaigns],
+  );
+
   useEffect(() => {
     if (!email || !masterLoaded) return;
-    const ids = selectedIds.length > 0
-      ? selectedIds
-      : statusFilter === 'all' ? [] : allCampaigns.filter((c) => c.status === statusFilter).map((c) => c.id);
+    const ids = filterIds;
     setLoading(true);
     setError(false);
     adsApi.getMyCampaignsAnalytics(email, { campaignIds: ids.length ? ids : undefined })
       .then(setAnalytics)
       .catch(() => setError(true))
       .finally(() => setLoading(false));
-  }, [email, masterLoaded, allCampaigns, statusFilter, selectedIds]);
+  }, [email, masterLoaded, filterIds]);
 
   const toggleCampaign = (id: number) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -207,6 +216,13 @@ export default function MyCampaignsDashboard() {
               </Text>
             )}
           </View>
+          {!!email && allCampaigns.length > 0 && (
+            <AdExportButton
+              urlFor={(format) =>
+                adsApi.myCampaignsExportUrl(email, format, { campaignIds: filterIds.length ? filterIds : undefined })
+              }
+            />
+          )}
           {isWide && allCampaigns.length > 0 && (
             <TouchableOpacity activeOpacity={0.85} onPress={() => router.push('/advertise')}>
               <LinearGradient colors={Colors.gradient.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.headerCta}>

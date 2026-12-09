@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.core.deps import get_current_moderator, get_current_user, get_db
 from app.models.user import User
 from app.schemas.user import (
+    AccountDeleteIn,
     AvatarUpdate,
     CoverUpdate,
     NeighborhoodStats,
@@ -127,6 +128,14 @@ def admin_unsuspend_user(
     _mod: User = Depends(get_current_moderator),
 ) -> UserAdminOut:
     return user.admin_unsuspend(db, user_id, _mod)
+
+
+def delete_me(
+    payload: AccountDeleteIn,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> None:
+    user.delete_own_account(db, current_user, payload)
 
 
 def admin_delete_user(

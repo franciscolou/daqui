@@ -6,8 +6,16 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 cleanup() {
   echo ""
   echo "Encerrando..."
-  kill "$BACKEND_PID" "$FRONTEND_PID" "$MODERATOR_PID" "$ADS_ADMIN_PID" 2>/dev/null
-  wait "$BACKEND_PID" "$FRONTEND_PID" "$MODERATOR_PID" "$ADS_ADMIN_PID" 2>/dev/null
+  # PIDs podem não existir ainda se o script falhou antes de subir tudo
+  # (ex.: Docker indisponível) — com `set -u` isso quebrava o próprio cleanup.
+  local pids=()
+  for pid in "${BACKEND_PID:-}" "${FRONTEND_PID:-}" "${MODERATOR_PID:-}" "${ADS_ADMIN_PID:-}"; do
+    [[ -n "$pid" ]] && pids+=("$pid")
+  done
+  if ((${#pids[@]})); then
+    kill "${pids[@]}" 2>/dev/null || true
+    wait "${pids[@]}" 2>/dev/null || true
+  fi
 }
 trap cleanup EXIT INT TERM
 

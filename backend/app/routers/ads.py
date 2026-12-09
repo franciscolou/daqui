@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.controllers import ad
+from app.core.rate_limit import rate_limit
 from app.schemas.ad import (
     AdCommentOut,
     AdOut,
@@ -10,7 +11,6 @@ from app.schemas.ad import (
     CheckoutResponse,
     CreativeOut,
     GlobalAnalyticsOut,
-    HasCampaignsOut,
     MediaUploadOut,
     MyCampaignOut,
     QuoteResponse,
@@ -22,8 +22,8 @@ from app.schemas.ad_settings import AdSettingsOut
 router = APIRouter(prefix="/ads", tags=["ads"])
 router.get("/plans", response_model=list[AdPlanOut])(ad.list_plans)
 router.post("/quote", response_model=QuoteResponse)(ad.quote)
-router.post("/checkout", response_model=CheckoutResponse)(ad.checkout)
-router.post("/media", response_model=MediaUploadOut, status_code=201)(ad.upload_media)
+router.post("/checkout", response_model=CheckoutResponse, dependencies=[rate_limit("ads.checkout", per_ip=True)])(ad.checkout)
+router.post("/media", response_model=MediaUploadOut, status_code=201, dependencies=[rate_limit("uploads", per_ip=True)])(ad.upload_media)
 router.post("/webhook/asaas")(ad.asaas_webhook)
 router.get("/active/{format}", response_model=AdOut | None)(ad.get_active_ad)
 # Rolagem infinita da Busca (mais de um anúncio, repetindo o pool elegível
@@ -34,6 +34,8 @@ router.get("/active/{format}/list", response_model=list[AdOut])(ad.get_active_ad
 # rota estática ("my-campaign") declarada antes de "/{campaign_id}/click".
 router.get("/my-campaign/{token}", response_model=MyCampaignOut)(ad.get_my_campaign)
 router.patch("/my-campaign/{token}", response_model=MyCampaignOut)(ad.update_my_campaign)
+# Exportação (CSV/PDF) do painel — ver services/ad_export.py.
+router.get("/my-campaign/{token}/export")(ad.export_my_campaign)
 # Anunciante preenche o conteúdo criativo de uma proposta manual ainda
 # "awaiting_content" — ver services/ad.py::submit_my_campaign_content.
 router.post(
@@ -41,9 +43,7 @@ router.post(
 )(ad.submit_my_campaign_content)
 # "Meus anúncios" na sidebar do app Daqui (usuário logado, escopado por
 # e-mail) — dashboard comparativo entre as campanhas do próprio anunciante.
-router.get("/my-campaigns/exists", response_model=HasCampaignsOut)(
-    ad.get_my_campaigns_exists
-)
+router.get("/my-campaigns/export")(ad.export_my_campaigns)
 router.get("/my-campaigns", response_model=GlobalAnalyticsOut)(
     ad.get_my_campaigns_analytics
 )

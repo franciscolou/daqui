@@ -1,4 +1,5 @@
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, UploadFile
@@ -6,6 +7,12 @@ from sqlalchemy.orm import Session
 
 from app.core import payments
 from app.core.br_documents import validate_document
+from app.core.config import (
+    AD_CLICK_DEDUP_SECONDS,
+    AD_CLICK_MAX_PER_IP_PER_HOUR,
+    AD_IMPRESSION_DEDUP_SECONDS,
+)
+from app.core.traffic import is_bot_user_agent
 from app.core.uploads import save_upload_media
 from app.daos import ad as ad_dao
 from app.daos import ad_admin as admin_dao
@@ -44,7 +51,6 @@ from app.schemas.ad import (
     CreativeOut,
     GlobalAnalyticsOut,
     GlobalAnalyticsSummary,
-    HasCampaignsOut,
     ImpressionIn,
     ManualCampaignCreate,
     MediaUploadOut,
@@ -587,11 +593,71 @@ def get_active_ad_list(
     return ads
 
 
-def track_click(db: Session, campaign_id: int, payload: ClickIn | None) -> None:
+@dataclass(frozen=True)
+class TrafficOrigin:
+    """De onde veio uma impressão/clique — só o necessário pra validar."""
+
+    ip_hash: str | None
+    user_agent: str | None
+
+
+def _is_valid_ad_event(
+    db: Session,
+    campaign: AdCampaign,
+    event_type: AdEventType,
+    origin: TrafficOrigin,
+    viewer_id: str | None,
+    format: str,
+    objective_action: str | None = None,
+) -> bool:
+    """Filtro de tráfego inválido — o evento simplesmente não é registrado
+    (não conta pra analytics, contadores, nem caps de entrega):
+    - user-agent de robô/cliente automatizado (core/traffic.py);
+    - repetição da mesma origem (viewer_id ou IP) na mesma campanha dentro da
+      janela de dedup (AD_IMPRESSION_DEDUP_SECONDS / AD_CLICK_DEDUP_SECONDS);
+    - clique de uma rede que já clicou demais em anúncios na última hora
+      (AD_CLICK_MAX_PER_IP_PER_HOUR) — padrão de click farm/robô.
+    """
+    if is_bot_user_agent(origin.user_agent):
+        return False
+    now = datetime.now(timezone.utc)
+    if event_type == AdEventType.IMPRESSION:
+        return not ad_dao.recent_duplicate_event(
+            db,
+            campaign_id=campaign.id,
+            event_type=event_type,
+            since=now - timedelta(seconds=AD_IMPRESSION_DEDUP_SECONDS),
+            viewer_id=viewer_id,
+            ip_hash=origin.ip_hash,
+            format=format,
+        )
+    if origin.ip_hash and ad_dao.count_clicks_from_ip(
+        db, origin.ip_hash, now - timedelta(hours=1)
+    ) >= AD_CLICK_MAX_PER_IP_PER_HOUR:
+        return False
+    return not ad_dao.recent_duplicate_event(
+        db,
+        campaign_id=campaign.id,
+        event_type=event_type,
+        since=now - timedelta(seconds=AD_CLICK_DEDUP_SECONDS),
+        viewer_id=viewer_id,
+        ip_hash=origin.ip_hash,
+        objective_action=objective_action,
+    )
+
+
+def track_click(
+    db: Session, campaign_id: int, payload: ClickIn | None, origin: TrafficOrigin
+) -> None:
     campaign = ad_dao.get_campaign(db, campaign_id)
     if not campaign or not _is_publicly_visible(campaign):
         return
     payload = payload or ClickIn()
+    if not _is_valid_ad_event(
+        db, campaign, AdEventType.CLICK, origin, payload.viewer_id,
+        payload.format or "", payload.objective_action,
+    ):
+        return
     creative = None
     if payload.creative_id is not None:
         creative = ad_dao.get_creative(db, payload.creative_id)
@@ -604,14 +670,21 @@ def track_click(db: Session, campaign_id: int, payload: ClickIn | None) -> None:
         neighborhood=None,
         viewer_id=payload.viewer_id,
         objective_action=payload.objective_action,
+        ip_hash=origin.ip_hash,
     )
 
 
-def track_impression(db: Session, campaign_id: int, payload: ImpressionIn | None) -> None:
+def track_impression(
+    db: Session, campaign_id: int, payload: ImpressionIn | None, origin: TrafficOrigin
+) -> None:
     campaign = ad_dao.get_campaign(db, campaign_id)
     if not campaign or not _is_publicly_visible(campaign):
         return
     payload = payload or ImpressionIn()
+    if not _is_valid_ad_event(
+        db, campaign, AdEventType.IMPRESSION, origin, payload.viewer_id, payload.format or ""
+    ):
+        return
     creative = None
     if payload.creative_id is not None:
         creative = ad_dao.get_creative(db, payload.creative_id)
@@ -623,6 +696,7 @@ def track_impression(db: Session, campaign_id: int, payload: ImpressionIn | None
         format=payload.format or "",
         neighborhood=payload.neighborhood,
         viewer_id=payload.viewer_id,
+        ip_hash=origin.ip_hash,
     )
 
 
@@ -1039,10 +1113,6 @@ def admin_get_global_analytics(
 
 
 # ── "Meus anúncios" (dentro do app Daqui, sidebar) ──────────────────────
-def has_my_campaigns(db: Session, email: str) -> HasCampaignsOut:
-    return HasCampaignsOut(has_campaigns=ad_dao.count_campaigns_by_email(db, email) > 0)
-
-
 def get_my_campaigns_analytics(
     db: Session,
     email: str,

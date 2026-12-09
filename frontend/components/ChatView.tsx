@@ -34,6 +34,7 @@ import { api, ChatMessage, GroupDetail } from '../lib/api';
 import { formatDayDivider, formatMessageTime } from '../lib/time';
 import { useAuth } from '../lib/auth';
 import { useRealtime } from '../lib/realtime';
+import { useRateLimitCooldown } from '../lib/rateLimit';
 import { useTheme, useThemedStyles } from '../lib/theme';
 import { submitOnEnter } from '../lib/keyboard';
 import SharedPostPreview from './SharedPostPreview';
@@ -365,6 +366,8 @@ export default function ChatView({
   const inputRef = useRef<TextInput>(null);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  // Limite de mensagens estourado (429): botão de enviar vira contagem.
+  const sendCooldown = useRateLimitCooldown('messages.send');
   const [highlightId, setHighlightId] = useState<string | null>(messageId ?? null);
   // ids que devem animar a entrada (mensagem que eu acabei de enviar, ou que
   // chegou agora por tempo real) — mesmo efeito nos dois casos
@@ -968,13 +971,18 @@ export default function ChatView({
             <TouchableOpacity
               style={[
                 styles.sendBtn,
-                ((!input.trim() && !mediaDrafts.some((draft) => draft.url)) || sending || mediaDrafts.some((draft) => draft.uploading)) && styles.sendBtnDisabled,
+                ((!input.trim() && !mediaDrafts.some((draft) => draft.url)) || sending || mediaDrafts.some((draft) => draft.uploading) || sendCooldown > 0) && styles.sendBtnDisabled,
               ]}
               onPress={send}
-              disabled={(!input.trim() && !mediaDrafts.some((draft) => draft.url)) || sending || mediaDrafts.some((draft) => draft.uploading)}
+              disabled={(!input.trim() && !mediaDrafts.some((draft) => draft.url)) || sending || mediaDrafts.some((draft) => draft.uploading) || sendCooldown > 0}
               activeOpacity={0.85}
+              accessibilityLabel={sendCooldown > 0 ? t('rateLimit.cooldownButton') : undefined}
             >
-              <Ionicons name="send" size={18} color="#fff" />
+              {sendCooldown > 0 ? (
+                <Ionicons name="time-outline" size={18} color="#fff" />
+              ) : (
+                <Ionicons name="send" size={18} color="#fff" />
+              )}
             </TouchableOpacity>
           </View>
         </KeyboardAvoidingView>

@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import { notifyRateLimited } from './rateLimit';
 import { getItem, removeItem, setItem } from './storage';
 import { Poll, Post, PostCategory, PostMedia, User } from '../data/mock';
 import { activeLocale } from './time';
@@ -90,6 +91,9 @@ async function handleResponse<T>(res: Response): Promise<T> {
       (data && (data.detail || data.message)) || `Erro ${res.status}`;
     const message = typeof detail === 'string' ? detail : 'Erro';
     if (res.status === 423) triggerForceLogout(message);
+    if (res.status === 429 && data?.scope) {
+      notifyRateLimited({ scope: data.scope, retryAfter: Number(data.retry_after) || 60, message });
+    }
     throw new ApiError(res.status, message);
   }
   return data as T;
@@ -190,6 +194,7 @@ interface BackendUser {
   email?: string;
   two_factor_enabled?: boolean;
   has_password?: boolean;
+  has_ad_campaigns?: boolean;
   pending_notice?: string | null;
   show_location?: boolean;
   searchable?: boolean;
@@ -246,6 +251,7 @@ interface BackendPost {
   likes_count: number;
   comments_count: number;
   shares_count: number;
+  impressions_count?: number;
   important: boolean;
   created_at: string;
   author: BackendUser;
@@ -258,6 +264,7 @@ interface BackendPost {
   reposted_by: BackendUser | null;
   reposted_at: string | null;
   poll: BackendPoll | null;
+  event_types?: { id: number; name: string; color: string }[];
 }
 
 interface BackendComment {
@@ -588,6 +595,26 @@ export interface TwoFactorSetup {
   otpauthUrl: string;
 }
 
+// Opção do dropdown/filtro de tipos de evento (ver api.searchEventTypes).
+export interface EventTypeOption {
+  id: number;
+  name: string;
+  color: string;
+  activeCount: number; // eventos ainda não encerrados com este tipo
+}
+
+export interface MapPostsQuery {
+  bounds?: { minLat: number; maxLat: number; minLng: number; maxLng: number };
+  query?: string;
+  // Categorias cujo NOME (traduzido) casou com `query` — o backend não
+  // conhece os rótulos de cada idioma, então o cliente resolve isso.
+  matchCategories?: PostCategory[];
+  categories?: PostCategory[];
+  eventsOnly?: boolean;
+  eventTypeIds?: number[];
+  near?: { latitude: number; longitude: number };
+}
+
 export interface NeighborhoodStats {
   neighborhood: string;
   neighbors: number;
@@ -766,6 +793,7 @@ export function mapUser(u: BackendUser): User {
     locked: u.locked ?? false,
     twoFactorEnabled: u.two_factor_enabled,
     hasPassword: u.has_password,
+    hasAdCampaigns: u.has_ad_campaigns,
     pendingNotice: u.pending_notice ?? undefined,
     email: u.email ?? undefined,
     showLocation: u.show_location,
@@ -821,6 +849,7 @@ function mapPost(p: BackendPost): Post {
     likesCount: p.likes_count,
     commentsCount: p.comments_count,
     sharesCount: p.shares_count,
+    impressionsCount: p.impressions_count ?? 0,
     neighborhood: p.neighborhood,
     distance: '',
     latitude: p.latitude ?? undefined,
@@ -837,6 +866,8 @@ function mapPost(p: BackendPost): Post {
     eventDates: Array.isArray(d.event_dates) ? d.event_dates : undefined,
     allDay: d.all_day ?? undefined,
     eventTime: d.event_time ?? undefined,
+    eventEndTime: d.event_end_time ?? undefined,
+    eventTypes: p.event_types?.length ? p.event_types : undefined,
     placeName: d.place_name ?? undefined,
     location: p.location ?? d.location ?? undefined,
     price: typeof d.price === 'number' ? d.price : undefined,
@@ -1203,6 +1234,14 @@ export const api = {
     });
   },
 
+  // Exclusão da própria conta (irreversível) — ver Configurações → Privacidade.
+  async deleteAccount(username: string, password?: string): Promise<void> {
+    await request<void>('/users/me', {
+      method: 'DELETE',
+      body: { username, password: password ?? null },
+    });
+  },
+
   async logout(): Promise<void> {
     await request<void>('/auth/logout', { method: 'POST' });
   },
@@ -1324,18 +1363,41 @@ export const api = {
     return p ? mapPost(p) : null;
   },
 
-  // Bounding box do recorte visível do mapa (ver components/leafletHtml.ts,
-  // que reporta os limites reais renderizados) — sem filtro de bairro, o
-  // mapa mostra qualquer post com coordenadas dentro da área visível.
-  async getMapPosts(bounds: { minLat: number; maxLat: number; minLng: number; maxLng: number }): Promise<Post[]> {
-    const qs = new URLSearchParams({
-      min_lat: String(bounds.minLat),
-      max_lat: String(bounds.maxLat),
-      min_lng: String(bounds.minLng),
-      max_lng: String(bounds.maxLng),
-    });
+  // Pins do mapa (com `bounds`, o recorte visível — ver components/leafletHtml.ts,
+  // que reporta os limites reais renderizados) ou busca global entre posts com
+  // local (sem `bounds`, ordenada pela distância a `near`). Sem filtro de
+  // bairro: o mapa mostra qualquer post com coordenadas.
+  async getMapPosts(opts: MapPostsQuery): Promise<Post[]> {
+    const qs = new URLSearchParams();
+    if (opts.bounds) {
+      qs.set('min_lat', String(opts.bounds.minLat));
+      qs.set('max_lat', String(opts.bounds.maxLat));
+      qs.set('min_lng', String(opts.bounds.minLng));
+      qs.set('max_lng', String(opts.bounds.maxLng));
+    }
+    if (opts.query?.trim()) qs.set('q', opts.query.trim());
+    opts.matchCategories?.forEach((c) => qs.append('match_categories', c));
+    opts.categories?.forEach((c) => qs.append('categories', c));
+    if (opts.eventsOnly) qs.set('events_only', 'true');
+    opts.eventTypeIds?.forEach((id) => qs.append('event_types', String(id)));
+    if (opts.near) {
+      qs.set('near_lat', String(opts.near.latitude));
+      qs.set('near_lng', String(opts.near.longitude));
+    }
     const r = await request<BackendPost[]>(`/posts/map?${qs.toString()}`);
     return r.map(mapPost);
+  },
+
+  // Tipos de evento (tags dos usuários) com a contagem de eventos ativos —
+  // dropdown do formulário de evento e filtro "Eventos" do mapa.
+  async searchEventTypes(query: string, limit?: number): Promise<EventTypeOption[]> {
+    const qs = new URLSearchParams();
+    if (query.trim()) qs.set('q', query.trim());
+    if (limit) qs.set('limit', String(limit));
+    const r = await request<{ id: number; name: string; color: string; active_count: number }[]>(
+      `/event-types/?${qs.toString()}`,
+    );
+    return r.map((t) => ({ id: t.id, name: t.name, color: t.color, activeCount: t.active_count }));
   },
 
   // Público: descobre o bairro a partir das coordenadas do dispositivo (no cadastro).
@@ -1400,6 +1462,14 @@ export const api = {
     return request<GeocodeResult[]>('/geo/search', {
       method: 'POST',
       body: { query },
+    });
+  },
+
+  // Impressões em lote (ids de post que ficaram visíveis) — ver lib/postImpressions.ts.
+  async recordPostImpressions(ids: string[]): Promise<void> {
+    await request<void>('/posts/impressions', {
+      method: 'POST',
+      body: { post_ids: ids.map(Number) },
     });
   },
 
@@ -1480,8 +1550,10 @@ export const api = {
     quotedPostId?: string;
     quotedCommentId?: string;
     quotedAdId?: number;
+    // Eventos: nomes dos tipos escolhidos (existentes ou novos).
+    eventTypes?: string[];
   }): Promise<Post> {
-    const { quotedPostId, quotedCommentId, quotedAdId, productName, ...rest } = payload;
+    const { quotedPostId, quotedCommentId, quotedAdId, productName, eventTypes, ...rest } = payload;
     return mapPost(
       await request<BackendPost>('/posts/', {
         method: 'POST',
@@ -1491,6 +1563,7 @@ export const api = {
           quoted_post_id: quotedPostId ? Number(quotedPostId) : undefined,
           quoted_comment_id: quotedCommentId ? Number(quotedCommentId) : undefined,
           quoted_ad_id: quotedAdId,
+          event_types: eventTypes,
         },
       }),
     );

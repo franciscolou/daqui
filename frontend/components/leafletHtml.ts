@@ -26,6 +26,8 @@ export interface LeafletHtmlOptions {
   pickable?: boolean;
   pickedLocation?: { latitude: number; longitude: number } | null;
   appearance?: 'light' | 'dark';
+  // Texto do rodapé do balão do pin (padrão: "Toque para ver o post →").
+  cardHint?: string;
 }
 
 export interface MapBounds {
@@ -33,10 +35,26 @@ export interface MapBounds {
   north: number;
   west: number;
   east: number;
+  // Zoom atual — usado pra reabrir o mapa no mesmo enquadramento ao alternar
+  // entre a visão normal e a tela cheia (ver (tabs)/map.tsx).
+  zoom?: number;
+}
+
+// Comando "voar até" (ver LeafletMap: prop `flyTo`). `nonce` muda a cada
+// pedido, pra repetir o mesmo destino também disparar o movimento.
+export interface MapFlyTo {
+  latitude: number;
+  longitude: number;
+  zoom?: number;
+  // Pin a destacar ao chegar (abre o balão dele) — pode ainda nem estar no
+  // mapa: chega no próximo lote de pins, buscado pelo novo recorte.
+  id?: string;
+  nonce: number;
 }
 
 export const MAP_MESSAGE_TYPE = 'daqui-map';
 export const SET_MARKERS_MESSAGE_TYPE = 'daqui-map-set-markers';
+export const FLY_TO_MESSAGE_TYPE = 'daqui-map-fly-to';
 
 export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
   const {
@@ -48,6 +66,7 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
     pickable = false,
     pickedLocation = null,
     appearance = 'light',
+    cardHint = 'Toque para ver o post →',
   } = opts;
   const data = JSON.stringify({
     center: [center.longitude, center.latitude],
@@ -58,6 +77,7 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
     pickable,
     pickedLocation,
     appearance,
+    cardHint,
   });
 
   return `<!DOCTYPE html>
@@ -135,7 +155,7 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
   }
   function sendBounds() {
     var b = map.getBounds();
-    post({ bounds: { south: b.getSouth(), north: b.getNorth(), west: b.getWest(), east: b.getEast() } });
+    post({ bounds: { south: b.getSouth(), north: b.getNorth(), west: b.getWest(), east: b.getEast(), zoom: map.getZoom() } });
   }
   // Nunca encolhe abaixo de MIN_PIN_SCALE do tamanho normal (ver
   // constants/config.ts) — perto disso o pin vira um pontinho difícil de
@@ -262,7 +282,7 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
       }
       var name = document.createElement('span'); name.className = 'daqui-card-name'; name.textContent = m.authorName; author.appendChild(name); body.appendChild(author);
     }
-    addText(body, 'daqui-card-hint', 'Toque para ver o post →');
+    addText(body, 'daqui-card-hint', CFG.cardHint);
     card.appendChild(body);
     return card;
   }
@@ -527,7 +547,7 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
     // Tocar/clicar no balão também navega pro post — vale tanto no touch
     // (onde é a única forma de confirmar, já que o 1º toque só abre o balão)
     // quanto no mouse (atalho a mais, sem contradizer o clique direto no pin).
-    card.addEventListener('click', function () { post({ id: id }); });
+    card.addEventListener('click', function () { post({ id: id, card: true }); });
     if (!IS_TOUCH) {
       card.addEventListener('mouseenter', cancelHidePopup);
       card.addEventListener('mouseleave', scheduleHidePopup);
@@ -674,16 +694,41 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
     }
   });
 
+  // Pin pedido por daquiFlyTo que talvez ainda não esteja no mapa — o
+  // balão abre assim que ele aparecer (já presente ou no próximo lote).
+  var pendingFocusId = null;
+  function tryPendingFocus() {
+    if (!pendingFocusId || !markerById[pendingFocusId]) return;
+    var m = markerById[pendingFocusId];
+    pendingFocusId = null;
+    activePinId = null;
+    setActivePin(String(m.id));
+    showPinPopup(String(m.id), [m.longitude, m.latitude]);
+  }
   window.daquiSetMarkers = function (markers) {
     CFG.markers = markers || [];
     ensureIconsFor(CFG.markers);
     var source = map.getSource('daqui-markers');
     if (source) source.setData(geojson(CFG.markers));
+    tryPendingFocus();
+  };
+  window.daquiFlyTo = function (target) {
+    if (!target) return;
+    pendingFocusId = target.id != null ? String(target.id) : null;
+    hidePinPopup();
+    map.flyTo({
+      center: [target.longitude, target.latitude],
+      zoom: Math.max(map.getZoom(), target.zoom || 16),
+      speed: 1.4,
+      essential: true,
+    });
+    map.once('moveend', tryPendingFocus);
   };
   window.addEventListener('message', function (e) {
     try {
       var message = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
       if (message && message.type === '${SET_MARKERS_MESSAGE_TYPE}' && message.markers) window.daquiSetMarkers(message.markers);
+      if (message && message.type === '${FLY_TO_MESSAGE_TYPE}' && message.target) window.daquiFlyTo(message.target);
     } catch (_) {}
   });
 </script>

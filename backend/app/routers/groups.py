@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.controllers import group
+from app.core.rate_limit import rate_limit
 from app.schemas.attachment import AttachmentItem, MediaGalleryItem
 from app.schemas.group import (
     GroupConversationOut,
@@ -24,7 +25,7 @@ router.get("/by-public-id/{public_id}", response_model=GroupDetailOut)(group.get
 router.get("/{group_id}", response_model=GroupDetailOut)(group.get_group)
 router.patch("/{group_id}", response_model=GroupDetailOut)(group.update_group)
 router.post("/{group_id}/avatar", response_model=GroupDetailOut)(group.set_group_avatar)
-router.post("/{group_id}/media", response_model=AttachmentItem, status_code=201)(group.upload_media)
+router.post("/{group_id}/media", response_model=AttachmentItem, status_code=201, dependencies=[rate_limit("uploads")])(group.upload_media)
 router.get("/{group_id}/media", response_model=list[MediaGalleryItem])(group.list_media)
 router.delete("/{group_id}", status_code=204)(group.delete_group)
 
@@ -42,7 +43,7 @@ router.post("/{group_id}/members/{user_id}/admin", response_model=GroupDetailOut
 router.delete("/{group_id}/members/{user_id}/admin", response_model=GroupDetailOut)(group.demote_admin)
 
 router.get("/{group_id}/messages", response_model=list[GroupMessageOut])(group.get_thread)
-router.post("/{group_id}/messages", response_model=GroupMessageOut, status_code=201)(group.send_message)
+router.post("/{group_id}/messages", response_model=GroupMessageOut, status_code=201, dependencies=[rate_limit("messages.send")])(group.send_message)
 
 router.post("/{group_id}/mute", response_model=MuteStatusOut)(group.mute_group)
 router.delete("/{group_id}/mute", response_model=MuteStatusOut)(group.unmute_group)

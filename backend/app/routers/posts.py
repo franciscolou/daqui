@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.controllers import post
+from app.core.rate_limit import rate_limit
 from app.schemas.post import ImportantQuota, PostFeed, PostMediaItem, PostOut
 from app.schemas.user import UserPublic
 
@@ -29,17 +30,26 @@ router.get(
     response_model=list[PostOut],
 )(post.get_map_posts)
 
+# Estático antes de "/{post_id}" — impressões em lote (o que entrou na tela
+# do app), dedup por (post, usuário) — ver daos/post.py::record_impressions.
+router.post(
+    "/impressions",
+    status_code=204,
+)(post.record_impressions)
+
 # Estático antes de "/{post_id}", senão o FastAPI captura "media" como id.
 router.post(
     "/media",
     response_model=PostMediaItem,
     status_code=201,
+    dependencies=[rate_limit("uploads")],
 )(post.upload_media)
 
 router.post(
     "/",
     response_model=PostOut,
     status_code=201,
+    dependencies=[rate_limit("posts.create")],
 )(post.create_post)
 
 # Estático antes de "/{post_id}" — resolve a URL pública
@@ -73,6 +83,7 @@ router.delete(
 router.post(
     "/{post_id}/like",
     response_model=PostOut,
+    dependencies=[rate_limit("reactions")],
 )(post.toggle_like)
 
 router.get(
@@ -83,6 +94,7 @@ router.get(
 router.post(
     "/{post_id}/repost",
     response_model=PostOut,
+    dependencies=[rate_limit("reactions")],
 )(post.toggle_repost)
 
 # Vendas "vendido" / Perdidos "encontrado" — ver services/post.py::resolve_post.

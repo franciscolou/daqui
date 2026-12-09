@@ -11,6 +11,7 @@ import { router } from 'expo-router';
 import InfoModal from '../components/InfoModal';
 import { api, loadToken, setForceLogoutHandler, setToken, GoogleAuthResult, LoginResult } from './api';
 import { disableAnalytics, enableAnalytics } from './analytics';
+import { resetPostImpressions } from './postImpressions';
 import { registerPushToken, unregisterPushToken } from './push';
 import { User } from '../data/mock';
 
@@ -167,6 +168,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(async () => {
     await unregisterPushToken();
     disableAnalytics();
+    resetPostImpressions();
     try {
       await api.logout();
     } catch {

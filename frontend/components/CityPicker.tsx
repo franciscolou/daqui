@@ -75,6 +75,9 @@ export default function CityPicker({ value, onChange, placeholder, max }: CityPi
 
   const onChangeQuery = (v: string) => {
     setQuery(v);
+    // Liga o "buscando" já no debounce, pra a linha de carregamento aparecer
+    // assim que o termo fica válido, sem esperar o timer.
+    if (v.trim().length >= 2) setLoading(true);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => runSearch(v), SEARCH_DEBOUNCE_MS);
   };
@@ -83,6 +86,10 @@ export default function CityPicker({ value, onChange, placeholder, max }: CityPi
     if (suggestions.length > 0) addChip(suggestions[0].name);
     else if (query.trim()) addChip(query);
   };
+
+  const trimmedQuery = query.trim();
+  const showDropdown = !atMax && trimmedQuery.length >= 2;
+  const showUseTyped = !suggestions.some((s) => s.name.toLowerCase() === trimmedQuery.toLowerCase());
 
   return (
     <View style={styles.wrap}>
@@ -127,7 +134,10 @@ export default function CityPicker({ value, onChange, placeholder, max }: CityPi
         </View>
       )}
 
-      {!atMax && suggestions.length > 0 && (
+      {/* Dropdown sempre visível com termo de 2+ letras — mesmo sem sugestão do
+          geocoder, a linha "Usar “X”" confirma que o texto foi reconhecido e
+          permite adicioná-lo assim mesmo (chip "não verificado"). */}
+      {showDropdown && (
         <View style={styles.suggestions}>
           {suggestions.map((s, i) => (
             <TouchableOpacity
@@ -147,6 +157,24 @@ export default function CityPicker({ value, onChange, placeholder, max }: CityPi
               </View>
             </TouchableOpacity>
           ))}
+          {loading && suggestions.length === 0 && (
+            <View style={[styles.suggestionRow, styles.suggestionRowFirst]}>
+              <ActivityIndicator size="small" color={Colors.textTertiary} />
+              <Text style={styles.suggestionMeta}>{t('location.cityPicker.searching')}</Text>
+            </View>
+          )}
+          {showUseTyped && (
+            <TouchableOpacity
+              style={[styles.suggestionRow, suggestions.length === 0 && !loading && styles.suggestionRowFirst]}
+              activeOpacity={0.7}
+              onPress={() => addChip(query)}
+            >
+              <Ionicons name="add-circle-outline" size={15} color={Colors.primary} />
+              <Text style={[styles.suggestionName, { color: Colors.primary, flex: 1 }]} numberOfLines={1}>
+                {t('location.cityPicker.useTyped', { query: query.trim() })}
+              </Text>
+            </TouchableOpacity>
+          )}
         </View>
       )}
 

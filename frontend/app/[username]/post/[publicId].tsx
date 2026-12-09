@@ -21,6 +21,8 @@ import { MAX_COMMENT_INDENT_DEPTH } from '../../../constants/config';
 import { CATEGORY_ICONS, Post } from '../../../data/mock';
 import { getPostStatus } from '../../../lib/postStatus';
 import { trackClick } from '../../../lib/analytics';
+import { trackPostImpression } from '../../../lib/postImpressions';
+import { useRateLimitCooldown } from '../../../lib/rateLimit';
 import { api, Comment } from '../../../lib/api';
 import { Ad, adsApi } from '../../../lib/adsApi';
 import { formatExactDateTime } from '../../../lib/time';
@@ -38,6 +40,9 @@ import HoverTime from '../../../components/HoverTime';
 import ReportModal from '../../../components/ReportModal';
 import ConfirmModal from '../../../components/ConfirmModal';
 import PostStatusBanner from '../../../components/PostStatusBanner';
+import EventPlaceCard from '../../../components/EventPlaceCard';
+import EventSchedule from '../../../components/EventSchedule';
+import { EventTypeBurst } from '../../../components/EventTypeTags';
 import PostMediaGallery from '../../../components/PostMediaGallery';
 import ImageViewerModal from '../../../components/ImageViewerModal';
 import ResidentBadge from '../../../components/ResidentBadge';
@@ -81,6 +86,8 @@ export default function PostDetailScreen() {
   const [loading, setLoading] = useState(true);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
+  // Limite de comentários estourado (429): botão de enviar vira contagem.
+  const commentCooldown = useRateLimitCooldown('comments.create');
   const [liked, setLiked] = useState(false);
   const [likesCount, setLikesCount] = useState(0);
   const [likesHovered, setLikesHovered] = useState(false);
@@ -130,6 +137,7 @@ export default function PostDetailScreen() {
       // Resolve publicId → post (com id numérico interno) antes de buscar os
       // comentários, que ainda usam o id interno (ver lib/api.ts::listComments).
       const p = await api.getPostByPublicId(publicId);
+      trackPostImpression(p.id);
       const c = await api.listComments(p.id);
       setPost(p);
       setLiked(p.liked);
@@ -624,11 +632,18 @@ export default function PostDetailScreen() {
               </View>
             </View>
           </TouchableOpacity>
-          <View style={[styles.catTag, { backgroundColor: catColor + '18' }]}>
-            <Ionicons name={CATEGORY_ICONS[post.category] as any} size={10} color={catColor} />
-            <Text style={[styles.catText, { color: catColor }]}>
-              {t(`categories.${post.category}`)}
-            </Text>
+          {/* Tag da categoria e, em eventos, os tipos na mesma linha ("Tipo +N",
+              os demais pulam pra fora no hover/toque longo — mesmo do feed) */}
+          <View style={styles.catColumn}>
+            <View style={[styles.catTag, { backgroundColor: catColor + '18' }]}>
+              <Ionicons name={CATEGORY_ICONS[post.category] as any} size={10} color={catColor} />
+              <Text style={[styles.catText, { color: catColor }]}>
+                {t(`categories.${post.category}`)}
+              </Text>
+            </View>
+            {post.category === 'evento' && !!post.eventTypes?.length && (
+              <EventTypeBurst types={post.eventTypes} compact />
+            )}
           </View>
           <TouchableOpacity
             style={styles.iconBtn}
@@ -642,6 +657,17 @@ export default function PostDetailScreen() {
         <PostStatusBanner status={getPostStatus(post)} />
         {post.title && <MentionText style={styles.title}>{post.title}</MentionText>}
         {!!post.content && <MentionText style={styles.body}>{post.content}</MentionText>}
+        {/* Evento com local: local + dia + horário num bloco só (o mesmo do
+            feed); sem local, só a agenda. */}
+        {post.category === 'evento' && !!post.location ? (
+          <View style={styles.eventSchedule}>
+            <EventPlaceCard post={post} large />
+          </View>
+        ) : post.category === 'evento' && !!post.eventDates?.length ? (
+          <View style={styles.eventSchedule}>
+            <EventSchedule post={post} variant="fact" />
+          </View>
+        ) : null}
         {post.poll && (
           <PollBlock
             poll={post.poll}
@@ -665,7 +691,7 @@ export default function PostDetailScreen() {
           const label =
             [post.placeName, post.location].filter(Boolean).join(' · ') ||
             (hasCoords ? post.neighborhood : null);
-          if (!label) return null;
+          if (!label || (post.category === 'evento' && post.location)) return null;
           return (
             <TouchableOpacity
               style={styles.locationRow}
@@ -861,14 +887,17 @@ export default function PostDetailScreen() {
             </TouchableOpacity>
             <TouchableOpacity
               onPress={submit}
-              disabled={(!text.trim() && !imageDraft?.url) || sending || !!imageDraft?.uploading}
+              disabled={(!text.trim() && !imageDraft?.url) || sending || !!imageDraft?.uploading || commentCooldown > 0}
               style={[
                 styles.sendBtn,
-                ((!text.trim() && !imageDraft?.url) || sending || !!imageDraft?.uploading) && styles.sendBtnDisabled,
+                ((!text.trim() && !imageDraft?.url) || sending || !!imageDraft?.uploading || commentCooldown > 0) && styles.sendBtnDisabled,
               ]}
+              accessibilityLabel={commentCooldown > 0 ? t('rateLimit.cooldownButton') : undefined}
             >
               {sending ? (
                 <ActivityIndicator color="#fff" size="small" />
+              ) : commentCooldown > 0 ? (
+                <Ionicons name="time-outline" size={16} color="#fff" />
               ) : (
                 <Ionicons name="send" size={16} color="#fff" />
               )}
@@ -1074,6 +1103,8 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   authorName: { fontSize: 15, fontWeight: '700', color: Colors.text, flexShrink: 1 },
   authorUsername: { fontSize: 13, color: Colors.textTertiary, fontWeight: '500', flexShrink: 1 },
   time: { fontSize: 12, color: Colors.textTertiary, marginTop: 1 },
+  catColumn: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '55%' },
+  eventSchedule: { marginTop: 2, marginBottom: 14 },
   catTag: {
     flexDirection: 'row',
     alignItems: 'center',

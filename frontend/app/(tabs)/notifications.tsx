@@ -54,7 +54,7 @@ export default function NotificationsScreen() {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
   const { t } = useT();
-  const { subscribeNotifications } = useRealtime();
+  const { subscribeNotifications, subscribeNotificationsRead } = useRealtime();
   const { user } = useAuth();
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [displayNotifications, setDisplayNotifications] = useState<DisplayNotification[]>([]);
@@ -142,6 +142,12 @@ export default function NotificationsScreen() {
   // marca como lida) por notificações que chegaram sem o usuário ter entrado na aba,
   // fazendo o indicador da barra sumir cedo demais.
   useFocusEffect(useCallback(() => subscribeNotifications(load), [subscribeNotifications, load]));
+  // Leitura sincronizada: lidas em outro dispositivo → some o destaque de
+  // "não lida" aqui também (o badge já vem zerado no próprio resumo do WS).
+  useEffect(
+    () => subscribeNotificationsRead(() => setNotifications((prev) => prev.map((n) => (n.read ? n : { ...n, read: true })))),
+    [subscribeNotificationsRead],
+  );
 
   useRegisterScrollToTop('notifications', () => {
     listRef.current?.scrollToOffset({ offset: 0, animated: true });

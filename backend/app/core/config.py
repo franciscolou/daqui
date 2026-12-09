@@ -16,6 +16,10 @@ MAX_IMPORTANT_POSTS_PER_MONTH = 2
 LIKE_MERGE_THRESHOLD = 3
 MAX_MEDIA_ITEMS = 10
 
+# Impressões de post (ver models/post.py::PostImpression, POST /posts/impressions)
+# Máximo de ids por lote — o app acumula o que entrou na tela e manda junto.
+POST_IMPRESSIONS_MAX_BATCH = 100
+
 # Feed (ver services/post.py::get_feed)
 # Meia-vida da recência: quanto tempo até o "peso" de um post cair pela
 # metade — mantém posts novos em vantagem forte sobre antigos mesmo com
@@ -51,6 +55,38 @@ FEED_PERSONALIZATION_MAX_BOOST = 1.5
 # Vendas (ver services/post.py::create_post, models/post.py::Post.product_name)
 SALE_MIN_PHOTOS = 1
 SALE_PRODUCT_NAME_MAX_LENGTH = 120
+
+# Eventos (ver models/event_type.py, services/event_type.py, services/post.py::create_post)
+# Tipo de evento é uma tag livre criada pelos próprios usuários ("Esporte",
+# "Shows"...) — fica disponível pra todo mundo assim que o primeiro evento a usa.
+EVENT_TYPE_NAME_MAX_LENGTH = 30
+EVENT_TYPES_MAX_PER_EVENT = 5
+# Paleta das tags de tipo de evento: a cor de cada tipo é escolhida UMA vez,
+# na criação, por um hash estável do nome normalizado (ver
+# core/text.py::stable_hash) — mesma tag, mesma cor em qualquer tela. Tons
+# médios, legíveis como texto tanto no tema claro quanto no escuro; sem
+# vermelho (reservado pra "importante"). Espelhada em
+# frontend/constants/config.ts (EVENT_TYPE_COLORS), mesma ordem.
+EVENT_TYPE_COLORS = [
+    "#8B5CF6",
+    "#EC4899",
+    "#F97316",
+    "#0EA5E9",
+    "#0D9488",
+    "#16A34A",
+    "#D97706",
+    "#6366F1",
+    "#C026D3",
+    "#0891B2",
+    "#65A30D",
+]
+# Quantos tipos o dropdown/filtro devolve por busca (GET /event-types).
+EVENT_TYPE_SEARCH_LIMIT = 20
+
+# Mapa (ver services/post.py::get_map_posts)
+# Teto de pins por recorte visível e de resultados da busca global do mapa.
+MAP_BOUNDS_LIMIT = 300
+MAP_SEARCH_LIMIT = 60
 
 # Denúncias e chamados de suporte (ver schemas/{attachment,report,support_ticket}.py)
 TICKET_MAX_ATTACHMENTS = 3
@@ -93,7 +129,37 @@ OVERPASS_TIMEOUT_SECONDS = 25.0
 # — ver core/geocoding/nominatim.py::_query_overpass.
 OVERPASS_RATE_LIMIT_BACKOFF_SECONDS = 1.5
 
+# Rate limiting (ver core/rate_limit.py) — escopo → (máx. de requisições,
+# janela em segundos). Por conta quando logado, por IP quando não (ou quando a
+# rota pede `per_ip`). Folgado de propósito: é pra frear abuso/robô, não uso
+# normal — um vizinho conversando ou comentando rápido não deve esbarrar nisso.
+RATE_LIMITS: dict[str, tuple[int, int]] = {
+    "auth.login": (10, 5 * 60),
+    "auth.signup": (5, 60 * 60),
+    "auth.email": (5, 60 * 60),  # reenvio de código, esqueci a senha
+    "posts.create": (10, 10 * 60),
+    "comments.create": (30, 5 * 60),
+    "messages.send": (60, 60),
+    "reactions": (120, 60),  # curtir/repostar (post e comentário)
+    "reports.create": (10, 60 * 60),
+    "support.create": (5, 60 * 60),
+    "search": (60, 60),
+    "geo": (30, 60),  # protege a cota do Nominatim/Overpass/HERE
+    "uploads": (30, 10 * 60),
+    "ads.checkout": (10, 60 * 60),
+}
+
 # Anúncios (ver models/ad.py, services/ad.py, services/ad_pricing.py)
+# Validação de tráfego (ver services/ad.py::track_click/track_impression):
+# a mesma origem (viewer_id ou IP) vendo a mesma campanha no mesmo formato
+# dentro desta janela conta 1 impressão só (rolar pra cima e pra baixo não
+# infla o número)...
+AD_IMPRESSION_DEDUP_SECONDS = 60
+# ...e clicando de novo na mesma campanha dentro desta, 1 clique só.
+AD_CLICK_DEDUP_SECONDS = 10 * 60
+# Acima disso, cliques da mesma rede (IP) em qualquer anúncio na última hora
+# são tratados como robô/fraude e não contam como interação.
+AD_CLICK_MAX_PER_IP_PER_HOUR = 30
 # Loop de expiração de campanhas (ver main.py::_expire_campaigns_loop)
 EXPIRE_CAMPAIGNS_INTERVAL_SECONDS = 30
 

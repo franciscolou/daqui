@@ -6,6 +6,7 @@
 // separação de arquivo é só de organização de código.
 
 import { Platform } from 'react-native';
+import { notifyRateLimited } from './rateLimit';
 
 export const ADS_API_URL =
   process.env.EXPO_PUBLIC_ADS_API_URL?.replace(/\/$/, '') ??
@@ -42,7 +43,11 @@ async function request<T>(
 
   if (!res.ok) {
     const detail = (data && (data.detail || data.message)) || `Erro ${res.status}`;
-    throw new AdsApiError(res.status, typeof detail === 'string' ? detail : 'Erro');
+    const message = typeof detail === 'string' ? detail : 'Erro';
+    if (res.status === 429 && data?.scope) {
+      notifyRateLimited({ scope: data.scope, retryAfter: Number(data.retry_after) || 60, message });
+    }
+    throw new AdsApiError(res.status, message);
   }
   return data as T;
 }
@@ -69,7 +74,11 @@ async function requestMultipart<T>(path: string, formData: FormData): Promise<T>
   const data = text ? JSON.parse(text) : null;
   if (!res.ok) {
     const detail = (data && (data.detail || data.message)) || `Erro ${res.status}`;
-    throw new AdsApiError(res.status, typeof detail === 'string' ? detail : 'Erro');
+    const message = typeof detail === 'string' ? detail : 'Erro';
+    if (res.status === 429 && data?.scope) {
+      notifyRateLimited({ scope: data.scope, retryAfter: Number(data.retry_after) || 60, message });
+    }
+    throw new AdsApiError(res.status, message);
   }
   return data as T;
 }
@@ -596,6 +605,8 @@ export interface CampaignSeries {
   buckets: AnalyticsBucket[];
 }
 
+export type ExportFormat = 'csv' | 'pdf';
+
 export interface MyCampaignsAnalytics {
   summary: {
     campaignsCount: number;
@@ -886,11 +897,21 @@ export const adsApi = {
     return { campaignId: r.campaign_id, checkoutUrl: r.checkout_url };
   },
 
-  async hasMyCampaigns(email: string): Promise<boolean> {
-    const r = await request<{ has_campaigns: boolean }>(
-      `/ads/my-campaigns/exists?email=${encodeURIComponent(email)}`,
-    );
-    return r.has_campaigns;
+  // URLs de exportação (CSV/PDF) — abertas direto com Linking, ver AdExportButton.
+  myCampaignExportUrl(token: string, format: ExportFormat, groupBy: 'hour' | 'weekday' | 'neighborhood' = 'weekday'): string {
+    return `${ADS_API_URL}/ads/my-campaign/${encodeURIComponent(token)}/export?format=${format}&group_by=${groupBy}`;
+  },
+
+  myCampaignsExportUrl(
+    email: string,
+    format: ExportFormat,
+    params: { campaignIds?: number[]; dateFrom?: string; dateTo?: string } = {},
+  ): string {
+    const qs = new URLSearchParams({ email, format });
+    if (params.campaignIds?.length) qs.set('campaign_ids', params.campaignIds.join(','));
+    if (params.dateFrom) qs.set('date_from', params.dateFrom);
+    if (params.dateTo) qs.set('date_to', params.dateTo);
+    return `${ADS_API_URL}/ads/my-campaigns/export?${qs.toString()}`;
   },
 
   async getMyCampaignsAnalytics(

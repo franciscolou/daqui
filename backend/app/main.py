@@ -2,11 +2,13 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.core.config import EXPIRE_CAMPAIGNS_INTERVAL_SECONDS, UPLOAD_DIR, settings
+from app.core.rate_limit import RateLimitExceeded, friendly_message
 from app.daos import ad as ad_dao
 from app.database import SessionLocal
 from app.routers import (
@@ -19,6 +21,7 @@ from app.routers import (
     audit_log,
     auth,
     comments,
+    event_types,
     geo,
     groups,
     messages,
@@ -77,6 +80,24 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+
+
+@app.exception_handler(RateLimitExceeded)
+async def _rate_limited(_request: Request, exc: RateLimitExceeded) -> JSONResponse:
+    # `detail` continua sendo string (o app mostra direto em qualquer tela que
+    # já exibe erro da API); `scope`/`retry_after` alimentam o aviso com
+    # contagem regressiva (frontend/lib/rateLimit.ts).
+    return JSONResponse(
+        status_code=429,
+        content={
+            "detail": friendly_message(exc.scope, exc.retry_after),
+            "scope": exc.scope,
+            "retry_after": exc.retry_after,
+        },
+        headers={"Retry-After": str(exc.retry_after)},
+    )
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],  # Em produção: especificar domínios
@@ -88,6 +109,7 @@ app.add_middleware(
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(posts.router, prefix="/api/v1")
 app.include_router(posts.admin_router, prefix="/api/v1")
+app.include_router(event_types.router, prefix="/api/v1")
 app.include_router(users.router, prefix="/api/v1")
 app.include_router(users.admin_router, prefix="/api/v1")
 app.include_router(messages.router, prefix="/api/v1")

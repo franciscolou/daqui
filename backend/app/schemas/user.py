@@ -57,6 +57,11 @@ class UserMe(UserPublic):
     include_nearby: bool = False
     # Cargo de staff (app de moderação). None = residente comum.
     staff_role: StaffRole | None = None
+    # Já contratou algum anúncio com o e-mail desta conta — decide se a sidebar
+    # do app mostra "Meus anúncios" ou "Anuncie conosco". Não persistido:
+    # computado a cada /auth/me (ver services/auth.py::me), que o app já busca
+    # 1x por sessão, em vez de uma consulta própria a cada troca de tela.
+    has_ad_campaigns: bool = False
 
 
 class UserAdminOut(UserPublic):
@@ -77,6 +82,14 @@ class UserDeleteIn(BaseModel):
     """Confirmação explícita exigida para a exclusão irreversível pela moderação."""
 
     username: str
+
+
+class AccountDeleteIn(BaseModel):
+    """Exclusão da própria conta: digitar o @ confirma a intenção; a senha só é
+    exigida de quem tem uma (conta criada via Google sem senha não tem)."""
+
+    username: str
+    password: str | None = None
 
 
 class UsernameAvailability(BaseModel):

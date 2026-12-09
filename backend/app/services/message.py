@@ -2,6 +2,7 @@ from fastapi import HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from app.core import realtime_registry, typing_registry
+from app.core.realtime_registry import WakeReason
 from app.core.uploads import save_upload_media
 from app.daos import comment as comment_dao
 from app.daos import group as group_dao
@@ -112,7 +113,9 @@ def unread_count(db: Session, user: User) -> int:
 
 def get_thread(db: Session, user: User, other_id: int) -> list[Message]:
     messages = message_dao.get_thread(db, user.id, other_id)
-    message_dao.mark_thread_read(db, messages, receiver_id=user.id)
+    if message_dao.mark_thread_read(db, messages, receiver_id=user.id):
+        # Sincroniza o contador de não-lidas nos outros dispositivos.
+        realtime_registry.wake(user.id, WakeReason.MESSAGES_READ, getattr(user, "current_session_id", None))
     return messages
 
 
@@ -180,6 +183,7 @@ def send(db: Session, user: User, payload: MessageCreate) -> Message:
     # Acorda o polling do /ws na hora (mesmo mecanismo de notification_service),
     # independente de mute/notify_messages — isso só afeta push, não o socket
     # de quem já está com o app aberto (mesmo espírito do contador de não-lidas).
+    typing_registry.clear_dm_typing(user.id, receiver.id)
     realtime_registry.wake(receiver.id)
     return msg
 
@@ -191,7 +195,7 @@ def ping_typing(db: Session, user: User, payload: TypingPing) -> None:
     websocket (ver `routers/ws.py`)."""
     if payload.target_type == MuteKind.DM:
         typing_registry.set_dm_typing(user.id, payload.target_id)
-        realtime_registry.wake(payload.target_id)
+        realtime_registry.wake(payload.target_id, WakeReason.TYPING)
     else:
         member = group_dao.get_membership(db, payload.target_id, user.id)
         if not member:
@@ -199,4 +203,4 @@ def ping_typing(db: Session, user: User, payload: TypingPing) -> None:
         typing_registry.set_group_typing(payload.target_id, user.id)
         for other_member in group_dao.list_members(db, payload.target_id):
             if other_member.user_id != user.id:
-                realtime_registry.wake(other_member.user_id)
+                realtime_registry.wake(other_member.user_id, WakeReason.TYPING)

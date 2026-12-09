@@ -131,11 +131,13 @@ def nearby_neighborhoods(latitude: float, longitude: float) -> list[NearbyNeighb
     return [NearbyNeighborhood(**place) for place in places]
 
 
-def geocode_within(address: str, neighborhood: str, db: Session) -> GeoResult:
-    """Geocodifica um endereço e garante que ele está dentro do bairro.
+def geocode_near(address: str, neighborhood: str, db: Session) -> GeoResult:
+    """Geocodifica um endereço, puxando a busca pro bairro do usuário.
 
-    Levanta 400 se o endereço não for encontrado ou pertencer a outro bairro.
-    Fica só no Nominatim (nunca escala pro HERE) — este fluxo valida um
+    O local de um post pode ficar em qualquer lugar (um evento no bairro
+    vizinho, uma recomendação do outro lado da cidade) — o bairro só ajuda a
+    desambiguar ("Rua do Catete" sem cidade). Levanta 400 só se o endereço não
+    for encontrado. Fica só no Nominatim (nunca escala pro HERE) — este fluxo valida um
     endereço já fechado (ex.: rótulo de uma sugestão do autocomplete), não é
     onde a interpolação de número faz diferença.
     """
@@ -147,24 +149,22 @@ def geocode_within(address: str, neighborhood: str, db: Session) -> GeoResult:
     if cached := _cache_get(db, GeoCacheKind.FORWARD, cache_key):
         return cached
 
-    # Ajuda o Nominatim acrescentando o bairro à busca quando ele não foi digitado.
+    # Ajuda o Nominatim acrescentando o bairro à busca quando ele não foi
+    # digitado; se assim não acha nada (endereço de outro bairro/cidade),
+    # tenta o texto como veio.
     query = address if _norm(neighborhood) in _norm(address) else f"{address}, {neighborhood}"
     result = geocoding.forward(query)
+    if not result and query != address:
+        result = geocoding.forward(address)
     if not result:
         raise HTTPException(status_code=400, detail="Endereço não encontrado.")
-
-    if _norm(result["neighborhood"]) != _norm(neighborhood):
-        raise HTTPException(
-            status_code=400,
-            detail=f"Este endereço não fica em {neighborhood}. Só é possível marcar locais do seu bairro.",
-        )
     _cache_put(db, GeoCacheKind.FORWARD, cache_key, dict(result), provider=result["provider"])
     return result
 
 
 def search(query: str, db: Session, limit: int = 6) -> list[GeocodeResult]:
     """Sugestões de endereço pro pin do anúncio (autocomplete do painel de
-    anúncios) — ao contrário de `search_within`, sem filtro de bairro: um
+    anúncios) — ao contrário de `search_near`, sem viés de bairro: um
     anúncio pode ficar em qualquer lugar do Brasil, e quem busca é um
     AdAdmin (sem bairro próprio), não um User do app."""
     query = (query or "").strip()
@@ -177,7 +177,7 @@ def search(query: str, db: Session, limit: int = 6) -> list[GeocodeResult]:
 
     results = geocoding.search(query, limit=limit)
 
-    # Mesmo dedupe de search_within: o rótulo enxuto (sem CEP) pode repetir
+    # Mesmo dedupe de search_near: o rótulo enxuto (sem CEP) pode repetir
     # pra pontos distintos do OSM; sem o CEP pra diferenciar, mostrar os dois
     # seria só ruído.
     seen: set[str] = set()
@@ -194,7 +194,7 @@ def search(query: str, db: Session, limit: int = 6) -> list[GeocodeResult]:
         {"latitude": r["latitude"], "longitude": r["longitude"], "label": r["display_name"]}
         for r in final
     ]
-    if payload:  # lista vazia nunca é cacheada — mesma razão de search_within
+    if payload:  # lista vazia nunca é cacheada — mesma razão de search_near
         providers = sorted({r["provider"] for r in final})
         degraded = geocoding.expects_here(query) and "here" not in providers
         _cache_put(
@@ -209,7 +209,7 @@ def search(query: str, db: Session, limit: int = 6) -> list[GeocodeResult]:
 
 
 def geocode(address: str, neighborhood: str, db: Session) -> GeocodeResult:
-    result = geocode_within(address, neighborhood, db)
+    result = geocode_near(address, neighborhood, db)
     return GeocodeResult(
         latitude=result["latitude"],
         longitude=result["longitude"],
@@ -217,13 +217,16 @@ def geocode(address: str, neighborhood: str, db: Session) -> GeocodeResult:
     )
 
 
-def search_within(query: str, neighborhood: str, db: Session, limit: int = 5) -> list[GeocodeResult]:
+def search_near(
+    query: str, neighborhood: str, db: Session, limit: int = 5, city: str | None = None
+) -> list[GeocodeResult]:
     """Sugestões de endereço (autocomplete, tipo iFood/Uber) enquanto o usuário
-    digita, já filtradas pro bairro dele.
+    digita — as do bairro dele primeiro, depois as da cidade dele, depois o
+    resto (o local de um post pode ficar em qualquer lugar).
 
-    Ao contrário de `geocode`, que valida um endereço já fechado, isto devolve
-    várias opções pra escolher — cada uma sai do filtro já confirmada dentro do
-    bairro, então escolher uma delas dispensa geocodificar de novo depois.
+    Ao contrário de `geocode`, que resolve um endereço já fechado, isto devolve
+    várias opções pra escolher — cada uma já com coordenadas, então escolher
+    uma delas dispensa geocodificar de novo depois.
 
     `geocoding.search()` já decide sozinho (core/geocoding/router.py) se vale
     escalar pro HERE — aqui só cacheia o resultado final, sem saber/se importar
@@ -233,15 +236,27 @@ def search_within(query: str, neighborhood: str, db: Session, limit: int = 5) ->
     if not query:
         return []
 
-    cache_key = f"{_norm(neighborhood)}|{_norm(query)}|{limit}"
+    # Prefixo "near|": as entradas antigas (só do bairro) não servem mais.
+    cache_key = f"near|{_norm(neighborhood)}|{_norm(city or '')}|{_norm(query)}|{limit}"
     if cached := _cache_get(db, GeoCacheKind.SEARCH, cache_key):
         return [GeocodeResult(**item) for item in cached]
 
-    # Mesmo truque do geocode_within: acrescenta o bairro à busca quando o
-    # usuário ainda não digitou, pra ajudar o provedor a desambiguar.
+    # Mesmo truque do geocode_near: acrescenta o bairro à busca quando o
+    # usuário ainda não digitou, pra ajudar o provedor a desambiguar; se isso
+    # rende pouco (endereço de fora), completa com a busca pelo texto puro.
     biased = query if _norm(neighborhood) in _norm(query) else f"{query}, {neighborhood}"
     results = geocoding.search(biased, limit=limit * 3)
-    matches = [r for r in results if _norm(r["neighborhood"]) == _norm(neighborhood)]
+    if biased != query and len(results) < limit:
+        results = results + geocoding.search(query, limit=limit * 3)
+    # Do bairro, depois da cidade (sort estável: dentro de cada grupo, a
+    # ordem do provedor).
+    matches = sorted(
+        results,
+        key=lambda r: (
+            _norm(r["neighborhood"]) != _norm(neighborhood),
+            not city or _norm(r["city"]) != _norm(city),
+        ),
+    )
 
     # O rótulo enxuto (sem CEP) pode ficar igual pra pontos distintos do OSM
     # (ex.: mesma rua em duas faixas de CEP) — sem o CEP pra diferenciar,

@@ -41,7 +41,7 @@ def search_address(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> list[GeocodeResult]:
-    return geo.search_within(payload.query, current_user.neighborhood, db)
+    return geo.search_near(payload.query, current_user.neighborhood, db, city=current_user.city)
 
 
 def ads_search_address(

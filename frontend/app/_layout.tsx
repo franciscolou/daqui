@@ -1,13 +1,18 @@
+// Primeiro import de propósito: aplica o zoom da web antes de qualquer
+// leitura de Dimensions (ver lib/webZoom.ts).
+import '../lib/webZoom';
 import { useEffect } from 'react';
 import { Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StyleSheet } from 'react-native';
+import RateLimitBanner from '../components/RateLimitBanner';
 import { normalizeScreen, trackScreenView } from '../lib/analytics';
 import { AuthProvider, useAuth } from '../lib/auth';
 import { daquiGeoAdapter } from '../lib/daquiGeo';
 import { GeoProvider } from '../lib/geoProvider';
 import { I18nProvider } from '../lib/i18n';
+import { recordTouchPoint } from '../lib/menuAnchor';
 import { addNotificationTapListener } from '../lib/push';
 import { RealtimeProvider } from '../lib/realtime';
 import { ScrollToTopProvider } from '../lib/scrollToTop';
@@ -40,7 +45,15 @@ function AnalyticsRouteTracker() {
 
 export default function RootLayout() {
   return (
-    <GestureHandlerRootView style={styles.root}>
+    <GestureHandlerRootView
+      style={styles.root}
+      // Nativo: guarda onde cada toque começou, pra menus de contexto abrirem
+      // junto ao dedo (lib/menuAnchor.ts). Nunca captura o toque.
+      onStartShouldSetResponderCapture={(e) => {
+        recordTouchPoint(e.nativeEvent.pageX, e.nativeEvent.pageY);
+        return false;
+      }}
+    >
       <I18nProvider>
       <ThemeProvider>
         <AuthProvider>
@@ -83,6 +96,7 @@ export default function RootLayout() {
                   <Stack.Screen name="legal/terms" />
                   <Stack.Screen name="legal/privacy" />
                 </Stack>
+                <RateLimitBanner />
               </ScrollToTopProvider>
             </GeoProvider>
           </RealtimeProvider>

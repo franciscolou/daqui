@@ -11,6 +11,7 @@ from app.schemas.post import (
     PollVoteIn,
     PostCreate,
     PostFeed,
+    PostImpressionsIn,
     PostMediaItem,
     PostOut,
     PostUpdate,
@@ -70,14 +71,37 @@ def get_top_important(
 
 
 def get_map_posts(
-    min_lat: float = Query(...),
-    max_lat: float = Query(...),
-    min_lng: float = Query(...),
-    max_lng: float = Query(...),
+    min_lat: Optional[float] = Query(None),
+    max_lat: Optional[float] = Query(None),
+    min_lng: Optional[float] = Query(None),
+    max_lng: Optional[float] = Query(None),
+    q: Optional[str] = Query(None, max_length=100),
+    match_categories: list[PostCategory] = Query([]),
+    categories: list[PostCategory] = Query([]),
+    events_only: bool = Query(False),
+    event_types: list[int] = Query([]),
+    near_lat: Optional[float] = Query(None),
+    near_lng: Optional[float] = Query(None),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> list[PostOut]:
-    return post.get_map_posts(db, current_user, min_lat, max_lat, min_lng, max_lng)
+    bounds = (
+        (min_lat, max_lat, min_lng, max_lng)
+        if None not in (min_lat, max_lat, min_lng, max_lng)
+        else None
+    )
+    near = (near_lat, near_lng) if near_lat is not None and near_lng is not None else None
+    return post.get_map_posts(
+        db,
+        current_user,
+        bounds=bounds,
+        query=q,
+        match_categories=match_categories,
+        categories=categories,
+        events_only=events_only,
+        event_type_ids=event_types,
+        near=near,
+    )
 
 
 def get_post(
@@ -144,6 +168,14 @@ def unvote_poll(
     current_user: User = Depends(get_current_user),
 ) -> PostOut:
     return post.unvote_poll(db, post_id, current_user)
+
+
+def record_impressions(
+    payload: PostImpressionsIn,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> None:
+    post.record_impressions(db, current_user, payload.post_ids)
 
 
 def toggle_like(

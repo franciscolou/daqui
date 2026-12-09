@@ -1,4 +1,4 @@
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Pressable, ScrollView, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -134,10 +134,14 @@ export default function CheckoutDetailsScreen() {
           <TextInput style={styles.input} placeholder={t('ads.checkout.email')} placeholderTextColor={Colors.textTertiary} value={advertiserEmail} onChangeText={setAdvertiserEmail} keyboardType="email-address" autoCapitalize="none" />
           <TextInput style={styles.input} placeholder={t('ads.checkout.phoneOptional')} placeholderTextColor={Colors.textTertiary} value={advertiserPhone} onChangeText={setAdvertiserPhone} />
 
-          <TouchableOpacity
-            style={styles.rememberRow}
-            activeOpacity={0.7}
+          {/* Sem o realce global de hover (ver #ads-remember-checkbox-no-hover
+              em lib/globalStyles.web.ts) — o próprio check já comunica o estado. */}
+          <Pressable
+            nativeID="ads-remember-checkbox-no-hover"
+            style={({ pressed }) => [styles.rememberRow, pressed && { opacity: 0.7 }]}
             onPress={() => setRememberInfo((v) => !v)}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: rememberInfo }}
           >
             <Ionicons
               name={rememberInfo ? 'checkbox' : 'square-outline'}
@@ -145,7 +149,7 @@ export default function CheckoutDetailsScreen() {
               color={rememberInfo ? Colors.primary : Colors.textTertiary}
             />
             <Text style={styles.rememberText}>{t('ads.checkout.remember')}</Text>
-          </TouchableOpacity>
+          </Pressable>
 
           <TouchableOpacity
             style={[styles.submitBtn, !canContinue && styles.submitBtnDisabled]}

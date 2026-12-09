@@ -6,34 +6,64 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Linking,
+  Platform,
   useWindowDimensions,
+  LayoutChangeEvent,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Palette } from '../../constants/Colors';
-import { useTheme, useThemedStyles } from '../../lib/theme';
-import { useT } from '../../lib/i18n';
-import { CATEGORY_LIFESPAN_DAYS, DESKTOP_BREAKPOINT as WIDE } from '../../constants/config';
-import { CATEGORY_ICONS, PostCategory, Post } from '../../data/mock';
-import { api, NeighborhoodStats } from '../../lib/api';
+import {
+  CATEGORY_LIFESPAN_DAYS,
+  DESKTOP_BREAKPOINT as WIDE,
+  MAP_FOCUS_ZOOM,
+  MAP_FULLSCREEN_SIDEBAR_WIDTH,
+  MAP_HEIGHT_MOBILE,
+  MAP_HEIGHT_WIDE,
+  MAP_LIST_LIMIT,
+  MAP_WHEEL_SMOOTHING,
+  SEARCH_DEBOUNCE_MS,
+} from '../../constants/config';
+import { MAP_CATEGORIES, Post, PostCategory } from '../../data/mock';
+import { api, EventTypeOption, MapPostsQuery, NeighborhoodStats } from '../../lib/api';
 import { adsApi, Ad } from '../../lib/adsApi';
 import { getOrCreateAdViewerId } from '../../lib/storage';
 import { useAuth } from '../../lib/auth';
-import { formatDistance, haversineMeters } from '../../lib/location';
+import { eventWhenText, nextEventDate } from '../../lib/events';
+import { haversineMeters } from '../../lib/location';
 import { useRegisterScrollToTop } from '../../lib/scrollToTop';
+import { foldText } from '../../lib/text';
+import { useT } from '../../lib/i18n';
+import { useTheme, useThemedStyles } from '../../lib/theme';
 import LeafletMap from '../../components/LeafletMap';
 import FeedLayout from '../../components/FeedLayout';
 import MobileMenu from '../../components/MobileMenu';
-import { MapBounds, MapMarker } from '../../components/leafletHtml';
+import { MapBounds, MapFlyTo, MapMarker } from '../../components/leafletHtml';
+import {
+  MapListScope,
+  MapMode,
+  MapModeSwitch,
+  MapScopeSwitch,
+  MapSearchBar,
+  useMapAccent,
+} from '../../components/MapToolbar';
+import { EventTypeFilter, MapCategoryFilter } from '../../components/MapFilters';
+import { ExpandInPlace, MapPlaceDetail, MapResultRow, postPinColor } from '../../components/MapResults';
 
-const MAP_HEIGHT = 440;
 // Fallback quando o usuário não tem localização própria (sem "meu bairro" e
-// sem GPS resolvido) — o mapa deixou de exigir isso pra abrir (ver pedido de
-// deixar os pins visíveis pra todo mundo, não só de quem já tem endereço
-// configurado). Centro aproximado de São Paulo (única cidade do Daqui hoje).
+// sem GPS resolvido) — o mapa não exige isso pra abrir. Centro aproximado de
+// São Paulo.
 const DEFAULT_CENTER = { latitude: -23.5505, longitude: -46.6333 };
+
+type Coords = { latitude: number; longitude: number };
+
+const boundsCenter = (b: MapBounds): Coords => ({
+  latitude: (b.south + b.north) / 2,
+  longitude: (b.west + b.east) / 2,
+});
 
 export default function MapScreen() {
   const Colors = useTheme();
@@ -43,86 +73,193 @@ export default function MapScreen() {
   const params = useLocalSearchParams<{ focus?: string; lat?: string; lng?: string }>();
   const { width } = useWindowDimensions();
   const isWide = width >= WIDE;
+  // Balão do pin é HTML puro (sem ícones do app): versão em texto corrido.
+  const eventWhen = useCallback(
+    (p: Post) =>
+      eventWhenText(p, {
+        allDay: t('post.allDay'),
+        moreDays: (count) => t('map.result.moreDays', { count }),
+      }),
+    [t],
+  );
 
-  // Coordenadas para focar, vindas de outra tela (ex.: um post) via query params.
+  // ── Enquadramento ──────────────────────────────────────────────────
   const focusCoords = useMemo(() => {
     const lat = Number(params.lat);
     const lng = Number(params.lng);
-    if (Number.isFinite(lat) && Number.isFinite(lng)) {
-      return { latitude: lat, longitude: lng };
-    }
-    return null;
+    return Number.isFinite(lat) && Number.isFinite(lng) ? { latitude: lat, longitude: lng } : null;
   }, [params.lat, params.lng]);
 
-  const [posts, setPosts] = useState<Post[]>([]);
-  const [stats, setStats] = useState<NeighborhoodStats | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [adCandidates, setAdCandidates] = useState<Ad[]>([]);
-  const [adViewerId, setAdViewerId] = useState<string | undefined>(undefined);
-  // Área realmente visível no mapa agora (ver leafletHtml.ts::sendBounds) —
-  // é o que decide o que buscar, não mais o bairro do usuário.
-  const [bounds, setBounds] = useState<MapBounds | null>(null);
-  const scrollRef = useRef<ScrollView>(null);
+  const userLatitude = user?.latitude;
+  const userLongitude = user?.longitude;
+  const userCoords = useMemo<Coords | null>(
+    () =>
+      userLatitude != null && userLongitude != null
+        ? { latitude: userLatitude, longitude: userLongitude }
+        : null,
+    [userLatitude, userLongitude],
+  );
 
-  useRegisterScrollToTop('map', () => {
-    scrollRef.current?.scrollTo({ y: 0, animated: true });
-  });
-
+  // Foco vindo de outra tela > localização do usuário > centro padrão. Fica
+  // num estado (não num memo) porque a tela cheia remonta o mapa: ao alternar,
+  // o enquadramento passa a ser o último que o usuário deixou (ver
+  // toggleFullscreen) — e nunca muda com o pan em si, senão o mapa "puxaria"
+  // de volta a cada novo lote de pins.
+  const [view, setView] = useState(() => ({
+    center: focusCoords ?? userCoords ?? DEFAULT_CENTER,
+    zoom: focusCoords ? MAP_FOCUS_ZOOM : 15,
+    focusId: params.focus as string | undefined,
+  }));
+  // Usuário carregou depois do primeiro render (sessão restaurada): centra nele.
+  const viewTouched = useRef(false);
   useEffect(() => {
-    api.getNeighborhoodStats().then(setStats).catch(() => setStats(null));
+    if (!viewTouched.current && !focusCoords && userCoords) {
+      setView((v) => ({ ...v, center: userCoords }));
+    }
+  }, [focusCoords, userCoords]);
+
+  const [bounds, setBounds] = useState<MapBounds | null>(null);
+  const handleBoundsChange = useCallback((b: MapBounds) => setBounds(b), []);
+  const [flyTo, setFlyTo] = useState<MapFlyTo | null>(null);
+  const flySeq = useRef(0);
+  const flyToPost = useCallback((p: Post) => {
+    if (p.latitude == null || p.longitude == null) return;
+    setFlyTo({ latitude: p.latitude, longitude: p.longitude, id: p.id, zoom: MAP_FOCUS_ZOOM, nonce: ++flySeq.current });
   }, []);
 
-  // Só busca posts quando já se sabe o recorte visível (o mapa precisa
-  // renderizar com um centro antes de reportar seus bounds reais — ver
-  // `center` abaixo). Refaz a cada pan/zoom (`bounds` muda), preservando a
-  // posição em que o usuário deixou o mapa — nunca volta pro centro inicial.
+  // ── Modo, busca e filtros ──────────────────────────────────────────
+  const [mode, setMode] = useState<MapMode>('all');
+  const accent = useMapAccent(mode);
+  const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(query.trim()), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [query]);
+  const [filterOpen, setFilterOpen] = useState(false);
+  // Alcance da lista: "Tudo" (global, mais perto primeiro) ou só o recorte visível.
+  const [scope, setScope] = useState<MapListScope>('all');
+  const [hiddenCategories, setHiddenCategories] = useState<PostCategory[]>([]);
+  const [typeFilter, setTypeFilter] = useState<EventTypeOption[]>([]);
+
+  const changeMode = (next: MapMode) => {
+    if (next === mode) return;
+    setMode(next);
+    // O painel de filtro troca de conteúdo com o modo — fecha pra não abrir
+    // "do nada" um filtro diferente do que o usuário tinha aberto.
+    setFilterOpen(false);
+    setSelectedStackIds(null);
+    setSelectedId(null);
+    setClosingId(null);
+  };
+
+  // Categorias cujo NOME casa com o termo ("venda" → Vendas) — resolvido
+  // aqui porque o backend não conhece os rótulos traduzidos.
+  const matchCategories = useMemo(() => {
+    if (!debouncedQuery || mode === 'events') return [];
+    const term = foldText(debouncedQuery);
+    return MAP_CATEGORIES.filter((c) => foldText(t(`categories.${c}`)).includes(term));
+  }, [debouncedQuery, mode, t]);
+
+  const filterQuery = useMemo<MapPostsQuery>(
+    () =>
+      mode === 'events'
+        ? { eventsOnly: true, eventTypeIds: typeFilter.map((x) => x.id) }
+        : {
+            categories: hiddenCategories.length
+              ? MAP_CATEGORIES.filter((c) => !hiddenCategories.includes(c))
+              : undefined,
+          },
+    [mode, typeFilter, hiddenCategories],
+  );
+  const nothingSelected = mode === 'all' && hiddenCategories.length === MAP_CATEGORIES.length;
+  // Selo do botão de filtro: quantos filtros estão aplicados (tipos
+  // escolhidos / categorias ocultas) — nada quando o mapa mostra tudo.
+  const filterCount = mode === 'events' ? typeFilter.length : hiddenCategories.length;
+
+  // ── Pins (recorte visível) ─────────────────────────────────────────
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [loading, setLoading] = useState(true);
   const boundsSeq = useRef(0);
   useEffect(() => {
     if (!bounds) return;
+    if (nothingSelected) return;
     const seq = ++boundsSeq.current;
     api
-      .getMapPosts({ minLat: bounds.south, maxLat: bounds.north, minLng: bounds.west, maxLng: bounds.east })
-      .then((mapPosts) => {
-        if (seq === boundsSeq.current) setPosts(mapPosts);
+      .getMapPosts({
+        ...filterQuery,
+        bounds: { minLat: bounds.south, maxLat: bounds.north, minLng: bounds.west, maxLng: bounds.east },
+        query: debouncedQuery,
+        matchCategories,
       })
+      .then((r) => { if (seq === boundsSeq.current) setPosts(r); })
       .catch(() => {})
-      .finally(() => {
-        if (seq === boundsSeq.current) setLoading(false);
-      });
-  }, [bounds]);
+      .finally(() => { if (seq === boundsSeq.current) setLoading(false); });
+  }, [bounds, filterQuery, debouncedQuery, matchCategories, nothingSelected]);
 
-  // Bairro mostrado no subtítulo abaixo de "Mapa": não é mais fixo no bairro
-  // do usuário — acompanha o recorte visível, resolvendo o bairro do CENTRO
-  // do viewport (aproximação simples de "bairro que ocupa a maior parte da
-  // tela"; não existe no backend um bairro com polígono/área pra calcular
-  // isso de verdade, só o ponto único que /geo/resolve já resolve). Só
-  // dispara ~600ms depois do usuário parar de arrastar, pra não bater no
-  // provedor de geocoding a cada frame do pan.
+  // ── Lista global ("Tudo"): posts com local em qualquer lugar (com ou sem
+  // termo), ordenados pela distância ao centro do mapa NO MOMENTO da busca
+  // (não refaz a cada pan, senão a lista "pularia" enquanto o usuário anda).
+  // Em "No recorte do mapa" a lista é a dos próprios pins, que já vêm
+  // filtrados pelo termo.
+  const globalList = scope === 'all' && !nothingSelected;
+  const nearReady = !!bounds || !!userCoords;
+  const searchKey = `${debouncedQuery}|${JSON.stringify(filterQuery)}|${matchCategories.join(',')}|${nearReady}`;
+  const [searchState, setSearchState] = useState<{ key: string; posts: Post[] }>({ key: '', posts: [] });
+  const boundsRef = useRef(bounds);
+  useEffect(() => {
+    boundsRef.current = bounds;
+  }, [bounds]);
+  useEffect(() => {
+    if (!globalList) return;
+    const near = boundsRef.current ? boundsCenter(boundsRef.current) : userCoords ?? undefined;
+    if (!debouncedQuery && !near) return;
+    let cancelled = false;
+    api
+      .getMapPosts({ ...filterQuery, query: debouncedQuery, matchCategories, near })
+      .then((r) => { if (!cancelled) setSearchState({ key: searchKey, posts: r }); })
+      .catch(() => { if (!cancelled) setSearchState({ key: searchKey, posts: [] }); });
+    return () => {
+      cancelled = true;
+    };
+  }, [searchKey, globalList, debouncedQuery, filterQuery, matchCategories, userCoords]);
+  // Enquanto a lista nova não chega, mantém a anterior (com o indicador no
+  // título) em vez de piscar vazia a cada tecla.
+  const searching = globalList && (nearReady || !!debouncedQuery) && searchState.key !== searchKey;
+  const globalResults = useMemo(
+    () => (globalList ? searchState.posts : []),
+    [globalList, searchState.posts],
+  );
+
+  // ── Bairro do centro do mapa (subtítulo) ───────────────────────────
   const [viewportNeighborhood, setViewportNeighborhood] = useState<string | null>(null);
   useEffect(() => {
     if (!bounds) return;
-    const centerLat = (bounds.south + bounds.north) / 2;
-    const centerLng = (bounds.west + bounds.east) / 2;
+    const c = boundsCenter(bounds);
     const timer = setTimeout(() => {
       api
-        .resolveNeighborhood(centerLat, centerLng)
+        .resolveNeighborhood(c.latitude, c.longitude)
         .then((r) => setViewportNeighborhood(r.neighborhood))
-        // Ponto sem bairro resolvível (ex.: sobre água) — mantém o último
-        // nome válido em vez de piscar "bairro não configurado".
+        // Ponto sem bairro resolvível (ex.: sobre água) — mantém o último.
         .catch(() => {});
     }, 600);
     return () => clearTimeout(timer);
   }, [bounds]);
 
+  const [stats, setStats] = useState<NeighborhoodStats | null>(null);
+  useEffect(() => {
+    api.getNeighborhoodStats().then(setStats).catch(() => setStats(null));
+  }, []);
+
+  // ── Anúncios do formato "mapa" ─────────────────────────────────────
+  // Pool por cidade; o que vira marker é filtrado por `bounds` no cliente.
+  // Aparecem SEMPRE — em qualquer modo, busca ou filtro: o pin patrocinado
+  // não é um resultado da busca, é um espaço contratado no mapa.
+  const [adCandidates, setAdCandidates] = useState<Ad[]>([]);
+  const [adViewerId, setAdViewerId] = useState<string | undefined>(undefined);
   useEffect(() => {
     getOrCreateAdViewerId().then(setAdViewerId);
   }, []);
-
-  // Anúncios do formato "mapa" não são mais buscados por bairro — o pool
-  // elegível é por cidade (`ads-backend` não tem noção de bounding box), e o
-  // que efetivamente vira marker é filtrado abaixo por `bounds` no cliente
-  // (ver `adsInBounds`). Sem rotação/espaçamento aqui: todos os elegíveis
-  // dentro da área visível podem aparecer ao mesmo tempo.
   useEffect(() => {
     adsApi
       .getAds('map', {
@@ -134,21 +271,6 @@ export default function MapScreen() {
       .then(setAdCandidates)
       .catch(() => setAdCandidates([]));
   }, [user?.city, user?.interactionsCount, adViewerId]);
-
-  const userLatitude = user?.latitude;
-  const userLongitude = user?.longitude;
-  const userCoords = useMemo(() => {
-    if (userLatitude != null && userLongitude != null) {
-      return { latitude: userLatitude, longitude: userLongitude };
-    }
-    return null;
-  }, [userLatitude, userLongitude]);
-
-  // Só posts com coordenadas viram pins (os sem local não aparecem).
-  const located = useMemo(
-    () => posts.filter((p) => p.latitude != null && p.longitude != null),
-    [posts],
-  );
 
   const adsInBounds = useMemo(() => {
     if (!bounds) return [];
@@ -163,10 +285,8 @@ export default function MapScreen() {
     );
   }, [adCandidates, bounds]);
 
-  // Real (não "foi buscado do backend"): só conta impressão pro anúncio que
-  // ficar dentro da área visível do mapa por pelo menos 1s contínuo — mesmo
-  // padrão de viewability usado no feed/mensagens/notificações (ver
-  // lib/useAdImpression.ts), adaptado pra cá porque o mapa não usa FlatList.
+  // Impressão real: anúncio dentro da área visível por ≥ 1s contínuo (mesmo
+  // padrão de viewability do feed — ver lib/useAdImpression.ts).
   const trackedAdIdsRef = useRef<Set<number>>(new Set());
   const dwellTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
   useEffect(() => {
@@ -192,7 +312,6 @@ export default function MapScreen() {
       dwellTimersRef.current.set(ad.id, timer);
     }
   }, [adsInBounds, adViewerId, user?.neighborhood]);
-
   useEffect(
     () => () => {
       dwellTimersRef.current.forEach((timer) => clearTimeout(timer));
@@ -200,21 +319,26 @@ export default function MapScreen() {
     [],
   );
 
-  // Foco vindo de outra tela > localização do usuário > centro padrão da
-  // cidade. Não depende mais de `located` (posts) como o antigo fallback de
-  // "média dos posts" dependia — bom, porque isso evita que o mapa "puxe" de
-  // volta essa posição toda vez que um novo lote de posts chega por causa do
-  // pan/zoom do usuário (nenhuma dessas fontes muda com o pan em si).
-  const center = useMemo(() => focusCoords ?? userCoords ?? DEFAULT_CENTER, [focusCoords, userCoords]);
+  // ── Markers ────────────────────────────────────────────────────────
+  const located = useMemo(
+    () => (nothingSelected ? [] : posts.filter((p) => p.latitude != null && p.longitude != null)),
+    [posts, nothingSelected],
+  );
 
   const markers = useMemo(() => {
     const list: MapMarker[] = located.map((p) => ({
       id: p.id,
       latitude: p.latitude as number,
       longitude: p.longitude as number,
-      color: p.important ? Colors.error : Colors.category[p.category] ?? Colors.primary,
+      color: postPinColor(p, Colors),
       title: p.title || p.content.slice(0, 60),
-      description: p.content,
+      // Evento: o balão mostra QUANDO (e os tipos) em vez do texto — é o
+      // que decide se vale a pena ir.
+      description:
+        p.category === 'evento'
+          ? [eventWhen(p), p.eventTypes?.map((x) => x.name).join(', ')].filter(Boolean).join(' — ') ||
+            p.content
+          : p.content,
       authorName: p.author.name,
       authorAvatar: p.author.avatar,
       imageUrl: p.media?.find((m) => m.type === 'image')?.url,
@@ -234,182 +358,508 @@ export default function MapScreen() {
       });
     }
     return list;
-  }, [located, Colors, adsInBounds, t]);
+  }, [located, Colors, adsInBounds, t, eventWhen]);
 
-  const handleBoundsChange = useCallback((b: MapBounds) => setBounds(b), []);
-
-  const nearby = useMemo(() => {
-    const withDist = located.map((p) => ({
-      post: p,
-      meters: userCoords
-        ? haversineMeters(userCoords, { latitude: p.latitude!, longitude: p.longitude! })
-        : null,
-    }));
-    withDist.sort((a, b) => (a.meters ?? Infinity) - (b.meters ?? Infinity));
-    return withDist.slice(0, 4);
-  }, [located, userCoords]);
-
-  // Ao tocar num símbolo de "pilha" no mapa (vários pins muito próximos —
-  // ver STACK_THRESHOLD em leafletHtml.ts), a seção "perto de você" abaixo
-  // do mapa troca pra listar só os posts daquele grupo, em vez de abrir um
-  // post qualquer sem o usuário poder escolher qual.
-  const [selectedStackIds, setSelectedStackIds] = useState<string[] | null>(null);
-  const stackedPosts = useMemo(() => {
-    if (!selectedStackIds) return [];
-    const idSet = new Set(selectedStackIds);
-    return located
-      .filter((p) => idSet.has(p.id))
-      .map((post) => ({
+  // ── Lista abaixo do mapa ───────────────────────────────────────────
+  const distanceFrom = userCoords ?? (bounds ? boundsCenter(bounds) : null);
+  const withDistance = useCallback(
+    (list: Post[]) =>
+      list.map((post) => ({
         post,
-        meters: userCoords
-          ? haversineMeters(userCoords, { latitude: post.latitude!, longitude: post.longitude! })
-          : null,
-      }));
-  }, [located, selectedStackIds, userCoords]);
-  const nearbySectionItems = selectedStackIds ? stackedPosts : nearby;
+        meters:
+          userCoords && post.latitude != null && post.longitude != null
+            ? haversineMeters(userCoords, { latitude: post.latitude, longitude: post.longitude })
+            : null,
+      })),
+    [userCoords],
+  );
 
+  // Tocar numa "pilha" de pins (vários no mesmo ponto) lista só eles aqui.
+  const [selectedStackIds, setSelectedStackIds] = useState<string[] | null>(null);
+
+  const listItems = useMemo(() => {
+    if (selectedStackIds) {
+      const ids = new Set(selectedStackIds);
+      return withDistance(located.filter((p) => ids.has(p.id)));
+    }
+    const items = withDistance(globalList ? globalResults : located);
+    // A lista global já vem do backend ordenada pela distância ao ponto da
+    // busca — reordenar pelo centro ATUAL a faria pular a cada pan.
+    const ref = globalList ? null : distanceFrom;
+    const dist = (p: Post) =>
+      ref ? haversineMeters(ref, { latitude: p.latitude!, longitude: p.longitude! }) : 0;
+    if (mode === 'events') {
+      // Próximos primeiro; no mesmo dia, o mais perto (sort é estável).
+      items.sort(
+        (a, b) =>
+          (nextEventDate(a.post) ?? '').localeCompare(nextEventDate(b.post) ?? '') ||
+          dist(a.post) - dist(b.post),
+      );
+    } else if (ref) {
+      items.sort((a, b) => dist(a.post) - dist(b.post));
+    }
+    return items;
+  }, [selectedStackIds, globalList, globalResults, located, withDistance, distanceFrom, mode]);
+
+  // ── Tela cheia (só desktop) ────────────────────────────────────────
+  const [fullscreen, setFullscreen] = useState(false);
+  const isFullscreen = fullscreen && isWide;
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // O que estava aberto encolhe de volta (animado) enquanto o novo se abre.
+  const [closingId, setClosingId] = useState<string | null>(null);
+  const selectPost = (id: string | null) => {
+    if (selectedId && selectedId !== id) setClosingId(selectedId);
+    else if (id === closingId) setClosingId(null);
+    setSelectedId(id);
+  };
+
+  // O post escolhido se expande NO LUGAR dele na lista — então ele precisa
+  // estar na lista: se passou do teto, entra no fim; se nem é resultado (pin
+  // da área com uma busca ativa), entra no topo.
+  const visibleItems = useMemo(() => {
+    const head = listItems.slice(0, MAP_LIST_LIMIT);
+    if (!isFullscreen || !selectedId || head.some((i) => i.post.id === selectedId)) return head;
+    const inList = listItems.find((i) => i.post.id === selectedId);
+    if (inList) return [...head, inList];
+    const pin = located.find((p) => p.id === selectedId);
+    return pin ? [...withDistance([pin]), ...head] : head;
+  }, [listItems, isFullscreen, selectedId, located, withDistance]);
+  const hiddenItemsCount = Math.max(0, listItems.length - MAP_LIST_LIMIT);
+
+  const inView = scope === 'viewport';
+  const listTitle = selectedStackIds
+    ? t('map.stackTitle', { count: selectedStackIds.length })
+    : debouncedQuery
+    ? t(inView ? 'map.list.resultsInView' : 'map.list.results', { query: debouncedQuery })
+    : mode === 'events'
+    ? t(inView ? 'map.list.upcomingEvents' : 'map.list.upcomingEventsAll')
+    : t(inView ? 'map.list.inThisArea' : 'map.list.nearest');
+
+  const emptyText = nothingSelected
+    ? t('map.list.noCategories')
+    : debouncedQuery
+    ? inView
+      ? t('map.list.noResultsInView')
+      : mode === 'events'
+      ? t('map.list.noEventResults')
+      : t('map.list.noResults')
+    : mode === 'events'
+    ? typeFilter.length
+      ? t(inView ? 'map.list.noEventsOfType' : 'map.list.noEventsOfTypeAnywhere')
+      : t(inView ? 'map.list.noEvents' : 'map.list.noEventsAnywhere')
+    : t(inView ? 'map.list.noPostsInView' : 'map.noLocatedPosts');
+
+  // Ao escolher (pelo pin ou pela lista), rola a barra lateral até o item
+  // expandido — o pin pode ser de um item bem lá embaixo.
+  // De novo quando termina de se abrir, pra caber inteiro.
+  const rowRefs = useRef(new Map<string, View | null>());
+  const scrollRowIntoView = (id: string) => {
+    const node = rowRefs.current.get(id) as unknown as HTMLElement | null | undefined;
+    node?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  };
+  useEffect(() => {
+    if (!isFullscreen || !selectedId) return;
+    const node = rowRefs.current.get(selectedId) as unknown as HTMLElement | null | undefined;
+    node?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, [isFullscreen, selectedId]);
+
+  const toggleFullscreen = () => {
+    // Reabre o mapa exatamente onde o usuário estava (o mapa é remontado
+    // num layout novo). Sem focusId: o foco vindo de outra tela já foi usado.
+    viewTouched.current = true;
+    if (bounds) {
+      setView({ center: boundsCenter(bounds), zoom: bounds.zoom ?? 15, focusId: undefined });
+    }
+    setFlyTo(null);
+    setFullscreen((v) => !v);
+    if (fullscreen) setSelectedId(null);
+    setClosingId(null);
+  };
+
+  // Esc sai da tela cheia (web).
+  useEffect(() => {
+    if (!isFullscreen || Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (selectedId) selectPost(null);
+      else toggleFullscreen();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isFullscreen, selectedId, bounds]);
+
+  const openPost = (p: Post) => router.push(`/${p.author.username}/post/${p.publicId}` as any);
+
+  const scrollRef = useRef<ScrollView>(null);
+  useRegisterScrollToTop('map', () => {
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+  });
+
+  const handleSelectMarker = (id: string) => {
+    const clickedAd = adsInBounds.find((a) => `ad-${a.id}` === id);
+    if (clickedAd) {
+      adsApi.trackAdClick(clickedAd.id, { viewerId: adViewerId, creativeId: clickedAd.creativeId, format: 'map' });
+      Linking.openURL(clickedAd.targetUrl);
+      return;
+    }
+    const clickedPost = located.find((p) => p.id === id);
+    if (!clickedPost) return;
+    // Tela cheia: pin E balão só abrem o post na barra lateral (expandido no
+    // lugar dele na lista, com rotas) — nunca navegam. Visão normal: os dois
+    // abrem o post direto, como antes.
+    if (isFullscreen) selectPost(clickedPost.id);
+    else openPost(clickedPost);
+  };
+
+  // O painel de filtro abre abaixo da busca, que costuma estar no pé da tela
+  // (o mapa ocupa o topo) — rola até a busca pra ele aparecer. Celular:
+  // sempre. Desktop: só se menos da metade dele estiver à vista. Mede o
+  // painel no onLayout dele (só existe depois de abrir).
+  const toolbarY = useRef(0);
+  const scrollY = useRef(0);
+  const viewportH = useRef(0);
+  const revealPending = useRef(false);
+  const toggleFilter = () => {
+    const opening = !filterOpen;
+    setFilterOpen(opening);
+    revealPending.current = opening && !isFullscreen;
+  };
+  const onFilterPanelLayout = (e: LayoutChangeEvent) => {
+    if (!revealPending.current) return;
+    revealPending.current = false;
+    const { y, height } = e.nativeEvent.layout;
+    const top = toolbarY.current + y;
+    const visible =
+      Math.min(top + height, scrollY.current + viewportH.current) - Math.max(top, scrollY.current);
+    if (isWide && height > 0 && visible / height >= 0.5) return;
+    scrollRef.current?.scrollTo({ y: Math.max(0, toolbarY.current - 12), animated: true });
+  };
+
+  // Desktop: a coluna do mapa não vai até a borda da janela — a roda do
+  // mouse na faixa vazia à direita dela não rolava nada. Repassa pra lista,
+  // com uma rolagem suave própria (scrollTop direto dá saltos secos, e
+  // scrollBy smooth reinicia a cada evento, perdendo distância): acumula um
+  // alvo e aproxima dele a cada quadro.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !isWide || isFullscreen || typeof window === 'undefined') return;
+    let target = 0;
+    let pos = 0;
+    let frame = 0;
+    const step = (node: HTMLElement) => {
+      // Rolou por outro meio no meio da animação (barra, teclado, roda em
+      // cima da lista): desiste e deixa o navegador mandar.
+      if (Math.abs(node.scrollTop - pos) > 2) {
+        frame = 0;
+        return;
+      }
+      const diff = target - pos;
+      if (Math.abs(diff) < 0.5) {
+        node.scrollTop = target;
+        frame = 0;
+        return;
+      }
+      pos += diff * MAP_WHEEL_SMOOTHING;
+      node.scrollTop = pos;
+      frame = requestAnimationFrame(() => step(node));
+    };
+    const onWheel = (e: WheelEvent) => {
+      const node = (scrollRef.current as any)?.getScrollableNode?.() as HTMLElement | undefined;
+      if (!node) return;
+      const rect = node.getBoundingClientRect();
+      if (e.clientX <= rect.right || e.clientY < rect.top || e.clientY > rect.bottom) return;
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? rect.height : 1;
+      if (!frame) target = pos = node.scrollTop;
+      const max = node.scrollHeight - node.clientHeight;
+      target = Math.min(max, Math.max(0, target + e.deltaY * unit));
+      if (!frame) frame = requestAnimationFrame(() => step(node));
+    };
+    window.addEventListener('wheel', onWheel, { passive: true });
+    return () => {
+      window.removeEventListener('wheel', onWheel);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [isWide, isFullscreen]);
+
+  const neighborhoodLabel = viewportNeighborhood || user?.neighborhood || t('map.neighborhoodNotSet');
+
+  // ── Blocos compartilhados entre as duas visões ─────────────────────
+  const toolbar = (
+    <View style={styles.toolbar}>
+      <MapSearchBar
+        mode={mode}
+        value={query}
+        onChangeText={(v) => {
+          setQuery(v);
+          setSelectedStackIds(null);
+        }}
+        filterOpen={filterOpen}
+        onToggleFilter={toggleFilter}
+        filterCount={filterCount}
+      />
+      <MapScopeSwitch
+        mode={mode}
+        scope={scope}
+        stretch={!isWide || isFullscreen}
+        onChange={(next) => {
+          setScope(next);
+          setSelectedStackIds(null);
+        }}
+      />
+      {filterOpen && (
+        <View onLayout={onFilterPanelLayout}>
+          {mode === 'events' ? (
+            <EventTypeFilter selected={typeFilter} onChange={setTypeFilter} />
+          ) : (
+            <MapCategoryFilter hidden={hiddenCategories} onChange={setHiddenCategories} />
+          )}
+        </View>
+      )}
+    </View>
+  );
+
+  const resultsSection = (
+    <View style={styles.listSection}>
+      <View style={styles.listHeader}>
+        <View style={styles.listHeaderText}>
+          <Text style={styles.listTitle} numberOfLines={1}>{listTitle}</Text>
+          {!searching && listItems.length > 0 && (
+            <Text style={styles.listCount}>
+              {t(mode === 'events' ? 'map.list.countEvents' : 'map.list.count', { count: listItems.length })}
+            </Text>
+          )}
+        </View>
+        {searching && <ActivityIndicator size="small" color={accent} />}
+        {selectedStackIds && (
+          <TouchableOpacity
+            style={styles.iconBtn}
+            onPress={() => setSelectedStackIds(null)}
+            accessibilityLabel={t('map.backToNearby')}
+          >
+            <Ionicons name="close" size={18} color={Colors.textSecondary} />
+          </TouchableOpacity>
+        )}
+      </View>
+
+      {!searching && listItems.length === 0 ? (
+        <View style={styles.emptyBox}>
+          <Ionicons
+            name={mode === 'events' ? 'calendar-clear-outline' : debouncedQuery ? 'search-outline' : 'map-outline'}
+            size={28}
+            color={Colors.textTertiary}
+          />
+          <Text style={styles.emptyText}>{emptyText}</Text>
+        </View>
+      ) : (
+        <View style={styles.list}>
+          {visibleItems.map(({ post, meters }) =>
+            isFullscreen && (post.id === selectedId || post.id === closingId) ? (
+              <View
+                key={post.id}
+                ref={(node) => {
+                  rowRefs.current.set(post.id, node);
+                }}
+              >
+                <ExpandInPlace
+                  open={post.id === selectedId}
+                  onOpened={() => scrollRowIntoView(post.id)}
+                  onClosed={() => setClosingId((c) => (c === post.id ? null : c))}
+                >
+                  <MapPlaceDetail
+                    post={post}
+                    meters={meters}
+                    onClose={() => selectPost(null)}
+                    onOpen={() => openPost(post)}
+                  />
+                </ExpandInPlace>
+              </View>
+            ) : (
+            <MapResultRow
+              key={post.id}
+              post={post}
+              meters={meters}
+              mode={mode}
+              compact={!isWide || isFullscreen}
+              onPress={() => {
+                if (isFullscreen) {
+                  selectPost(post.id);
+                  flyToPost(post);
+                } else openPost(post);
+              }}
+              onLocate={
+                isFullscreen
+                  ? undefined
+                  : () => {
+                      flyToPost(post);
+                      scrollRef.current?.scrollTo({ y: 0, animated: true });
+                    }
+              }
+            />
+            ),
+          )}
+          {hiddenItemsCount > 0 && (
+            <Text style={styles.moreHint}>{t(globalList && !selectedStackIds ? 'map.list.moreResults' : 'map.list.moreOnMap', { count: hiddenItemsCount })}</Text>
+          )}
+        </View>
+      )}
+    </View>
+  );
+
+  const map = (style: object) => (
+    <LeafletMap
+      center={view.center}
+      zoom={view.zoom}
+      markers={markers}
+      focusId={view.focusId}
+      flyTo={flyTo}
+      cardHint={isFullscreen ? t('map.fullscreen.pinHint') : undefined}
+      onBoundsChange={handleBoundsChange}
+      onSelectStack={(ids) => {
+        setSelectedStackIds(ids);
+        setSelectedId(null);
+    setClosingId(null);
+      }}
+      onSelectMarker={handleSelectMarker}
+      style={style}
+    />
+  );
+
+  // ── Tela cheia ─────────────────────────────────────────────────────
+  if (isFullscreen) {
+    return (
+      <SafeAreaView style={styles.fsContainer} edges={['top']}>
+        <View style={[styles.fsSidebar, { width: MAP_FULLSCREEN_SIDEBAR_WIDTH }]}>
+          <View style={styles.fsHeader}>
+            <TouchableOpacity
+              style={styles.iconBtn}
+              onPress={toggleFullscreen}
+              accessibilityLabel={t('map.fullscreen.exit')}
+            >
+              <Ionicons name="arrow-back" size={20} color={Colors.text} />
+            </TouchableOpacity>
+            <View style={styles.headerTexts}>
+              <Text style={styles.headerTitle}>{t('map.title')}</Text>
+              <View style={styles.headerSub}>
+                <Ionicons name="location" size={14} color={Colors.primary} />
+                <Text style={styles.headerSubText} numberOfLines={1}>{neighborhoodLabel}</Text>
+              </View>
+            </View>
+          </View>
+          <View style={styles.fsControls}>
+            <MapModeSwitch mode={mode} onChange={changeMode} stretch />
+          </View>
+          <ScrollView style={styles.flex} contentContainerStyle={styles.fsScroll} keyboardShouldPersistTaps="handled">
+            <View style={styles.fsToolbar}>{toolbar}</View>
+            {resultsSection}
+          </ScrollView>
+        </View>
+
+        <View style={styles.fsMapArea}>
+          {map(styles.map)}
+          {loading && !nothingSelected && (
+            <View style={styles.mapLoading}>
+              <ActivityIndicator color={Colors.primary} size="large" />
+            </View>
+          )}
+          <View style={styles.fsMapActions}>
+            {userCoords && (
+              <TouchableOpacity
+                style={styles.mapFab}
+                onPress={() =>
+                  setFlyTo({ ...userCoords, zoom: 16, nonce: ++flySeq.current })
+                }
+                accessibilityLabel={t('map.fullscreen.myLocation')}
+              >
+                <Ionicons name="navigate" size={18} color={Colors.text} />
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity style={styles.mapFabWide} onPress={toggleFullscreen}>
+              <Ionicons name="contract-outline" size={18} color={Colors.text} />
+              <Text style={styles.mapFabText}>{t('map.fullscreen.exitShort')}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  // ── Visão normal ───────────────────────────────────────────────────
   return (
-    <FeedLayout showMobileMenu={false}>
-      <ScrollView ref={scrollRef} showsVerticalScrollIndicator={false}>
-        {/* Header — padrão claro, uniforme com as demais telas (mobile e desktop) */}
+    <FeedLayout showMobileMenu={false} hideRightSidebar>
+      <ScrollView
+        ref={scrollRef}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        scrollEventThrottle={32}
+        onScroll={(e) => {
+          scrollY.current = e.nativeEvent.contentOffset.y;
+        }}
+        onLayout={(e) => {
+          viewportH.current = e.nativeEvent.layout.height;
+        }}
+      >
         <View style={styles.header}>
           <View style={styles.headerTop}>
             <View style={styles.headerTexts}>
               <Text style={styles.headerTitle}>{t('map.title')}</Text>
               <View style={styles.headerSub}>
                 <Ionicons name="location" size={14} color={Colors.primary} />
-                <Text style={styles.headerSubText}>
-                  {viewportNeighborhood || user?.neighborhood || t('map.neighborhoodNotSet')}
-                </Text>
+                <Text style={styles.headerSubText} numberOfLines={1}>{neighborhoodLabel}</Text>
               </View>
             </View>
-            {!isWide && <MobileMenu inline />}
+            {isWide ? <MapModeSwitch mode={mode} onChange={changeMode} /> : <MobileMenu inline />}
           </View>
+          {!isWide && (
+            <View style={styles.headerSwitchRow}>
+              <MapModeSwitch mode={mode} onChange={changeMode} stretch />
+            </View>
+          )}
         </View>
 
-        {/* Map area */}
-        <View style={styles.mapWrapper}>
-          <LeafletMap
-            center={center}
-            zoom={focusCoords ? 17 : 15}
-            markers={markers}
-            focusId={params.focus}
-            onBoundsChange={handleBoundsChange}
-            onSelectStack={setSelectedStackIds}
-            onSelectMarker={(id) => {
-              const clickedAd = adsInBounds.find((a) => `ad-${a.id}` === id);
-              if (clickedAd) {
-                adsApi.trackAdClick(clickedAd.id, {
-                  viewerId: adViewerId,
-                  creativeId: clickedAd.creativeId,
-                  format: 'map',
-                });
-                Linking.openURL(clickedAd.targetUrl);
-                return;
-              }
-              const clickedPost = located.find((p) => p.id === id);
-              if (clickedPost) {
-                router.push(`/${clickedPost.author.username}/post/${clickedPost.publicId}` as any);
-              }
-            }}
-            style={styles.map}
-          />
-          {loading && (
+        <View style={[styles.mapWrapper, { height: isWide ? MAP_HEIGHT_WIDE : MAP_HEIGHT_MOBILE }]}>
+          {map(styles.map)}
+          {loading && !nothingSelected && (
             <View style={styles.mapLoading}>
               <ActivityIndicator color={Colors.primary} size="large" />
             </View>
           )}
-        </View>
-
-        {/* Legend */}
-        <View style={styles.legend}>
-          <View style={styles.legendRow}>
-            {(Object.entries(Colors.category) as [PostCategory, string][]).map(([key, color]) => (
-              <View key={key} style={styles.legendItem}>
-                <View style={[styles.legendDot, { backgroundColor: color }]} />
-                <Text style={styles.legendText}>{t(`categories.${key}`)}</Text>
-              </View>
-            ))}
-          </View>
-        </View>
-
-        {/* Nearby section (ou os posts do grupo de pins tocado no mapa) */}
-        <View style={styles.nearbySection}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>
-              {selectedStackIds ? t('map.stackTitle', { count: selectedStackIds.length }) : t('map.nearYou')}
-            </Text>
-            {selectedStackIds && (
-              <TouchableOpacity
-                onPress={() => setSelectedStackIds(null)}
-                hitSlop={8}
-                accessibilityLabel={t('map.backToNearby')}
-              >
-                <Ionicons name="close" size={20} color={Colors.textSecondary} />
+          {isWide && (
+            <View style={styles.mapActions}>
+              <TouchableOpacity style={styles.mapFabWide} onPress={toggleFullscreen}>
+                <Ionicons name="expand-outline" size={17} color={Colors.text} />
+                <Text style={styles.mapFabText}>{t('map.fullscreen.enter')}</Text>
               </TouchableOpacity>
-            )}
-          </View>
-
-          {nearbySectionItems.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <Ionicons name="map-outline" size={28} color={Colors.textTertiary} />
-              <Text style={styles.emptyText}>{t('map.noLocatedPosts')}</Text>
-            </View>
-          ) : (
-            <View style={styles.nearbyList}>
-              {nearbySectionItems.map(({ post, meters }) => {
-                const catColor = post.important
-                  ? Colors.error
-                  : Colors.category[post.category] ?? Colors.primary;
-                return (
-                  <TouchableOpacity
-                    key={post.id}
-                    style={styles.nearbyCard}
-                    activeOpacity={0.9}
-                    onPress={() => router.push(`/${post.author.username}/post/${post.publicId}` as any)}
-                  >
-                    <View style={[styles.nearbyIconBox, { backgroundColor: catColor + '15' }]}>
-                      <Ionicons name={CATEGORY_ICONS[post.category] as any} size={20} color={catColor} />
-                    </View>
-                    <View style={styles.nearbyInfo}>
-                      <Text style={styles.nearbyTitle} numberOfLines={1}>
-                        {post.title ?? post.content}
-                      </Text>
-                      <View style={styles.nearbyMeta}>
-                        <Ionicons name="navigate-outline" size={11} color={Colors.textTertiary} />
-                        <Text style={styles.nearbyMetaText}>
-                          {meters != null ? formatDistance(meters) : (post.location ?? t('map.inNeighborhood'))}
-                        </Text>
-                      </View>
-                    </View>
-                    <View style={[styles.nearbyCategory, { backgroundColor: catColor + '15' }]}>
-                      <Text style={[styles.nearbyCategoryText, { color: catColor }]}>
-                        {t(`categories.${post.category}`)}
-                      </Text>
-                    </View>
-                  </TouchableOpacity>
-                );
-              })}
             </View>
           )}
         </View>
 
-        {/* Activity card */}
-        <View style={styles.heatCard}>
-          <LinearGradient colors={Colors.gradient.primary} style={styles.heatGradient}>
-            <View style={styles.heatContent}>
-              <View>
-                <Text style={styles.heatTitle}>{t('map.activityTitle')}</Text>
-                <Text style={styles.heatDesc}>
-                  {stats ? t('map.activityStats', { posts: stats.posts, neighbors: stats.neighbors }) : '—'}
-                </Text>
-              </View>
-              <View style={styles.heatIcon}>
-                <Ionicons name="pulse" size={26} color="rgba(255,255,255,0.9)" />
-              </View>
-            </View>
-          </LinearGradient>
+        <View
+          style={styles.normalToolbar}
+          onLayout={(e) => {
+            toolbarY.current = e.nativeEvent.layout.y;
+          }}
+        >
+          {toolbar}
         </View>
+        {resultsSection}
+
+        {mode === 'all' && (
+          <View style={styles.heatCard}>
+            <LinearGradient colors={Colors.gradient.primary} style={styles.heatGradient}>
+              <View style={styles.heatContent}>
+                <View>
+                  <Text style={styles.heatTitle}>{t('map.activityTitle')}</Text>
+                  <Text style={styles.heatDesc}>
+                    {stats ? t('map.activityStats', { posts: stats.posts, neighbors: stats.neighbors }) : '—'}
+                  </Text>
+                </View>
+                <View style={styles.heatIcon}>
+                  <Ionicons name="pulse" size={26} color="rgba(255,255,255,0.9)" />
+                </View>
+              </View>
+            </LinearGradient>
+          </View>
+        )}
 
         <View style={{ height: 24 }} />
       </ScrollView>
@@ -418,6 +868,7 @@ export default function MapScreen() {
 }
 
 const makeStyles = (Colors: Palette) => StyleSheet.create({
+  flex: { flex: 1 },
   header: {
     paddingHorizontal: 16,
     paddingTop: 16,
@@ -426,27 +877,15 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: Colors.border,
   },
-  headerTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  headerTexts: { flex: 1 },
-  headerTitle: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: Colors.text,
-    letterSpacing: -0.5,
-  },
-  headerSub: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 2,
-  },
-  headerSubText: {
-    fontSize: 13,
-    color: Colors.textSecondary,
-  },
+  headerTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  headerSwitchRow: { marginTop: 12 },
+  headerTexts: { flex: 1, minWidth: 0 },
+  headerTitle: { fontSize: 22, fontWeight: '800', color: Colors.text, letterSpacing: -0.5 },
+  headerSub: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
+  headerSubText: { fontSize: 13, color: Colors.textSecondary, flexShrink: 1 },
   mapWrapper: {
     margin: 16,
-    height: MAP_HEIGHT,
+    marginBottom: 0,
     borderRadius: 20,
     overflow: 'hidden',
     position: 'relative',
@@ -465,70 +904,60 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     backgroundColor: Colors.surface + 'A3',
     pointerEvents: 'none',
   },
-  legend: { paddingVertical: 4 },
-  legendRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    paddingHorizontal: 16,
-    columnGap: 12,
-    rowGap: 8,
+  // Canto superior esquerdo: o direito já tem os controles de zoom do MapLibre.
+  mapActions: { position: 'absolute', top: 12, left: 12, flexDirection: 'row', gap: 8 },
+  mapFab: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    ...Colors.shadow.md,
   },
-  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  legendDot: { width: 10, height: 10, borderRadius: 3 },
-  legendText: { fontSize: 12, color: Colors.textSecondary, fontWeight: '500' },
-  nearbySection: { paddingTop: 16, paddingBottom: 8 },
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    marginBottom: 12,
-  },
-  sectionTitle: { fontSize: 17, fontWeight: '700', color: Colors.text },
-  emptyBox: { alignItems: 'center', gap: 8, paddingVertical: 24, paddingHorizontal: 16 },
-  emptyText: { fontSize: 13, color: Colors.textTertiary, textAlign: 'center' },
-  nearbyList: { paddingHorizontal: 16, gap: 10 },
-  nearbyCard: {
+  mapFabWide: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 7,
+    height: 40,
+    paddingHorizontal: 14,
+    borderRadius: 20,
     backgroundColor: Colors.surface,
-    borderRadius: 14,
-    padding: 14,
     borderWidth: 1,
-    borderColor: Colors.borderLight,
-    ...Colors.shadow.sm,
+    borderColor: Colors.border,
+    ...Colors.shadow.md,
   },
-  nearbyIconBox: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
+  mapFabText: { fontSize: 13, fontWeight: '700', color: Colors.text },
+  normalToolbar: { paddingHorizontal: 16, paddingTop: 16 },
+  toolbar: { gap: 10 },
+  listSection: { paddingTop: 20, paddingBottom: 8 },
+  listHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    marginBottom: 12,
+    minHeight: 28,
+  },
+  listHeaderText: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  listTitle: { fontSize: 17, fontWeight: '700', color: Colors.text, flexShrink: 1 },
+  listCount: { fontSize: 13, fontWeight: '600', color: Colors.textTertiary },
+  iconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  nearbyInfo: { flex: 1 },
-  nearbyTitle: { fontSize: 14, fontWeight: '700', color: Colors.text },
-  nearbyMeta: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 3 },
-  nearbyMetaText: { fontSize: 11, color: Colors.textTertiary },
-  nearbyCategory: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-  },
-  nearbyCategoryText: { fontSize: 11, fontWeight: '700' },
-  heatCard: {
-    margin: 16,
-    marginTop: 8,
-    borderRadius: 16,
-    overflow: 'hidden',
-    ...Colors.shadow.md,
-  },
+  list: { paddingHorizontal: 16, gap: 10 },
+  moreHint: { fontSize: 12, color: Colors.textTertiary, textAlign: 'center', paddingTop: 6 },
+  emptyBox: { alignItems: 'center', gap: 8, paddingVertical: 28, paddingHorizontal: 24 },
+  emptyText: { fontSize: 13, color: Colors.textTertiary, textAlign: 'center', lineHeight: 19, maxWidth: 360 },
+  heatCard: { margin: 16, marginTop: 12, borderRadius: 16, overflow: 'hidden', ...Colors.shadow.md },
   heatGradient: { borderRadius: 16 },
-  heatContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 20,
-  },
+  heatContent: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 20 },
   heatTitle: { fontSize: 16, fontWeight: '700', color: '#fff' },
   heatDesc: { fontSize: 13, color: 'rgba(255,255,255,0.75)', marginTop: 4 },
   heatIcon: {
@@ -539,4 +968,31 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  // Tela cheia
+  fsContainer: { flex: 1, flexDirection: 'row', backgroundColor: Colors.background },
+  fsSidebar: {
+    backgroundColor: Colors.background,
+    borderRightWidth: StyleSheet.hairlineWidth,
+    borderRightColor: Colors.border,
+  },
+  fsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingTop: 14,
+    paddingBottom: 12,
+    backgroundColor: Colors.surface,
+  },
+  fsControls: {
+    paddingHorizontal: 16,
+    paddingBottom: 14,
+    backgroundColor: Colors.surface,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
+  },
+  fsScroll: { paddingTop: 16, paddingBottom: 24 },
+  fsToolbar: { paddingHorizontal: 16 },
+  fsMapArea: { flex: 1, position: 'relative' },
+  fsMapActions: { position: 'absolute', top: 16, left: 16, flexDirection: 'row', gap: 8 },
 });

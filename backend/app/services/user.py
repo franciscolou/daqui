@@ -5,15 +5,19 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.core import realtime_registry
-from app.core.security import hash_password
+from app.core.security import hash_password, verify_password
 from app.core.uploads import save_data_url_image
+from app.daos import comment as comment_dao
 from app.daos import mention as mention_dao
 from app.daos import post as post_dao
+from app.daos import push_token as push_token_dao
+from app.daos import session as session_dao
 from app.daos import user as user_dao
 from app.models.audit_log import AuditLogAction
 from app.models.user import User
 from app.schemas.user import (
     USERNAME_RE,
+    AccountDeleteIn,
     CommunityStats,
     NeighborhoodStats,
     UserAdminOut,
@@ -24,6 +28,9 @@ from app.schemas.user import (
     UserUpdate,
 )
 from app.services import audit_log as audit_log_service
+from app.services import comment as comment_service
+from app.services import group as group_service
+from app.services import post as post_service
 
 
 def public_view(viewer: User, target: User) -> UserPublic:
@@ -190,26 +197,12 @@ def admin_unsuspend(db: Session, user_id: int, moderator: User) -> UserAdminOut:
     return _admin_out(target)
 
 
-def admin_delete(db: Session, user_id: int, payload: UserDeleteIn, moderator: User) -> None:
-    """Exclui o acesso e anonimiza irreversivelmente os dados da conta.
-
-    A linha é preservada para não quebrar autoria de conteúdo, conversas,
-    denúncias e auditoria; nenhuma credencial ou dado pessoal permanece nela.
-    """
-    target = user_dao.get_by_id(db, user_id)
-    if not target:
-        raise HTTPException(status_code=404, detail="Usuário não encontrado")
-    if target.is_moderator:
-        raise HTTPException(status_code=400, detail="Contas da equipe devem ser gerenciadas na seção Equipe")
-    if target.suspension_reason == "Conta excluída pela moderação":
-        raise HTTPException(status_code=410, detail="Esta conta já foi excluída")
-    if payload.username.strip().lower().removeprefix("@") != target.username.lower():
-        raise HTTPException(status_code=400, detail="O nome de usuário digitado não corresponde à conta")
-
-    old_username = target.username
-    old_name = target.name
+def _anonymize(db: Session, target: User, reason: str) -> None:
+    """Apaga credenciais e dados pessoais da conta, preservando a linha (pra não
+    quebrar autoria de conteúdo, conversas, denúncias e auditoria). Comum à
+    exclusão pela moderação e à exclusão pelo próprio usuário."""
     anonymized_username = f"conta_excluida_{target.id}"
-    mention_dao.rewrite_handle(db, old_username, anonymized_username)
+    mention_dao.rewrite_handle(db, target.username, anonymized_username)
     user_dao.update(
         db,
         target,
@@ -237,9 +230,69 @@ def admin_delete(db: Session, user_id: int, payload: UserDeleteIn, moderator: Us
             "searchable": False,
             "is_suspended": True,
             "suspended_until": None,
-            "suspension_reason": "Conta excluída pela moderação",
+            "suspension_reason": reason,
         },
     )
+
+
+def delete_own_account(db: Session, user: User, payload: AccountDeleteIn) -> None:
+    """Exclusão de conta pelo próprio usuário (Configurações → Conta).
+
+    Diferente da exclusão pela moderação (que preserva o conteúdo pra fins de
+    apuração), aqui o conteúdo público do usuário sai junto: posts e
+    comentários são apagados, grupos dos quais ele é dono passam pro próximo
+    administrador/membro mais antigo (ou são excluídos se ficarem vazios), e
+    todas as sessões/dispositivos de push são desconectados. A linha do
+    `User` é anonimizada (mesmo `_anonymize` da moderação), não apagada —
+    mensagens diretas já trocadas continuam no histórico do outro lado,
+    atribuídas a "Conta excluída".
+    """
+    if user.is_moderator:
+        raise HTTPException(
+            status_code=400,
+            detail="Contas da equipe não podem ser excluídas por aqui; fale com o Owner.",
+        )
+    if payload.username.strip().lower().removeprefix("@") != user.username.lower():
+        raise HTTPException(status_code=400, detail="O nome de usuário digitado não corresponde à sua conta")
+    if user.has_password and not verify_password(payload.password or "", user.hashed_password):
+        raise HTTPException(status_code=400, detail="Senha incorreta")
+
+    for post in post_dao.list_by_author(db, user.id):
+        post_service.delete_post(db, post.id, user)
+    for comment in comment_dao.list_by_author(db, user.id):
+        # Pode já ter saído junto com um post apagado acima (comentário no
+        # próprio post) — o service levanta 404 nesse caso.
+        try:
+            comment_service.delete(db, comment.id, user)
+        except HTTPException:
+            db.rollback()
+    group_service.release_memberships(db, user)
+    push_token_dao.remove_all_for_user(db, user.id)
+    session_dao.revoke_all_for_user(db, user.id)
+    _anonymize(db, user, "Conta excluída pelo usuário")
+    # Derruba na hora o websocket de todos os dispositivos (forced_logout).
+    realtime_registry.wake(user.id)
+
+
+def admin_delete(db: Session, user_id: int, payload: UserDeleteIn, moderator: User) -> None:
+    """Exclui o acesso e anonimiza irreversivelmente os dados da conta.
+
+    A linha é preservada para não quebrar autoria de conteúdo, conversas,
+    denúncias e auditoria; nenhuma credencial ou dado pessoal permanece nela.
+    """
+    target = user_dao.get_by_id(db, user_id)
+    if not target:
+        raise HTTPException(status_code=404, detail="Usuário não encontrado")
+    if target.is_moderator:
+        raise HTTPException(status_code=400, detail="Contas da equipe devem ser gerenciadas na seção Equipe")
+    if target.suspension_reason == "Conta excluída pela moderação":
+        raise HTTPException(status_code=410, detail="Esta conta já foi excluída")
+    if payload.username.strip().lower().removeprefix("@") != target.username.lower():
+        raise HTTPException(status_code=400, detail="O nome de usuário digitado não corresponde à conta")
+
+    old_username = target.username
+    old_name = target.name
+    _anonymize(db, target, "Conta excluída pela moderação")
     audit_log_service.log(
         db,
         moderator,

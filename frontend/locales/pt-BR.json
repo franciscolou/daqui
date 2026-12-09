@@ -1004,6 +1004,11 @@
       "showCalculation": "▸ ver como calculamos",
       "comboSaving": "Combo post + mapa: {{value}} em relação aos dois separados",
       "continue": "Continuar"
+    },
+    "export": {
+      "action": "Exportar",
+      "csv": "Planilha (CSV)",
+      "pdf": "Relatório (PDF)"
     }
   },
   "time": {
@@ -1043,6 +1048,8 @@
     "imageLoadError": "Não foi possível carregar a imagem."
   },
   "post": {
+    "impressions_one": "{{count}} visualização",
+    "impressions_other": "{{count}} visualizações",
     "important": "Importante",
     "delete": "Excluir post",
     "undoRepost": "Desfazer repost",
@@ -1129,7 +1136,10 @@
       "photo": "Adicione ao menos uma foto do produto",
       "poll": "Preencha ao menos 2 opções e um prazo futuro",
       "message": "Escreva uma mensagem",
-      "location": "Escolha um endereço da lista de sugestões (ou marque no mapa)"
+      "location": "Escolha um endereço da lista de sugestões (ou marque no mapa)",
+      "eventType": "Escolha ao menos um tipo para o evento",
+      "eventTime": "Use horários no formato HH:MM (ex.: 19:30)",
+      "eventStart": "Informe o horário de início para usar o de fim"
     },
     "errors": {
       "mediaPermission": "Permita o acesso às fotos para adicionar imagens ou vídeos.",
@@ -1153,7 +1163,10 @@
       "fullDays": "Dias inteiros",
       "dates": "Data(s) do evento",
       "selectedDays_one": "1 dia selecionado",
-      "selectedDays_other": "{{count}} dias selecionados"
+      "selectedDays_other": "{{count}} dias selecionados",
+      "type": "Tipo do evento",
+      "start": "Início",
+      "end": "Fim"
     },
     "poll": {
       "question": "Pergunta",
@@ -1260,6 +1273,18 @@
       "setPasswordSent": "Enviamos um link para {{email}} para você definir uma senha. Ele vale por 20 minutos.",
       "setPasswordError": "Não foi possível enviar o link. Tente novamente."
     },
+    "deleteAccount": {
+      "section": "Excluir conta",
+      "action": "Excluir minha conta",
+      "description": "Apaga seus posts e comentários e encerra o acesso",
+      "title": "Excluir sua conta?",
+      "consequences": "Seus posts e comentários serão apagados, você sairá de todos os grupos (grupos seus passam para outro administrador) e todos os seus dispositivos serão desconectados. Mensagens diretas já enviadas continuam visíveis para quem as recebeu, como \"Conta excluída\".",
+      "irreversible": "Essa ação é permanente e não pode ser desfeita.",
+      "usernameLabel": "Digite @{{username}} para confirmar",
+      "passwordLabel": "Sua senha",
+      "confirm": "Excluir conta",
+      "error": "Não foi possível excluir sua conta. Tente novamente."
+    },
     "devices": {
       "title": "Dispositivos conectados",
       "loadError": "Não foi possível carregar os dispositivos.",
@@ -1361,6 +1386,8 @@
       "nearbyToggle": "Não é seu bairro? Informe-nos um bairro nas redondezas"
     },
     "neighborhoodPicker": {
+      "searching": "Buscando bairros...",
+      "useTyped": "Usar “{{query}}”",
       "placeholder": "Digite o nome de um bairro...",
       "limit": "Limite de {{count}} bairro do plano atingido.",
       "limitPlural": "Limite de {{count}} bairros do plano atingido."
@@ -1378,6 +1405,8 @@
       "confirmButton": "Confirmar bairro"
     },
     "cityPicker": {
+      "searching": "Buscando cidades...",
+      "useTyped": "Usar “{{query}}”",
       "placeholder": "Digite o nome de uma cidade...",
       "limitSingle": "Toque no × acima para trocar de cidade.",
       "limitPlural": "Limite de {{count}} cidades do plano atingido."
@@ -1397,8 +1426,8 @@
     },
     "autocomplete": {
       "placeholder": "Ex.: Rua das Flores 123, Praça...",
-      "emptyHint": "Nenhum endereço encontrado no seu bairro.",
-      "validHint": "Endereço confirmado no seu bairro",
+      "emptyHint": "Nenhum endereço encontrado.",
+      "validHint": "Endereço confirmado",
       "searching": "Buscando endereços…"
     },
     "pickerModal": {
@@ -1480,7 +1509,79 @@
     "activityTitle": "Atividade do bairro",
     "activityStats": "{{posts}} posts · {{neighbors}} vizinhos",
     "stackTitle": "{{count}} posts neste local",
-    "backToNearby": "Voltar para perto de você"
+    "backToNearby": "Voltar para perto de você",
+    "mode": {
+      "all": "Tudo",
+      "events": "Eventos"
+    },
+    "search": {
+      "placeholder": "Buscar por título, categoria ou texto",
+      "eventsPlaceholder": "Buscar por evento, tipo ou texto",
+      "label": "Buscar no mapa",
+      "clear": "Limpar busca"
+    },
+    "filter": {
+      "label": "Filtrar categorias",
+      "eventsLabel": "Filtrar tipos de evento",
+      "categoriesTitle": "Categorias no mapa",
+      "showAll": "Mostrar todas",
+      "importantLegend": "Pins vermelhos são posts marcados como importantes",
+      "typesTitle": "Tipos de evento",
+      "clear": "Limpar",
+      "typesSearchPlaceholder": "Buscar tipo de evento",
+      "recentSearches": "Buscas recentes",
+      "popularTypes": "Mais usados agora",
+      "noTypes": "Nenhum tipo de evento cadastrado ainda.",
+      "searchAgain": "Buscar \"{{term}}\" de novo",
+      "forgetSearch": "Remover \"{{term}}\" das recentes"
+    },
+    "list": {
+      "inThisArea": "Nesta área",
+      "upcomingEvents": "Próximos eventos nesta área",
+      "results": "Resultados para \"{{query}}\"",
+      "count_one": "1 post",
+      "count_other": "{{count}} posts",
+      "moreOnMap_one": "Mais 1 no mapa. Aproxime para ver menos de cada vez.",
+      "moreOnMap_other": "Mais {{count}} no mapa. Aproxime para ver menos de cada vez.",
+      "noResults": "Nada com local encontrado para essa busca. Tente outra palavra.",
+      "noEventResults": "Nenhum evento ativo encontrado para essa busca.",
+      "noEvents": "Nenhum evento ativo nesta área. Afaste o mapa para procurar mais longe.",
+      "noEventsOfType": "Nenhum evento desses tipos nesta área. Afaste o mapa ou mude o filtro.",
+      "noCategories": "Todas as categorias estão ocultas. Escolha ao menos uma no filtro.",
+      "countEvents_one": "1 evento",
+      "countEvents_other": "{{count}} eventos",
+      "resultsInView": "Resultados para \"{{query}}\" no recorte",
+      "upcomingEventsAll": "Próximos eventos",
+      "nearest": "Mais perto de você",
+      "noResultsInView": "Nada encontrado no recorte do mapa. Afaste o mapa ou mude para \"Tudo\".",
+      "noEventsAnywhere": "Nenhum evento ativo por enquanto.",
+      "noEventsOfTypeAnywhere": "Nenhum evento ativo desses tipos. Mude o filtro.",
+      "noPostsInView": "Nenhum post com local nesta área. Afaste o mapa ou mude para \"Tudo\".",
+      "moreResults_one": "Mais 1 resultado. Refine a busca ou use \"No recorte do mapa\".",
+      "moreResults_other": "Mais {{count}} resultados. Refine a busca ou use \"No recorte do mapa\"."
+    },
+    "result": {
+      "moreDays_one": "+1 dia",
+      "moreDays_other": "+{{count}} dias",
+      "showOnMap": "Ver no mapa"
+    },
+    "detail": {
+      "close": "Fechar",
+      "directions": "Como chegar",
+      "openPost": "Abrir post"
+    },
+    "fullscreen": {
+      "enter": "Tela cheia",
+      "exit": "Sair da tela cheia",
+      "exitShort": "Sair da tela cheia",
+      "myLocation": "Ir para minha localização",
+      "pinHint": "Ver detalhes ao lado →"
+    },
+    "scope": {
+      "label": "Alcance da lista",
+      "all": "Tudo",
+      "viewport": "No recorte do mapa"
+    }
   },
   "rightSidebar": {
     "noLocation": "Sem localização",
@@ -1492,5 +1593,99 @@
     "securityAlertFallback": "Alerta de segurança",
     "locationNotSetTitle": "Localização não configurada",
     "locationNotSetDesc": "Toque para configurar seu bairro"
+  },
+  "eventTypes": {
+    "label": "Tipo do evento",
+    "placeholder": "Escolha ou crie um tipo",
+    "searchPlaceholder": "Buscar ou criar tipo",
+    "create": "Criar",
+    "activeCount_one": "1 ativo",
+    "activeCount_other": "{{count}} ativos",
+    "noActive": "nenhum ativo",
+    "empty": "Ainda não há tipos. Digite para criar o primeiro.",
+    "noResults": "Nenhum tipo com esse nome.",
+    "limit": "{{count}} de {{max}} tipos",
+    "remove": "Remover {{name}}",
+    "done": "Concluir"
+  },
+  "events": {
+    "showDays": "Ver os {{count}} dias do evento",
+    "hideDays": "Esconder os dias do evento",
+    "typesA11y": "Tipos do evento: {{names}}",
+    "closeTypes": "Fechar tipos do evento"
+  },
+  "rateLimit": {
+    "generic": {
+      "title": "Calma aí, muita coisa ao mesmo tempo"
+    },
+    "cooldownButton": "Aguarde",
+    "scopes": {
+      "auth": {
+        "login": {
+          "title": "Muitas tentativas de login",
+          "body": "Por segurança, pausamos novas tentativas por alguns minutos. Se esqueceu a senha, use “Esqueci minha senha”."
+        },
+        "signup": {
+          "title": "Muitos cadastros desta rede",
+          "body": "Aguarde um pouco antes de criar outra conta."
+        },
+        "email": {
+          "title": "Muitos e-mails pedidos",
+          "body": "Confira sua caixa de entrada e o spam. O último e-mail pode já ter chegado."
+        }
+      },
+      "posts": {
+        "create": {
+          "title": "Você publicou bastante agora",
+          "body": "Aguarde um pouco antes de postar novamente."
+        }
+      },
+      "comments": {
+        "create": {
+          "title": "Muitos comentários seguidos",
+          "body": "Aguarde antes de poder enviar novamente."
+        }
+      },
+      "messages": {
+        "send": {
+          "title": "Mensagens rápidas demais",
+          "body": "Você enviou muitas mensagens de uma vez, aguarde alguns instantes."
+        }
+      },
+      "reactions": {
+        "title": "Muitas curtidas e reposts de uma vez",
+        "body": "Algumas não foram registradas. Tente de novo daqui a pouco."
+      },
+      "reports": {
+        "create": {
+          "title": "Muitas denúncias em pouco tempo",
+          "body": "A moderação já está analisando as que você enviou."
+        }
+      },
+      "support": {
+        "create": {
+          "title": "Muitos chamados abertos",
+          "body": "Acompanhe as respostas em Ajuda > Meus chamados."
+        }
+      },
+      "search": {
+        "title": "Muitas buscas seguidas",
+        "body": "Espere um instante antes de buscar de novo."
+      },
+      "geo": {
+        "title": "Muitas buscas de endereço",
+        "body": "Você também pode marcar o local direto no mapa."
+      },
+      "uploads": {
+        "title": "Muitos arquivos enviados",
+        "body": "Aguarde antes de anexar mais fotos ou vídeos."
+      },
+      "ads": {
+        "checkout": {
+          "title": "Muitas tentativas de contratação",
+          "body": "Se o pagamento deu erro, fale com a gente pelos canais de contato."
+        }
+      }
+    }
   }
 }

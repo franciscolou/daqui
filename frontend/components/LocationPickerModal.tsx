@@ -25,9 +25,9 @@ interface LocationPickerModalProps {
   /** Centro inicial do mapa (ex.: coordenadas do bairro do usuário). */
   initialCenter: { latitude: number; longitude: number };
   /**
-   * Bairro do usuário — só é possível confirmar um ponto dentro dele.
-   * Vazio/ausente libera qualquer ponto do mapa: é o caso do ads-admin, onde
-   * o time de anúncios marca o pin de um anúncio em qualquer lugar do país.
+   * Se informado, só é possível confirmar um ponto dentro deste bairro.
+   * Hoje ninguém restringe: o local de um post ou anúncio pode ficar em
+   * qualquer lugar (o mapa só abre centrado no bairro do usuário).
    */
   neighborhood?: string | null;
   /** Zoom inicial. Sem restrição de bairro, faz sentido começar mais aberto. */
@@ -40,8 +40,8 @@ const norm = (v: string) => (v || '').trim().toLowerCase();
 
 // Seletor de local em tela cheia: o usuário toca (ou arrasta o pin) no mapa
 // pra marcar um ponto, a gente faz reverse geocoding (`/geo/resolve`) pra
-// achar um endereço legível e confere que o ponto fica dentro do bairro do
-// usuário — só assim o botão "Usar este local" habilita. O endereço volta pro
+// achar um endereço legível (e, se `neighborhood` vier, confere que o ponto
+// fica dentro dele) — só então o botão "Usar este local" habilita. O endereço volta pro
 // campo de local já confirmado (`valid`), sem precisar geocodificar de novo.
 export default function LocationPickerModal({
   visible,

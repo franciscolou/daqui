@@ -1,4 +1,5 @@
-// Sugestão de bairros via geocoder público do OpenStreetMap (Nominatim) —
+// Sugestão de bairros via geocoders públicos do OpenStreetMap (Photon pra
+// busca por texto, Nominatim pro resto e de fallback — ver `photonSearch`) —
 // mesma fonte já usada pelo mapa e pelo painel de ads-admin, sem chave nem
 // dependência do backend. Não há lista fixa de bairros no app (são texto
 // livre nos modelos), então a busca vem direto do geocoder.
@@ -59,6 +60,63 @@ function extractCountryCode(item: NominatimItem): string {
   return (item.address?.country_code || '').trim().toLowerCase();
 }
 
+// Photon (komoot) — mesmos dados do OpenStreetMap, mas feito pra autocomplete:
+// casa por prefixo ("Botaf" → Botafogo), coisa que o Nominatim não faz (ele só
+// acha o termo completo, então boa parte do que o usuário digita no meio do
+// caminho voltava vazio e o dropdown nem aparecia). É a fonte principal das
+// buscas por texto; o Nominatim fica de fallback se o Photon falhar/vier vazio.
+// `bbox` cobre o Brasil e o filtro por `countrycode` corta o que vaza dos
+// países vizinhos (Photon não tem `countrycodes` como o Nominatim).
+const PHOTON_BRAZIL_BBOX = '-74.1,-33.8,-34.7,5.3';
+
+interface PhotonFeature {
+  geometry: { coordinates: [number, number] };
+  properties: {
+    name?: string;
+    type?: string;
+    city?: string;
+    county?: string;
+    district?: string;
+    state?: string;
+    country?: string;
+    countrycode?: string;
+  };
+}
+
+async function photonSearch(q: string, layers: string[], coords?: Coords | null): Promise<PhotonFeature[]> {
+  // Photon só traduz pra de/en/fr; o resto usa o nome local (português no Brasil).
+  const lang = activeLocale().startsWith('en') ? 'en' : 'default';
+  let url =
+    `https://photon.komoot.io/api/?limit=15&lang=${lang}&bbox=${PHOTON_BRAZIL_BBOX}` +
+    layers.map((l) => `&layer=${l}`).join('') +
+    `&q=${encodeURIComponent(q)}`;
+  if (coords) url += `&lat=${coords.latitude}&lon=${coords.longitude}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`photon ${res.status}`);
+  const data: { features?: PhotonFeature[] } = await res.json();
+  return (data.features || []).filter(
+    (f) => (f.properties.countrycode || '').toLowerCase() === 'br' && !!f.properties.name,
+  );
+}
+
+async function nominatimSearch(q: string): Promise<NominatimItem[]> {
+  const url =
+    'https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=10&countrycodes=br&q=' +
+    encodeURIComponent(q);
+  const res = await fetch(url, { headers: { 'Accept-Language': activeLocale() } });
+  if (!res.ok) return [];
+  return res.json();
+}
+
+function sortByDistance<T extends { latitude: number; longitude: number }>(items: T[], coords?: Coords | null): T[] {
+  if (!coords) return items;
+  return [...items].sort(
+    (a, b) =>
+      haversineMeters(coords, { latitude: a.latitude, longitude: a.longitude }) -
+      haversineMeters(coords, { latitude: b.latitude, longitude: b.longitude }),
+  );
+}
+
 /**
  * Busca bairros que casem com `query`. Quando `coords` é informado, ordena
  * por distância crescente até o usuário. Deduplica por nome+cidade.
@@ -69,46 +127,52 @@ export async function searchNeighborhoods(
 ): Promise<NeighborhoodSuggestion[]> {
   const q = query.trim();
   if (q.length < 2) return [];
-  try {
-    const url =
-      'https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=10&countrycodes=br&q=' +
-      encodeURIComponent(q);
-    const res = await fetch(url, { headers: { 'Accept-Language': activeLocale() } });
-    if (!res.ok) return [];
-    const data: NominatimItem[] = await res.json();
 
-    const seen = new Set<string>();
-    const out: NeighborhoodSuggestion[] = [];
-    for (const item of data) {
-      const name = extractName(item);
-      if (!name) continue;
-      const city = extractCity(item);
-      const country = (item.address?.country || '').trim();
-      const dedupeKey = `${name.toLowerCase()}|${city.toLowerCase()}`;
-      if (seen.has(dedupeKey)) continue;
-      seen.add(dedupeKey);
-      out.push({
-        name,
-        city,
-        country,
-        countryCode: extractCountryCode(item),
-        label: [name, city, country].filter(Boolean).join(' · '),
-        latitude: parseFloat(item.lat),
-        longitude: parseFloat(item.lon),
+  const seen = new Set<string>();
+  const out: NeighborhoodSuggestion[] = [];
+  const push = (s: Omit<NeighborhoodSuggestion, 'label'>) => {
+    const dedupeKey = `${s.name.toLowerCase()}|${s.city.toLowerCase()}`;
+    if (seen.has(dedupeKey)) return;
+    seen.add(dedupeKey);
+    out.push({ ...s, label: [s.name, s.city, s.country].filter(Boolean).join(' · ') });
+  };
+
+  try {
+    for (const f of await photonSearch(q, ['district', 'locality'], coords)) {
+      const p = f.properties;
+      push({
+        name: p.name!.trim(),
+        city: (p.city || p.county || p.state || '').trim(),
+        country: (p.country || '').trim(),
+        countryCode: (p.countrycode || '').toLowerCase(),
+        latitude: f.geometry.coordinates[1],
+        longitude: f.geometry.coordinates[0],
       });
     }
-
-    if (coords) {
-      out.sort(
-        (a, b) =>
-          haversineMeters(coords, { latitude: a.latitude, longitude: a.longitude }) -
-          haversineMeters(coords, { latitude: b.latitude, longitude: b.longitude }),
-      );
-    }
-    return out.slice(0, 6);
   } catch {
-    return [];
+    // cai pro Nominatim abaixo
   }
+
+  if (out.length === 0) {
+    try {
+      for (const item of await nominatimSearch(q)) {
+        const name = extractName(item);
+        if (!name) continue;
+        push({
+          name,
+          city: extractCity(item),
+          country: (item.address?.country || '').trim(),
+          countryCode: extractCountryCode(item),
+          latitude: parseFloat(item.lat),
+          longitude: parseFloat(item.lon),
+        });
+      }
+    } catch {
+      return [];
+    }
+  }
+
+  return sortByDistance(out, coords).slice(0, 6);
 }
 
 /**
@@ -176,46 +240,52 @@ export async function searchCities(
 ): Promise<CitySuggestion[]> {
   const q = query.trim();
   if (q.length < 2) return [];
-  try {
-    const url =
-      'https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=10&countrycodes=br&q=' +
-      encodeURIComponent(q);
-    const res = await fetch(url, { headers: { 'Accept-Language': activeLocale() } });
-    if (!res.ok) return [];
-    const data: NominatimItem[] = await res.json();
 
-    const seen = new Set<string>();
-    const out: CitySuggestion[] = [];
-    for (const item of data) {
-      const name = extractCity(item);
-      if (!name) continue;
-      const state = extractState(item);
-      const country = (item.address?.country || '').trim();
-      const dedupeKey = `${name.toLowerCase()}|${state.toLowerCase()}`;
-      if (seen.has(dedupeKey)) continue;
-      seen.add(dedupeKey);
-      out.push({
-        name,
-        state,
-        country,
-        countryCode: extractCountryCode(item),
-        label: [name, state, country].filter(Boolean).join(' · '),
-        latitude: parseFloat(item.lat),
-        longitude: parseFloat(item.lon),
+  const seen = new Set<string>();
+  const out: CitySuggestion[] = [];
+  const push = (s: Omit<CitySuggestion, 'label'>) => {
+    const dedupeKey = `${s.name.toLowerCase()}|${s.state.toLowerCase()}`;
+    if (seen.has(dedupeKey)) return;
+    seen.add(dedupeKey);
+    out.push({ ...s, label: [s.name, s.state, s.country].filter(Boolean).join(' · ') });
+  };
+
+  try {
+    for (const f of await photonSearch(q, ['city'], coords)) {
+      const p = f.properties;
+      push({
+        name: p.name!.trim(),
+        state: (p.state || '').trim(),
+        country: (p.country || '').trim(),
+        countryCode: (p.countrycode || '').toLowerCase(),
+        latitude: f.geometry.coordinates[1],
+        longitude: f.geometry.coordinates[0],
       });
     }
-
-    if (coords) {
-      out.sort(
-        (a, b) =>
-          haversineMeters(coords, { latitude: a.latitude, longitude: a.longitude }) -
-          haversineMeters(coords, { latitude: b.latitude, longitude: b.longitude }),
-      );
-    }
-    return out.slice(0, 6);
   } catch {
-    return [];
+    // cai pro Nominatim abaixo
   }
+
+  if (out.length === 0) {
+    try {
+      for (const item of await nominatimSearch(q)) {
+        const name = extractCity(item);
+        if (!name) continue;
+        push({
+          name,
+          state: extractState(item),
+          country: (item.address?.country || '').trim(),
+          countryCode: extractCountryCode(item),
+          latitude: parseFloat(item.lat),
+          longitude: parseFloat(item.lon),
+        });
+      }
+    } catch {
+      return [];
+    }
+  }
+
+  return sortByDistance(out, coords).slice(0, 6);
 }
 
 /**

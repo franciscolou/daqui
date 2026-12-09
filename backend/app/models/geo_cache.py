@@ -11,8 +11,8 @@ class GeoCacheKind(StrEnum):
     """As rotas de geo.py que consultam provedor externo — cada uma com sua
     própria forma de chave (ver daos/geo_cache.py e services/geo.py)."""
 
-    FORWARD = "forward"   # geocode_within — endereço já fechado
-    SEARCH = "search"     # search_within — sugestões de autocomplete
+    FORWARD = "forward"   # geocode_near — endereço já fechado
+    SEARCH = "search"     # search_near — sugestões de autocomplete
     REVERSE = "reverse"   # resolve_neighborhood — ponto -> bairro
     NEARBY = "nearby"     # neighborhoods_around — bairros vizinhos (Overpass)
 

@@ -26,6 +26,7 @@ import AdAdvancedSelectors from '../../components/AdAdvancedSelectors';
 import StartDatePicker from '../../components/StartDatePicker';
 import { useT } from '../../lib/i18n';
 import { activeLocale } from '../../lib/time';
+import { unzoom } from '../../lib/webZoom';
 
 const FORMATS: { key: AdFormat; label: string; desc: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { key: 'post', label: 'Post no feed', desc: 'Card no meio do feed do bairro, como um post comum.', icon: 'newspaper-outline' },
@@ -166,7 +167,7 @@ function DiscountChart() {
     });
   };
 
-  const handleResponderMove = (evt: any) => updateHoverFromX(evt.nativeEvent.locationX);
+  const handleResponderMove = (evt: any) => updateHoverFromX(unzoom(evt.nativeEvent.locationX));
   const badgeLeft = hover ? Math.max(0, Math.min(hover.x - 40, CHART_W - 80)) : 0;
   const badgeTop = hover ? Math.max(0, hover.y - 42) : 0;
 
@@ -234,7 +235,7 @@ function DiscountInfo() {
   const handleToggle = () => {
     if (open) { setOpen(false); return; }
     iconRef.current?.measureInWindow((x, y, width, height) => {
-      setAnchor({ x, y, width, height });
+      setAnchor({ x: unzoom(x), y: unzoom(y), width: unzoom(width), height: unzoom(height) });
       setOpen(true);
     });
   };

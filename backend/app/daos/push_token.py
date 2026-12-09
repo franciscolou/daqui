@@ -21,6 +21,11 @@ def remove(db: Session, token: str) -> None:
     db.commit()
 
 
+def remove_all_for_user(db: Session, user_id: int) -> None:
+    db.query(PushToken).filter(PushToken.user_id == user_id).delete()
+    db.commit()
+
+
 def list_tokens_for_user(db: Session, user_id: int) -> list[str]:
     rows = db.query(PushToken).filter(PushToken.user_id == user_id).all()
     return [r.token for r in rows]

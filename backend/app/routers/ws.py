@@ -7,10 +7,12 @@ from jose import JWTError
 from app.core import realtime_registry, typing_registry
 from app.core.config import WS_POLL_INTERVAL_SECONDS
 from app.core.deps import suspension_message
-from app.core.security import decode_token
+from app.core.realtime_registry import WakeReason
+from app.core.security import decode_token_claims
 from app.daos import group as group_dao
 from app.daos import message as message_dao
 from app.daos import notification as notification_dao
+from app.daos import session as session_dao
 from app.database import SessionLocal
 from app.models.user import User
 from app.services import message as message_service
@@ -18,39 +20,73 @@ from app.services import message as message_service
 router = APIRouter(tags=["realtime"])
 
 
-def _authenticate(token: str) -> User | None:
+def _authenticate(token: str) -> tuple[User, int | None] | None:
+    """Usuário do token + id da `UserSession` dele (None em token sem jti)."""
     try:
-        user_id = int(decode_token(token))
-    except (JWTError, ValueError):
+        claims = decode_token_claims(token)
+        user_id = int(claims["sub"])
+    except (JWTError, ValueError, KeyError):
         return None
     db = SessionLocal()
     try:
-        return db.get(User, user_id)
+        user = db.get(User, user_id)
+        if not user:
+            return None
+        session = session_dao.get_by_jti(db, claims["jti"]) if claims.get("jti") else None
+        return user, session.id if session else None
     finally:
         db.close()
 
 
+def _typing_state(user_id: int, group_ids: list[int]) -> dict:
+    """"Digitando": lê o registro em memória (ver core/typing_registry) — não
+    bate no banco, é só um dict com timestamps recentes."""
+    return {
+        "typing_dm": typing_registry.typing_to(user_id),
+        "typing_groups": {
+            gid: senders
+            for gid in group_ids
+            if (senders := typing_registry.typing_in_group(gid, user_id))
+        },
+    }
+
+
 @router.websocket("/ws")
 async def realtime(websocket: WebSocket, token: str):
-    user = _authenticate(token)
-    if not user:
+    auth = _authenticate(token)
+    if not auth:
         await websocket.close(code=4401)
         return
+    user, session_id = auth
 
     await websocket.accept()
     user_id = user.id
     last_check = datetime.now(timezone.utc)
-    wake_event = asyncio.Event()
     loop = asyncio.get_running_loop()
-    realtime_registry.register(user_id, wake_event, loop)
+    conn = realtime_registry.register(user_id, loop, session_id)
+    # Grupos do usuário, atualizados a cada resumo — reaproveitados nos
+    # frames só de "digitando", que não tocam no banco.
+    group_ids: list[int] = []
+    # Primeiro ciclo (logo após conectar) sempre manda o resumo completo.
+    reasons: set[WakeReason] = {WakeReason.SUMMARY}
 
     try:
         while True:
-            try:
-                await asyncio.wait_for(wake_event.wait(), timeout=WS_POLL_INTERVAL_SECONDS)
-            except asyncio.TimeoutError:
-                pass
-            wake_event.clear()
+            if not reasons:
+                try:
+                    await asyncio.wait_for(conn.event.wait(), timeout=WS_POLL_INTERVAL_SECONDS)
+                except asyncio.TimeoutError:
+                    pass
+                reasons = realtime_registry.drain(conn)
+                # Heartbeat (timeout sem wake): resumo completo de segurança.
+                if not reasons:
+                    reasons = {WakeReason.SUMMARY}
+
+            if reasons == {WakeReason.TYPING}:
+                # Acordar barato: só o registro de "digitando" em memória.
+                reasons = set()
+                await websocket.send_json({"type": "typing", **_typing_state(user_id, group_ids)})
+                continue
 
             now = datetime.now(timezone.utc)
             db = SessionLocal()
@@ -78,17 +114,9 @@ async def realtime(websocket: WebSocket, token: str):
                 db.close()
             last_check = now
 
-            # "Digitando": lê o registro em memória (ver core/typing_registry) —
-            # não bate no banco, é só um dict com timestamps recentes.
-            typing_dm = typing_registry.typing_to(user_id)
-            typing_groups = {
-                gid: senders
-                for gid in group_ids
-                if (senders := typing_registry.typing_in_group(gid, user_id))
-            }
-
             await websocket.send_json(
                 {
+                    "type": "summary",
                     "unread_messages": unread_messages,
                     "unread_notifications": unread_notifications,
                     "new_message_senders": sorted({m.sender_id for m in new_messages}),
@@ -96,11 +124,14 @@ async def realtime(websocket: WebSocket, token: str):
                         {m.group_id for m in new_group_messages}
                     ),
                     "has_new_notification": len(new_notifications) > 0,
-                    "typing_dm": typing_dm,
-                    "typing_groups": typing_groups,
+                    # Leitura feita em outro dispositivo do mesmo usuário.
+                    "notifications_read": WakeReason.NOTIFICATIONS_READ in reasons,
+                    "messages_read": WakeReason.MESSAGES_READ in reasons,
+                    **_typing_state(user_id, group_ids),
                 }
             )
+            reasons = set()
     except (WebSocketDisconnect, RuntimeError):
         return
     finally:
-        realtime_registry.unregister(user_id, wake_event, loop)
+        realtime_registry.unregister(user_id, conn)

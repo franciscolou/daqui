@@ -18,16 +18,14 @@ interface LocationAutocompleteInputProps {
   onPickOnMap: () => void;
   status: 'idle' | 'valid';
   placeholder?: string;
-  // Textos de status. O padrão fala em "seu bairro" porque no app Daqui a
-  // busca é mesmo restrita ao bairro do usuário; no ads-admin, onde o admin
-  // busca em todo o Brasil, quem monta passa mensagens sem essa restrição.
+  // Textos de status (o padrão vem dos locales, `location.autocomplete.*`).
   emptyHint?: string;
   validHint?: string;
 }
 
 // Campo de local com autocomplete (tipo iFood/Uber): busca sugestões de
-// endereço conforme o usuário digita (debounced, já filtradas pro bairro dele
-// via `/geo/search`) em vez de aceitar texto livre — escolher uma sugestão (ou
+// endereço conforme o usuário digita (debounced, via `/geo/search` — as do
+// bairro do usuário primeiro, depois as da cidade, depois o resto) em vez de aceitar texto livre — escolher uma sugestão (ou
 // marcar no mapa, via `onPickOnMap`) é a ÚNICA forma do local virar `valid`.
 // Digitar algo vago como "Rua" mostra as ruas candidatas em vez de aceitar o
 // texto como está.

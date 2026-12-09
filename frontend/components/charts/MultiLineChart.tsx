@@ -5,6 +5,7 @@ import Animated, { useAnimatedProps, useSharedValue, withTiming, Easing } from '
 import { useTheme } from '../../lib/theme';
 import { formatCompactNumber, niceTicks, pickLabelIndices } from './chartUtils';
 import { activeLocale } from '../../lib/time';
+import { unzoom } from '../../lib/webZoom';
 
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
 
@@ -80,7 +81,7 @@ export default function MultiLineChart({ xLabels, series, height = 220, emptyLab
 
   const handleTouch = (evt: any) => {
     if (!geometry) return;
-    const x = evt.nativeEvent.locationX;
+    const x = unzoom(evt.nativeEvent.locationX);
     const idx = geometry.xStep > 0 ? Math.round((x - PAD_LEFT) / geometry.xStep) : 0;
     setActiveIndex(Math.max(0, Math.min(xLabels.length - 1, idx)));
   };

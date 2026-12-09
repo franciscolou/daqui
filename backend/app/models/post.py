@@ -1,9 +1,20 @@
 import secrets
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from enum import StrEnum
 from typing import Optional
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.config import SALE_PRODUCT_NAME_MAX_LENGTH
@@ -58,9 +69,16 @@ class Post(Base):
     # rodar o seed de novo se quiser o índice localmente.
     latitude: Mapped[Optional[float]] = mapped_column(Float, nullable=True, index=True)
     longitude: Mapped[Optional[float]] = mapped_column(Float, nullable=True, index=True)
+    # Eventos: último dia do evento (= max de details.event_dates),
+    # denormalizado pra o mapa/contagem de tipos filtrarem "eventos ativos"
+    # direto no SQL, sem abrir o JSON de `details` linha a linha.
+    event_ends_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True, index=True)
     likes_count: Mapped[int] = mapped_column(Integer, default=0)
     comments_count: Mapped[int] = mapped_column(Integer, default=0)
     shares_count: Mapped[int] = mapped_column(Integer, default=0)
+    # Impressões = pessoas distintas (fora o autor) que viram o post na tela
+    # (ver PostImpression) — denormalizado como os outros contadores.
+    impressions_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     important: Mapped[bool] = mapped_column(Boolean, default=False)
     # Enquete (category == "enquete"): se permite votos múltiplos e o prazo de encerramento.
     poll_multiple: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
@@ -121,6 +139,13 @@ class Post(Base):
         cascade="all, delete-orphan",
         order_by="PollOption.position",
     )
+    # Tipos do evento (ver models/event_type.py) — só preenchido em eventos.
+    event_types: Mapped[list["EventType"]] = relationship(  # noqa: F821
+        "EventType",
+        secondary="post_event_types",
+        order_by="EventType.name",
+        lazy="select",
+    )
     quoted_post: Mapped[Optional["Post"]] = relationship(
         "Post", remote_side=[id], foreign_keys=[quoted_post_id]
     )
@@ -140,6 +165,26 @@ class PostLike(Base):
     )
 
     post: Mapped["Post"] = relationship("Post", back_populates="likes")
+
+
+class PostImpression(Base):
+    """1 linha por (post, usuário) que viu o post — dedup de impressão: rolar
+    o feed de novo, abrir em outro dispositivo ou recarregar não conta outra
+    vez (ver daos/post.py::record_impressions)."""
+
+    __tablename__ = "post_impressions"
+    __table_args__ = (UniqueConstraint("post_id", "user_id", name="uq_post_impressions_post_user"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    post_id: Mapped[int] = mapped_column(
+        ForeignKey("posts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
 
 
 class PostRepost(Base):

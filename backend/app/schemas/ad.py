@@ -690,6 +690,3 @@ class GlobalAnalyticsOut(BaseModel):
     advertisers: list[str]
     insights: list[str]
 
-
-class HasCampaignsOut(BaseModel):
-    has_campaigns: bool

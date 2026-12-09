@@ -1,4 +1,5 @@
 import math
+import re
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 
@@ -21,11 +22,14 @@ from app.core.config import (
     FEED_POPULARITY_BOOST_WEIGHT,
     FEED_RECENCY_HALF_LIFE_HOURS,
     LIKE_MERGE_THRESHOLD,
+    MAP_BOUNDS_LIMIT,
+    MAP_SEARCH_LIMIT,
     MAX_IMPORTANT_POSTS_PER_MONTH,
     MAX_MEDIA_ITEMS,
     SALE_MIN_PHOTOS,
     SALE_PRODUCT_NAME_MAX_LENGTH,
 )
+from app.core.text import fold
 from app.core.uploads import MediaType, save_upload_media
 from app.daos import comment as comment_dao
 from app.daos import group as group_dao
@@ -38,6 +42,7 @@ from app.models.post import Post, PostCategory
 from app.models.user import User
 from app.schemas.message import SharedCommentOut, SharedPostOut
 from app.schemas.post import (
+    EventTypeRef,
     ImportantQuota,
     PollOptionOut,
     PollOut,
@@ -49,6 +54,7 @@ from app.schemas.post import (
     PostUpdate,
 )
 from app.services import audit_log as audit_log_service
+from app.services import event_type as event_type_service
 from app.services import geo, mentions
 from app.services import notification as notification_service
 
@@ -114,6 +120,7 @@ def _to_schema(
         latitude=post.latitude,
         longitude=post.longitude,
         likes_count=post.likes_count,
+        impressions_count=post.impressions_count or 0,
         comments_count=post.comments_count,
         shares_count=post.shares_count,
         important=post.important,
@@ -128,6 +135,11 @@ def _to_schema(
         ),
         quoted_ad_id=post.quoted_ad_id,
         poll=_poll_schema(post, viewer, db),
+        event_types=(
+            [EventTypeRef.model_validate(t) for t in post.event_types]
+            if post.category == PostCategory.EVENTO
+            else []
+        ),
         reposted_by=reposted_by,
         reposted_at=reposted_at,
     )
@@ -304,9 +316,39 @@ def list_by_author(db: Session, author_id: int, viewer: User) -> list[PostOut]:
 
 
 def get_map_posts(
-    db: Session, viewer: User, min_lat: float, max_lat: float, min_lng: float, max_lng: float
+    db: Session,
+    viewer: User,
+    *,
+    bounds: tuple[float, float, float, float] | None,
+    query: str | None,
+    match_categories: list[PostCategory],
+    categories: list[PostCategory],
+    events_only: bool,
+    event_type_ids: list[int],
+    near: tuple[float, float] | None,
 ) -> list[PostOut]:
-    posts = post_dao.list_map(db, min_lat, max_lat, min_lng, max_lng)
+    """Pins do mapa (com `bounds`, o recorte visível) ou lista global entre
+    posts com local (sem `bounds`, ordenada pela distância a `near` — com ou
+    sem termo; é o "Tudo" do seletor de alcance da lista).
+
+    `query` casa título, mensagem e nome dos tipos de evento sem acento/caixa;
+    `match_categories` são as categorias cujo NOME (traduzido, no cliente)
+    casou com o mesmo termo — o backend não conhece os rótulos de cada idioma.
+    `events_only` (modo "Eventos") restringe a eventos ainda não encerrados."""
+    if not bounds and not near and not (query or "").strip():
+        raise HTTPException(status_code=400, detail="Informe a área do mapa, um ponto de referência ou um termo de busca")
+    posts = post_dao.list_map(
+        db,
+        bounds=bounds,
+        folded_query=fold(query or ""),
+        match_categories=match_categories,
+        categories=categories,
+        events_only=events_only,
+        event_type_ids=event_type_ids,
+        today=date.today(),
+        near=near,
+        limit=MAP_BOUNDS_LIMIT if bounds else MAP_SEARCH_LIMIT,
+    )
     return [_to_schema(p, viewer, db) for p in posts]
 
 
@@ -327,6 +369,9 @@ def get_post_by_public_id(db: Session, public_id: str, viewer: User) -> PostOut:
     if not post:
         raise HTTPException(status_code=404, detail="Post não encontrado")
     return _to_schema(post, viewer, db)
+
+
+_TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
 def _clean_str(value) -> str | None:
@@ -362,10 +407,20 @@ def _build_details(category: PostCategory, raw: dict | None) -> dict | None:
             clean_dates.append(d)
         all_day = bool(raw.get("all_day"))
         event_time = None if all_day else _clean_str(raw.get("event_time"))
+        # Fim é opcional (evento sem hora certa pra acabar), mas só faz
+        # sentido junto de um início. Pode ser "menor" que o início: evento
+        # que atravessa a meia-noite (ex.: 22:00 → 02:00).
+        event_end_time = None if all_day else _clean_str(raw.get("event_end_time"))
+        for value in (event_time, event_end_time):
+            if value is not None and not _TIME_RE.match(value):
+                raise HTTPException(status_code=400, detail="Horário inválido (use HH:MM)")
+        if event_end_time and not event_time:
+            raise HTTPException(status_code=400, detail="Informe o horário de início do evento")
         return {
             "event_dates": sorted(clean_dates),
             "all_day": all_day,
             "event_time": event_time,
+            "event_end_time": event_end_time,
             "location": _clean_str(raw.get("location")),
         }
 
@@ -524,24 +579,34 @@ def create_post(db: Session, user: User, payload: PostCreate, base_url: str) -> 
 
     details = None if is_poll else _build_details(payload.category, payload.details)
 
+    # Eventos: tipos (tags dos usuários) obrigatórios + último dia
+    # denormalizado (ver models/post.py::event_ends_on).
+    event_types = []
+    event_ends_on = None
+    if payload.category == PostCategory.EVENTO:
+        event_types = event_type_service.resolve_names(db, user, payload.event_types)
+        event_ends_on = date.fromisoformat(details["event_dates"][-1])
+
     if len(payload.media) > MAX_MEDIA_ITEMS:
         raise HTTPException(
             status_code=400, detail=f"No máximo {MAX_MEDIA_ITEMS} itens de mídia por post"
         )
     media = [m.model_dump() for m in payload.media]
 
-    # Local: quando informado, precisa ser um endereço válido dentro do bairro.
+    # Local: quando informado, precisa ser um endereço que o geocoder encontre
+    # — em qualquer lugar (o bairro do autor só ajuda a desambiguar); o post
+    # continua sendo do bairro do autor (`neighborhood`), só o pin vai pro local.
     location = (details or {}).get("location") if details else None
     latitude = longitude = None
     if location:
         if payload.latitude is not None and payload.longitude is not None:
-            # Cliente já geocodificou (autocomplete ou pin no mapa, ambos já
-            # filtrados pro bairro do usuário na origem) — reaproveita em vez
+            # Cliente já geocodificou (autocomplete ou pin no mapa) —
+            # reaproveita em vez
             # de regeocodificar do zero, o que perderia a precisão do HERE
             # (se foi o provedor da busca original) e pagaria a chamada à toa.
             latitude, longitude = payload.latitude, payload.longitude
         else:
-            geo_result = geo.geocode_within(location, user.neighborhood, db)
+            geo_result = geo.geocode_near(location, user.neighborhood, db)
             latitude = geo_result["latitude"]
             longitude = geo_result["longitude"]
 
@@ -562,6 +627,8 @@ def create_post(db: Session, user: User, payload: PostCreate, base_url: str) -> 
         quoted_post_id=quoted_post.id if quoted_post else None,
         quoted_comment_id=quoted_comment.id if quoted_comment else None,
         quoted_ad_id=payload.quoted_ad_id,
+        event_ends_on=event_ends_on,
+        event_types=event_types,
     )
 
     # Citar conta como repost pro alvo (mesmo contador do repost simples).
@@ -789,6 +856,10 @@ def _notify_like(db: Session, post: Post, actor: User) -> None:
             push_title=f"{actor.name} curtiu seu post",
             push_body=(post.content or post.title or "")[:200] or "curtiu seu post",
         )
+
+
+def record_impressions(db: Session, user: User, post_ids: list[int]) -> None:
+    post_dao.record_impressions(db, user.id, list(dict.fromkeys(post_ids)))
 
 
 def toggle_like(db: Session, post_id: int, user: User) -> PostOut:

@@ -1,5 +1,5 @@
 import { View, Text, StyleSheet, TouchableOpacity, Pressable, Image, Switch, useWindowDimensions } from 'react-native';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Animated, {
   useSharedValue, useAnimatedStyle, withTiming, Easing,
 } from 'react-native-reanimated';
@@ -11,7 +11,6 @@ import { Palette } from '../constants/Colors';
 import { BRAND_FONT } from '../constants/BrandFont';
 import { DESKTOP_BREAKPOINT as WIDE } from '../constants/config';
 import { CATEGORIES, PostCategory } from '../data/mock';
-import { adsApi } from '../lib/adsApi';
 import { useAuth } from '../lib/auth';
 import { useT } from '../lib/i18n';
 import { useRealtime } from '../lib/realtime';
@@ -92,12 +91,8 @@ export default function LeftSidebar({
   const [rateOpen, setRateOpen] = useState(false);
   // "Anuncie conosco" vira "Meus anúncios" (e leva pro dashboard comparativo
   // em vez da tela de planos) assim que o usuário já teve alguma campanha —
-  // checado 1x por sessão pelo e-mail do próprio usuário logado.
-  const [hasMyAds, setHasMyAds] = useState(false);
-  useEffect(() => {
-    if (!user?.email) return;
-    adsApi.hasMyCampaigns(user.email).then(setHasMyAds).catch(() => {});
-  }, [user?.email]);
+  // vem pronto no próprio usuário (/auth/me), sem consulta a cada tela.
+  const hasMyAds = !!user?.hasAdCampaigns;
 
   // Colapso fluido das categorias: anima altura (medida) + opacidade da lista extra
   // e a rotação da setinha. Usamos shared values explícitos (padrão do welcome.tsx),

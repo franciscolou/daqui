@@ -138,6 +138,44 @@ if (typeof document !== 'undefined') {
         }
       }
 
+      /* Listas roláveis pequenas dentro de painéis (tipos de evento no filtro
+         do mapa e no dropdown do formulário): mesmo scrollbar fino do desktop,
+         mas em QUALQUER largura — no celular essas listas ficavam com a barra
+         grossa padrão do navegador, destoando do painel arredondado. Escopo
+         por id (nativeID="daqui-thin-scroll-…"), pra não mexer no scroll
+         nativo das telas inteiras no mobile. Mesma separação @supports da
+         regra de desktop acima, pelo mesmo motivo (não deixar scrollbar-width
+         jogar o Chrome no modo nativo "thin", que ignora as cores). */
+      @supports selector(::-webkit-scrollbar) {
+        [id^="daqui-thin-scroll-"] {
+          scrollbar-width: auto !important;
+        }
+        [id^="daqui-thin-scroll-"]::-webkit-scrollbar {
+          display: block !important;
+          width: 4px;
+          height: 4px;
+        }
+        [id^="daqui-thin-scroll-"]::-webkit-scrollbar-button {
+          display: none !important;
+          width: 0 !important;
+          height: 0 !important;
+        }
+        [id^="daqui-thin-scroll-"]::-webkit-scrollbar-track {
+          background: transparent;
+        }
+        [id^="daqui-thin-scroll-"]::-webkit-scrollbar-thumb {
+          background-color: rgba(100, 116, 139, 0.35);
+          border-radius: 999px;
+          border: none;
+        }
+      }
+      @supports not selector(::-webkit-scrollbar) {
+        [id^="daqui-thin-scroll-"] {
+          scrollbar-width: thin !important;
+          scrollbar-color: rgba(100, 116, 139, 0.35) transparent;
+        }
+      }
+
       /* Hover para tudo que é clicável (TouchableOpacity/Pressable ganham
          tabindex="0" automaticamente no RNW; elementos desabilitados viram
          tabindex="-1", então já ficam de fora). Só em dispositivos com mouse
@@ -196,6 +234,18 @@ if (typeof document !== 'undefined') {
         /* A checkbox do aviso de link externo mantém foco e clique, mas o
            próprio check já comunica seu estado sem o realce global. */
         #external-link-checkbox-no-hover::after {
+          display: none !important;
+        }
+
+        /* "O dia inteiro" no formulário de evento: o check já comunica o
+           estado — sem película de hover por cima (foco/clique continuam). */
+        #event-all-day-no-hover::after {
+          display: none !important;
+        }
+
+        /* "Salvar minhas informações para campanhas futuras" no checkout de
+           anúncios: mesmo caso das checkboxes acima. */
+        #ads-remember-checkbox-no-hover::after {
           display: none !important;
         }
 

@@ -1,6 +1,7 @@
 from sqlalchemy.orm import Session
 
 from app.core import realtime_registry
+from app.core.realtime_registry import WakeReason
 from app.daos import notification
 from app.models.notification import (
     MODERATION_NOTICE_TYPES,
@@ -75,7 +76,10 @@ def delete_notification(db: Session, notif: Notification) -> None:
 
 
 def mark_all_read(db: Session, user: User) -> None:
-    notification.mark_all_read(db, user.id)
+    if notification.mark_all_read(db, user.id):
+        # Leitura sincronizada: os outros dispositivos zeram o badge e
+        # desmarcam os itens não lidos sem esperar o heartbeat.
+        realtime_registry.wake(user.id, WakeReason.NOTIFICATIONS_READ, getattr(user, "current_session_id", None))
 
 
 def unread_count(db: Session, user: User) -> int:

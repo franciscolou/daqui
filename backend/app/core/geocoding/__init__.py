@@ -4,7 +4,7 @@ fazendo `from app.core import geocoding; geocoding.search(...)` sem mudanças.
 
 `forward`/`nearby` seguem só-Nominatim (sem HERE equivalente pro `nearby`, e
 `forward` valida endereço já fechado — não é onde a interpolação de número
-faz diferença, ver `services/geo.py::geocode_within`); `search` e `reverse`
+faz diferença, ver `services/geo.py::geocode_near`); `search` e `reverse`
 são roteados (ver `router.py`) e escalam pro HERE quando configurado.
 """
 from .nominatim import forward, nearby

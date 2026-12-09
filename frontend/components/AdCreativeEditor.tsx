@@ -407,7 +407,6 @@ function CreativeBlockFields({
           onClose={() => setLocationPickerOpen(false)}
           onConfirm={(address, coords) => { confirmLocation(address, coords); setLocationPickerOpen(false); }}
           initialCenter={pickerCenter}
-          neighborhood={user?.neighborhood ?? ''}
         />
       )}
     </View>

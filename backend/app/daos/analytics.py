@@ -38,7 +38,7 @@ def count_by_type(
 def daily_active_users(
     db: Session, start: datetime, end: datetime, platform: str | None = None
 ) -> list[tuple[str, int]]:
-    day = func.date(AnalyticsEvent.created_at)
+    day = func.to_char(AnalyticsEvent.created_at, "YYYY-MM-DD")
     q = _in_range(
         db.query(day.label("day"), func.count(func.distinct(AnalyticsEvent.user_id))),
         start,
@@ -194,9 +194,9 @@ def platform_breakdown(db: Session, start: datetime, end: datetime) -> list[tupl
 def hourly_activity(
     db: Session, start: datetime, end: datetime, platform: str | None = None
 ) -> list[tuple[str, int]]:
-    """(hora "00"-"23", total de eventos) — hora local do servidor, mesma
-    convenção simples de `daily_active_users` (sem fuso por usuário)."""
-    hour = func.strftime("%H", AnalyticsEvent.created_at)
+    """(hora "00"-"23", total de eventos) — hora no fuso da sessão do banco,
+    mesma convenção simples de `daily_active_users` (sem fuso por usuário)."""
+    hour = func.to_char(AnalyticsEvent.created_at, "HH24")
     q = _in_range(db.query(hour.label("hour"), func.count(AnalyticsEvent.id)), start, end, platform)
     return q.group_by(hour).order_by(hour).all()
 

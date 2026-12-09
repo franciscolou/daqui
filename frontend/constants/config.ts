@@ -8,6 +8,9 @@ import type { PostCategory } from '../data/mock';
 // Largura mínima (px) a partir da qual o app troca pro layout desktop
 // (sidebars fixas, sem tab bar) — ver WideLayout.tsx e uso em cada tela.
 export const DESKTOP_BREAKPOINT = 900;
+// Zoom padrão da web em dispositivos com mouse (1.1 = como o zoom 110% do
+// navegador) — ver lib/webZoom.ts. 1 desliga.
+export const WEB_DESKTOP_ZOOM: number = 1.1;
 
 // ── Busca / autocomplete ─────────────────────────────────────────────
 export const SEARCH_DEBOUNCE_MS = 300;
@@ -34,8 +37,26 @@ export const MESSAGES_AD_GAP: AdGapConfig = { minGap: 7, maxGap: 14 };
 // (ver lib/useAdImpression.ts).
 export const AD_VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 50, minimumViewTime: 1000 };
 
+// ── Impressões de post (ver lib/postImpressions.ts) ──────────────────
+// Fração do card que precisa estar na tela, e por quanto tempo, pra contar
+// como uma impressão (mesmo espírito do AD_VIEWABILITY_CONFIG acima).
+export const POST_IMPRESSION_VISIBLE_RATIO = 0.5;
+export const POST_IMPRESSION_DWELL_MS = 1000;
+// Envio em lote: a cada N ms ou ao juntar N ids (o que vier primeiro). O
+// tamanho máximo espelha POST_IMPRESSIONS_MAX_BATCH do backend.
+export const POST_IMPRESSIONS_FLUSH_MS = 5000;
+export const POST_IMPRESSIONS_BATCH_SIZE = 50;
+
 // ── Realtime (ver lib/realtime.tsx) ──────────────────────────────────
 export const RECONNECT_DELAY_MS = 3000;
+// Quanto tempo o indicador "digitando" de outra pessoa sobrevive localmente
+// sem um novo aviso do servidor. O servidor não manda nada quando alguém PARA
+// de digitar (só quando digita de novo), então é este timer que apaga o
+// balão — espelha o TYPING_TTL_SECONDS do backend (core/config.py).
+export const TYPING_INDICATOR_TTL_MS = 4000;
+// Intervalo mínimo entre dois avisos "estou digitando" pra mesma conversa —
+// menor que o TTL acima, pra manter o indicador vivo enquanto digita.
+export const TYPING_PING_INTERVAL_MS = 2000;
 
 // ── Feed ──────────────────────────────────────────────────────────────
 export const FEED_PAGE_SIZE = 20;
@@ -57,6 +78,42 @@ export const MIN_PIN_SCALE = 0.45;
 // Acima desse número de pins colididos, o cluster vira símbolo de pilha em
 // vez de leque (ver leafletHtml.ts).
 export const STACK_THRESHOLD = 6;
+
+// ── Mapa: busca, filtros e tela cheia (ver app/(tabs)/map.tsx) ────────
+// Altura do mapa na visão normal (o resto da tela é busca + resultados).
+export const MAP_HEIGHT_MOBILE = 400;
+export const MAP_HEIGHT_WIDE = 540;
+// Largura da barra lateral na tela cheia (só desktop).
+export const MAP_FULLSCREEN_SIDEBAR_WIDTH = 392;
+// Zoom ao focar um resultado da busca no mapa.
+export const MAP_FOCUS_ZOOM = 17;
+// Quantas buscas recentes de tipo de evento ficam guardadas no filtro.
+export const MAP_RECENT_TYPE_SEARCHES_MAX = 6;
+// Itens da lista "nesta área" abaixo do mapa (os pins não têm esse teto).
+export const MAP_LIST_LIMIT = 40;
+// Altura de uma linha compacta da lista do mapa — ponto de partida da
+// animação do post que se expande no lugar dele (tela cheia).
+export const MAP_RESULT_ROW_HEIGHT = 74;
+export const MAP_DETAIL_EXPAND_MS = 280;
+// Rolagem repassada da faixa à direita do mapa (desktop): fração da
+// distância restante percorrida a cada quadro (maior = mais seco).
+export const MAP_WHEEL_SMOOTHING = 0.18;
+
+// ── Eventos (ver components/EventTypeSelect.tsx) ─────────────────────
+// Mesmos limites de backend/app/core/config.py (EVENT_TYPE_*).
+export const EVENT_TYPE_NAME_MAX_LENGTH = 30;
+export const EVENT_TYPES_MAX_PER_EVENT = 5;
+// Paleta das tags de tipo — espelho de backend/app/core/config.py
+// (EVENT_TYPE_COLORS), MESMA ordem: a cor real vem gravada do backend; isto
+// só serve pra prever a cor de uma tag nova no formulário, antes de existir.
+export const EVENT_TYPE_COLORS = [
+  '#8B5CF6', '#EC4899', '#F97316', '#0EA5E9', '#0D9488', '#16A34A',
+  '#D97706', '#6366F1', '#C026D3', '#0891B2', '#65A30D',
+];
+// Atraso entre cada tag "pulando" pra fora do "+N" (ver components/EventTypeBurst.tsx).
+export const EVENT_TYPE_BURST_STAGGER_MS = 45;
+// Segurar o dedo por quanto tempo abre as tags no celular.
+export const EVENT_TYPE_BURST_LONG_PRESS_MS = 350;
 
 // ── Avaliação do app (ver lib/useRateForm.ts) ────────────────────────
 export const RATE_COMMENT_MAX_LENGTH = 1000;
@@ -143,3 +200,8 @@ export const AD_DISCOUNT_CHART_POINTS: { days: number; pct: number }[] = [
   { days: 365, pct: 30 },
   { days: 720, pct: 40 },
 ];
+
+// ─── Menus de contexto (components/ActionMenu.tsx) ─────────────────────────
+// Abrem colados no botão que os originou; duração do "aparecer".
+export const ACTION_MENU_APPEAR_MS = 140;
+export const ACTION_MENU_GAP = 6;

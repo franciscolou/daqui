@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRef, useState, type ComponentRef } from 'react';
 import { Palette } from '../constants/Colors';
 import { useTheme, useThemedStyles } from '../lib/theme';
+import { unzoom } from '../lib/webZoom';
 
 const WIDTH = 250;
 
@@ -22,7 +23,7 @@ export default function InfoTooltip({ text }: { text: string }) {
   const handlePress = () => {
     if (open) { setOpen(false); return; }
     iconRef.current?.measureInWindow((x, y, width, height) => {
-      setAnchor({ x, y, width, height });
+      setAnchor({ x: unzoom(x), y: unzoom(y), width: unzoom(width), height: unzoom(height) });
       setOpen(true);
     });
   };

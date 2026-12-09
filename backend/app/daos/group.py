@@ -260,10 +260,13 @@ def count_unread(db: Session, group_id: int, user_id: int, last_read_id: int | N
     )
 
 
-def mark_read(db: Session, member: GroupMember, last_id: int) -> None:
+def mark_read(db: Session, member: GroupMember, last_id: int) -> bool:
+    """Avança o ponteiro de leitura do membro; True se ele andou."""
     if (member.last_read_message_id or 0) < last_id:
         member.last_read_message_id = last_id
         db.commit()
+        return True
+    return False
 
 
 def count_unread_for_user(db: Session, user_id: int) -> int:

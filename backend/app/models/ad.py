@@ -375,6 +375,7 @@ class AdEvent(Base):
     __table_args__ = (
         Index("ix_ad_events_campaign_time", "campaign_id", "occurred_at"),
         Index("ix_ad_events_campaign_viewer", "campaign_id", "viewer_id"),
+        Index("ix_ad_events_ip_time", "ip_hash", "occurred_at"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
@@ -388,6 +389,9 @@ class AdEvent(Base):
     format: Mapped[AdFormat] = mapped_column(String(20), nullable=False)
     neighborhood: Mapped[str | None] = mapped_column(String(120), nullable=True)
     viewer_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Hash salgado do IP de origem (core/traffic.py::ip_hash) — deduplicação
+    # e limite de volume por rede sem guardar o IP em si.
+    ip_hash: Mapped[str | None] = mapped_column(String(32), nullable=True)
     objective_action: Mapped[ObjectiveAction | None] = mapped_column(String(20), nullable=True)
     occurred_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)

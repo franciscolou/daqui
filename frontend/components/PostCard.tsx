@@ -6,7 +6,7 @@ import { Post, CATEGORY_ICONS } from '../data/mock';
 import { trackClick } from '../lib/analytics';
 import { api } from '../lib/api';
 import { Ad, adsApi } from '../lib/adsApi';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from '../lib/auth';
 import { useTheme, useThemedStyles } from '../lib/theme';
 import { useT } from '../lib/i18n';
@@ -18,7 +18,12 @@ import MentionText from './MentionText';
 import PollBlock from './PollBlock';
 import PostMediaGallery from './PostMediaGallery';
 import PostStatusBanner from './PostStatusBanner';
+import EventPlaceCard from './EventPlaceCard';
+import EventSchedule from './EventSchedule';
+import { EventTypeBurst } from './EventTypeTags';
 import { getPostStatus } from '../lib/postStatus';
+import { useInViewPostImpression } from '../lib/postImpressions';
+import { formatCompactNumber } from './charts/chartUtils';
 import ReportModal from './ReportModal';
 import ResidentBadge from './ResidentBadge';
 import SharedCommentPreview from './SharedCommentPreview';
@@ -52,6 +57,8 @@ export default function PostCard({ post, onPress, onDeleted }: PostCardProps) {
   const catColor = Colors.category[post.category] ?? Colors.primary;
   const isOwnPost = !!user && user.id === post.author.id;
   const [quotedAd, setQuotedAd] = useState<Ad | null>(null);
+  const cardRef = useRef<View>(null);
+  useInViewPostImpression(cardRef, post.id);
 
   useEffect(() => {
     if (post.quotedAdId == null) {
@@ -133,7 +140,7 @@ export default function PostCard({ post, onPress, onDeleted }: PostCardProps) {
 
   return (
     <>
-    <TouchableOpacity style={styles.row} onPress={onPress ?? openPost} activeOpacity={0.92} focusable={false}>
+    <TouchableOpacity ref={cardRef} style={styles.row} onPress={onPress ?? openPost} activeOpacity={0.92} focusable={false}>
       {/* Important bar on the left edge */}
       {post.important && <View style={styles.importantBar} />}
 
@@ -202,6 +209,11 @@ export default function PostCard({ post, onPress, onDeleted }: PostCardProps) {
               {t(`categories.${post.category}`)}
             </Text>
           </View>
+          {/* Tipos do evento na mesma linha: "Tipo +N", com os demais
+              pulando pra fora no hover/toque longo (mesmo do mapa). */}
+          {post.category === 'evento' && !!post.eventTypes?.length && (
+            <EventTypeBurst types={post.eventTypes} onPress={onPress ?? openPost} compact />
+          )}
           {post.important && (
             <View style={styles.importantTag}>
               <Ionicons name="alert-circle" size={10} color={Colors.error} />
@@ -276,6 +288,14 @@ export default function PostCard({ post, onPress, onDeleted }: PostCardProps) {
           >
             <Ionicons name="arrow-redo-outline" size={18} color={Colors.textTertiary} />
           </TouchableOpacity>
+
+          <View
+            style={styles.impressions}
+            accessibilityLabel={t('post.impressions', { count: post.impressionsCount ?? 0 })}
+          >
+            <Ionicons name="eye-outline" size={16} color={Colors.textTertiary} />
+            <Text style={styles.actionCount}>{formatCompactNumber(post.impressionsCount ?? 0)}</Text>
+          </View>
         </View>
       </View>
       </View>
@@ -344,12 +364,6 @@ export default function PostCard({ post, onPress, onDeleted }: PostCardProps) {
   );
 }
 
-function formatEventDates(dates: string[]): string {
-  const fmt = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(activeLocale(), { day: '2-digit', month: '2-digit' });
-  if (dates.length <= 2) return dates.map(fmt).join(', ');
-  return `${dates.slice(0, 2).map(fmt).join(', ')} +${dates.length - 2}`;
-}
-
 function formatPrice(price: number): string {
   return price.toLocaleString(activeLocale(), { style: 'currency', currency: 'BRL',
     minimumFractionDigits: 2,
@@ -368,18 +382,6 @@ function PostDetails({
 }) {
   const { t } = useT();
   const chips: ReactNode[] = [];
-
-  if (post.category === 'evento' && post.eventDates?.length) {
-    const label =
-      formatEventDates(post.eventDates) +
-      (post.allDay ? ` · ${t('post.allDay')}` : post.eventTime ? ` · ${post.eventTime}` : '');
-    chips.push(
-      <View key="date" style={styles.detailChip}>
-        <Ionicons name="calendar-outline" size={12} color={Colors.primary} />
-        <Text style={styles.detailChipText}>{label}</Text>
-      </View>,
-    );
-  }
 
   if (post.category === 'venda') {
     if (post.productName) {
@@ -414,7 +416,10 @@ function PostDetails({
     );
   }
 
-  if (post.location) {
+  // Evento com local: local + dia + horário viram um bloco só (abaixo).
+  const eventPlace = post.category === 'evento' && !!post.location;
+
+  if (post.location && !eventPlace) {
     const hasCoords = post.latitude != null && post.longitude != null;
     chips.push(
       <TouchableOpacity
@@ -434,8 +439,25 @@ function PostDetails({
     );
   }
 
-  if (chips.length === 0) return null;
-  return <View style={styles.detailsRow}>{chips}</View>;
+  // Evento: a agenda ganha uma linha própria (o "+N dias" expande a lista
+  // de dias logo abaixo dela, sem desalinhar os chips vizinhos) — junto do
+  // local, num bloco só, quando há local.
+  const schedule = eventPlace ? (
+    <View style={styles.eventPlaceRow}>
+      <EventPlaceCard post={post} />
+    </View>
+  ) : post.category === 'evento' && post.eventDates?.length ? (
+      <View style={styles.scheduleRow}>
+        <EventSchedule post={post} variant="chip" />
+      </View>
+    ) : null;
+  if (!schedule && chips.length === 0) return null;
+  return (
+    <>
+      {schedule}
+      {chips.length > 0 && <View style={styles.detailsRow}>{chips}</View>}
+    </>
+  );
 }
 
 const makeStyles = (Colors: Palette) => StyleSheet.create({
@@ -553,6 +575,8 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     marginBottom: 10,
   },
 
+  scheduleRow: { marginBottom: 12 },
+  eventPlaceRow: { marginBottom: 10 },
   detailsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -605,6 +629,14 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 20,
     marginRight: 4,
+  },
+  impressions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    marginLeft: 'auto',
   },
   actionCount: {
     fontSize: 13,

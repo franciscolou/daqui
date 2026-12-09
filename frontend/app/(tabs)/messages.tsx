@@ -63,7 +63,7 @@ export default function MessagesScreen() {
   const isWide = width >= WIDE;
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
-  const { subscribeMessages } = useRealtime();
+  const { subscribeMessages, subscribeMessagesRead } = useRealtime();
   const { user } = useAuth();
 
   const [selected, setSelected] = useState<Selected | null>(null);
@@ -128,6 +128,8 @@ export default function MessagesScreen() {
 
   // Atualiza a lista de conversas ao vivo quando chega mensagem nova (via websocket).
   useEffect(() => subscribeMessages(() => load()), [subscribeMessages, load]);
+  // Conversa lida em outro dispositivo: recarrega os contadores por conversa.
+  useEffect(() => subscribeMessagesRead(() => load()), [subscribeMessagesRead, load]);
 
   const inbox = useMemo<ConvInboxItem[]>(() => {
     const items: ConvInboxItem[] = [

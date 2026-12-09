@@ -24,6 +24,7 @@ import { CATEGORIES, PostCategory, Post, postListKey } from '../../data/mock';
 import { api } from '../../lib/api';
 import { adsApi, Ad } from '../../lib/adsApi';
 import { useAdImpressionTracking } from '../../lib/useAdImpression';
+import { POST_VIEWABILITY_CONFIG, usePostImpressionTracking } from '../../lib/postImpressions';
 import { DESKTOP_BREAKPOINT as WIDE, FEED_AD_GAP, FEED_PAGE_SIZE } from '../../constants/config';
 import { createAdSpacingState, createAdRotationState, advanceAdSlot } from '../../lib/adSpacing';
 import { getOrCreateAdViewerId } from '../../lib/storage';
@@ -496,6 +497,18 @@ export default function FeedScreen() {
       { viewerId: adViewerId, neighborhood: activeNeighborhood ?? undefined },
     );
 
+  // Impressões de post (nativo; na web o próprio PostCard já conta via
+  // IntersectionObserver) — junto da viewability dos anúncios, cada um com o
+  // seu limiar. Os callbacks são estáveis, então o par fica num ref (a
+  // FlatList não aceita trocar isso depois de montada).
+  const onPostViewableItemsChanged = usePostImpressionTracking<FeedItem>((item) =>
+    item.kind === 'post' ? item.post.id : null,
+  );
+  const viewabilityPairs = useRef([
+    { viewabilityConfig: adViewabilityConfig, onViewableItemsChanged: onAdViewableItemsChanged },
+    { viewabilityConfig: POST_VIEWABILITY_CONFIG, onViewableItemsChanged: onPostViewableItemsChanged },
+  ]);
+
   // View tabs: "Meu bairro" | "Perto de mim" (desktop e mobile) — presente
   // tanto no feed quanto na configuração de "Meu bairro", para o usuário
   // conseguir sair da configuração a qualquer momento.
@@ -786,8 +799,7 @@ export default function FeedScreen() {
         const y = getScreenMemory('feed.scrollY', 0);
         if (y > 0) listRef.current?.scrollToOffset({ offset: y, animated: false });
       }}
-      onViewableItemsChanged={onAdViewableItemsChanged}
-      viewabilityConfig={adViewabilityConfig}
+      viewabilityConfigCallbackPairs={viewabilityPairs.current}
       ListHeaderComponent={feedHeader}
       renderItem={({ item }) => (
         <Animated.View style={contentStyle}>

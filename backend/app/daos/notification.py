@@ -90,11 +90,13 @@ def list_for_user(db: Session, user_id: int, limit: int = 50) -> list[Notificati
     )
 
 
-def mark_all_read(db: Session, user_id: int) -> None:
-    db.query(Notification).filter(
+def mark_all_read(db: Session, user_id: int) -> int:
+    """Marca todas como lidas; devolve quantas estavam não lidas."""
+    changed = db.query(Notification).filter(
         Notification.user_id == user_id, Notification.read.is_(False)
     ).update({"read": True})
     db.commit()
+    return changed
 
 
 def count_unread(db: Session, user_id: int) -> int:

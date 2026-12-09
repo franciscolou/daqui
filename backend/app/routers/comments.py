@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.controllers import comment
+from app.core.rate_limit import rate_limit
 from app.schemas.attachment import AttachmentItem
 from app.schemas.comment import CommentOut
 
@@ -15,6 +16,7 @@ router.post(
     "/posts/{post_id}/comments",
     response_model=CommentOut,
     status_code=201,
+    dependencies=[rate_limit("comments.create")],
 )(comment.create_comment)
 
 # Estático antes de "/comments/{comment_id}", senão o FastAPI captura "media" como id.
@@ -22,6 +24,7 @@ router.post(
     "/comments/media",
     response_model=AttachmentItem,
     status_code=201,
+    dependencies=[rate_limit("uploads")],
 )(comment.upload_media)
 
 router.get(
@@ -37,11 +40,13 @@ router.get(
 router.post(
     "/comments/{comment_id}/like",
     response_model=CommentOut,
+    dependencies=[rate_limit("reactions")],
 )(comment.toggle_comment_like)
 
 router.post(
     "/comments/{comment_id}/repost",
     response_model=CommentOut,
+    dependencies=[rate_limit("reactions")],
 )(comment.toggle_comment_repost)
 
 router.delete(

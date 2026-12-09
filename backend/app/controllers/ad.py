@@ -1,9 +1,10 @@
 from datetime import datetime, timezone
 
-from fastapi import Body, Depends, File, Query, Request, UploadFile
+from fastapi import Body, Depends, File, Query, Request, Response, UploadFile
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_ad_admin, get_current_ads_owner, get_db
+from app.core.traffic import client_ip, ip_hash
 from app.models.ad import AdCampaignStatus, AdFormat
 from app.models.ad_admin import AdAdmin
 from app.schemas.ad import (
@@ -23,7 +24,6 @@ from app.schemas.ad import (
     ClickIn,
     CreativeOut,
     GlobalAnalyticsOut,
-    HasCampaignsOut,
     ImpressionIn,
     ManualCampaignCreate,
     MediaUploadOut,
@@ -34,6 +34,8 @@ from app.schemas.ad import (
 )
 from app.schemas.ad_settings import AdSettingsOut, AdSettingsUpdate
 from app.services import ad as ad_service
+from app.services import ad_export
+from app.services.ad_export import ExportFormat
 
 
 def _parse_ids(raw: str | None) -> list[int]:
@@ -153,20 +155,29 @@ def get_linked_posts(
     return ad_service.get_linked_posts_for_user(db, user_id, viewer_user_id)
 
 
+def _traffic_origin(request: Request) -> ad_service.TrafficOrigin:
+    return ad_service.TrafficOrigin(
+        ip_hash=ip_hash(client_ip(request)),
+        user_agent=request.headers.get("user-agent"),
+    )
+
+
 def track_click(
     campaign_id: int,
+    request: Request,
     payload: ClickIn | None = Body(None),
     db: Session = Depends(get_db),
 ) -> None:
-    ad_service.track_click(db, campaign_id, payload)
+    ad_service.track_click(db, campaign_id, payload, _traffic_origin(request))
 
 
 def track_impression(
     campaign_id: int,
+    request: Request,
     payload: ImpressionIn | None = Body(None),
     db: Session = Depends(get_db),
 ) -> None:
-    ad_service.track_impression(db, campaign_id, payload)
+    ad_service.track_impression(db, campaign_id, payload, _traffic_origin(request))
 
 
 def get_ad_detail(
@@ -228,6 +239,19 @@ def get_my_campaign(
     return ad_service.get_my_campaign(db, token, group_by)
 
 
+def export_my_campaign(
+    token: str,
+    format: ExportFormat = Query(ExportFormat.CSV),
+    group_by: str = Query("weekday"),
+    db: Session = Depends(get_db),
+) -> Response:
+    # Público, mesma autorização por token do painel da campanha.
+    content, media_type, filename = ad_export.export_campaign(
+        ad_service.get_my_campaign(db, token, group_by), format
+    )
+    return _download(content, media_type, filename)
+
+
 def update_my_campaign(
     token: str,
     payload: MyCampaignUpdate,
@@ -249,16 +273,6 @@ def submit_my_campaign_content(
     return ad_service.submit_my_campaign_content(db, token, payload)
 
 
-def get_my_campaigns_exists(
-    email: str = Query(...),
-    db: Session = Depends(get_db),
-) -> HasCampaignsOut:
-    # Público — usado pela sidebar do app Daqui (usuário logado) pra decidir
-    # entre rotular o item "Meus anúncios" ou "Anuncie conosco". O e-mail vem
-    # do próprio usuário autenticado no app, não é um dado sensível de terceiro.
-    return ad_service.has_my_campaigns(db, email)
-
-
 def get_my_campaigns_analytics(
     email: str = Query(...),
     campaign_ids: str | None = Query(None),
@@ -274,6 +288,35 @@ def get_my_campaigns_analytics(
         campaign_ids=_parse_ids(campaign_ids) if campaign_ids else None,
         date_from=_parse_date(date_from, end_of_day=False),
         date_to=_parse_date(date_to, end_of_day=True),
+    )
+
+
+def export_my_campaigns(
+    email: str = Query(...),
+    format: ExportFormat = Query(ExportFormat.CSV),
+    campaign_ids: str | None = Query(None),
+    date_from: str | None = Query(None),
+    date_to: str | None = Query(None),
+    db: Session = Depends(get_db),
+) -> Response:
+    # Mesmo escopo por e-mail de `get_my_campaigns_analytics` — o arquivo é
+    # exatamente o que o dashboard "Meus anúncios" mostra com esses filtros.
+    analytics = ad_service.get_my_campaigns_analytics(
+        db,
+        email,
+        campaign_ids=_parse_ids(campaign_ids) if campaign_ids else None,
+        date_from=_parse_date(date_from, end_of_day=False),
+        date_to=_parse_date(date_to, end_of_day=True),
+    )
+    content, media_type, filename = ad_export.export_campaigns(analytics, format)
+    return _download(content, media_type, filename)
+
+
+def _download(content: bytes, media_type: str, filename: str) -> Response:
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 

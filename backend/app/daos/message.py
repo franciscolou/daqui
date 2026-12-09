@@ -71,11 +71,15 @@ def get_media_thread(db: Session, user_id: int, other_id: int) -> list[Message]:
     )
 
 
-def mark_thread_read(db: Session, messages: list[Message], receiver_id: int) -> None:
+def mark_thread_read(db: Session, messages: list[Message], receiver_id: int) -> bool:
+    """Marca como lidas as mensagens recebidas; True se alguma mudou."""
+    changed = False
     for m in messages:
         if m.receiver_id == receiver_id and not m.read:
             m.read = True
+            changed = True
     db.commit()
+    return changed
 
 
 def count_unread(db: Session, from_user_id: int, to_user_id: int) -> int:

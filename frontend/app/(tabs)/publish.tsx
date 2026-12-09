@@ -3,6 +3,7 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
+  Pressable,
   TextInput,
   ScrollView,
   KeyboardAvoidingView,
@@ -21,6 +22,7 @@ import { Palette } from '../../constants/Colors';
 import { DESKTOP_BREAKPOINT, MAX_POST_MEDIA, SALE_MIN_PHOTOS, SALE_PRODUCT_NAME_MAX_LENGTH } from '../../constants/config';
 import { CATEGORIES, PostCategory } from '../../data/mock';
 import { trackClick } from '../../lib/analytics';
+import { useRateLimitCooldown } from '../../lib/rateLimit';
 import { api, ApiError, ImportantQuota } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useTheme, useThemedStyles } from '../../lib/theme';
@@ -34,7 +36,9 @@ import PollEditor, {
   pollDraftValid,
   cleanPollOptions,
   buildClosesAt,
+  maskTime,
 } from '../../components/PollEditor';
+import EventTypeSelect from '../../components/EventTypeSelect';
 import { router } from 'expo-router';
 import { goBack } from '../../lib/navigation';
 import { useT } from '../../lib/i18n';
@@ -133,6 +137,8 @@ export default function PublishScreen() {
   const [eventDates, setEventDates] = useState<string[]>([]);
   const [allDay, setAllDay] = useState(true);
   const [eventTime, setEventTime] = useState('');
+  const [eventEndTime, setEventEndTime] = useState('');
+  const [eventTypes, setEventTypes] = useState<string[]>([]);
   const [price, setPrice] = useState('');
   const [priceNegotiable, setPriceNegotiable] = useState(false);
   const [productName, setProductName] = useState('');
@@ -189,6 +195,16 @@ export default function PublishScreen() {
     );
   };
 
+  // Horários do evento: ambos opcionais, mas o que for preenchido precisa
+  // ser um HH:MM válido, e o fim só vale junto de um início (o fim pode ser
+  // "antes" do início — evento que vira a madrugada).
+  const isValidTime = (v: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+  const eventTimesValid =
+    allDay ||
+    ((!eventTime || isValidTime(eventTime)) &&
+      (!eventEndTime || isValidTime(eventEndTime)) &&
+      (!eventEndTime || !!eventTime));
+
   // Converte a string mascarada ("1.234,56") em número.
   const priceNumber = () => activeLocale().startsWith('en')
     ? parseFloat(price.replace(/,/g, ''))
@@ -206,7 +222,7 @@ export default function PublishScreen() {
     selectedCategory === 'venda'
       ? priceValid && productNameValid && salePhotoValid
       : selectedCategory === 'evento'
-      ? eventDates.length > 0
+      ? eventDates.length > 0 && eventTypes.length > 0 && eventTimesValid
       : selectedCategory === 'enquete'
       ? pollDraftValid(pollDraft)
       : true;
@@ -220,16 +236,26 @@ export default function PublishScreen() {
   // bloqueia a publicação — evita mandar um texto vago/não geocodificado.
   const locationOk = !location.trim() || locationStatus === 'valid';
 
+  // Bloqueado por limite de posts (429 do backend): botão fica em "Aguarde" até liberar.
+  const publishCooldown = useRateLimitCooldown('posts.create');
+
   const canPublish =
     !!selectedCategory && titleValid && contentValid && categoryValid &&
-    locationOk && !media.some((m) => m.uploading) && !publishing;
+    locationOk && !media.some((m) => m.uploading) && !publishing && publishCooldown === 0;
 
   // Mensagem explicando por que o botão está desabilitado (ajuda o usuário).
   const disabledReason = (() => {
+    if (publishCooldown > 0) return t('rateLimit.cooldownButton');
     if (!selectedCategory) return t('publish.validation.category');
     if (!titleValid)
       return t(selectedCategory === 'venda' ? 'publish.validation.saleTitle' : 'publish.validation.eventName');
     if (media.some((m) => m.uploading)) return t('publish.validation.uploading');
+    if (selectedCategory === 'evento' && eventTypes.length === 0)
+      return t('publish.validation.eventType');
+    if (selectedCategory === 'evento' && !eventTimesValid)
+      return eventEndTime && !eventTime
+        ? t('publish.validation.eventStart')
+        : t('publish.validation.eventTime');
     if (selectedCategory === 'evento' && eventDates.length === 0)
       return t('publish.validation.eventDate');
     if (selectedCategory === 'venda' && !priceValid)
@@ -307,6 +333,7 @@ export default function PublishScreen() {
           event_dates: eventDates,
           all_day: allDay,
           event_time: allDay ? null : eventTime.trim() || null,
+          event_end_time: allDay ? null : eventEndTime.trim() || null,
           location: location.trim() || null,
         };
       case 'recomendacao':
@@ -345,6 +372,7 @@ export default function PublishScreen() {
         important: isImportant,
         latitude: locationCoords?.latitude,
         longitude: locationCoords?.longitude,
+        eventTypes: selectedCategory === 'evento' ? eventTypes : undefined,
         poll:
           selectedCategory === 'enquete'
             ? {
@@ -390,7 +418,7 @@ export default function PublishScreen() {
                   <ActivityIndicator color={Colors.primaryDark} size="small" />
                 ) : (
                   <Text style={[styles.publishBtnText, !canPublish && styles.publishBtnTextDisabled]}>
-                    {t('publish.publish')}
+                    {publishCooldown > 0 ? t('rateLimit.cooldownButton') : t('publish.publish')}
                   </Text>
                 )}
               </TouchableOpacity>
@@ -486,35 +514,65 @@ export default function PublishScreen() {
           {selectedCategory === 'evento' ? (
             <>
               <View style={styles.section}>
-                {/* Nome do evento (maior) + Horário (menor) na mesma linha */}
-                <View style={styles.fieldRow}>
-                  <View style={styles.fieldColWide}>
-                    <FieldLabel styles={styles}>{t('publish.event.name')}</FieldLabel>
-                    <TextInput
-                      style={styles.fieldInput}
-                      placeholder={t('publish.event.namePlaceholder')}
-                      placeholderTextColor={Colors.textTertiary}
-                      value={title}
-                      onChangeText={setTitle}
-                      maxLength={80}
-                    />
+                <FieldLabel styles={styles}>{t('publish.event.name')}</FieldLabel>
+                <TextInput
+                  style={styles.fieldInput}
+                  placeholder={t('publish.event.namePlaceholder')}
+                  placeholderTextColor={Colors.textTertiary}
+                  value={title}
+                  onChangeText={setTitle}
+                  maxLength={80}
+                />
+              </View>
+
+              {/* Tipo (dropdown com busca) + Início + Fim. No desktop numa
+                  linha só; no celular o tipo ganha a linha inteira e os
+                  horários dividem a de baixo. zIndex: o painel do dropdown
+                  precisa passar por cima das seções seguintes (calendário). */}
+              <View style={[styles.section, { zIndex: 30 }]}>
+                <View style={[styles.fieldRow, !isWide && styles.fieldRowStack]}>
+                  <View style={isWide ? styles.fieldColType : undefined}>
+                    <FieldLabel styles={styles}>{t('publish.event.type')}</FieldLabel>
+                    <EventTypeSelect value={eventTypes} onChange={setEventTypes} />
                   </View>
-                  <View style={styles.fieldCol}>
-                    <FieldLabel styles={styles}>{t('publish.event.time')}</FieldLabel>
-                    <TextInput
-                      style={[styles.fieldInput, allDay && styles.priceInputDisabled]}
-                      placeholder="19:00"
-                      placeholderTextColor={Colors.textTertiary}
-                      value={allDay ? '' : eventTime}
-                      onChangeText={setEventTime}
-                      editable={!allDay}
-                      maxLength={5}
-                      keyboardType="numbers-and-punctuation"
-                    />
-                    <TouchableOpacity
-                      style={styles.checkboxRow}
+                  <View style={isWide ? styles.fieldColWide : undefined}>
+                    <View style={styles.fieldRow}>
+                      <View style={styles.fieldCol}>
+                        <FieldLabel styles={styles} optional>{t('publish.event.start')}</FieldLabel>
+                        <TextInput
+                          style={[styles.fieldInput, allDay && styles.priceInputDisabled]}
+                          placeholder="19:00"
+                          placeholderTextColor={Colors.textTertiary}
+                          value={allDay ? '' : eventTime}
+                          onChangeText={(v) => setEventTime(maskTime(v))}
+                          editable={!allDay}
+                          maxLength={5}
+                          keyboardType="number-pad"
+                        />
+                      </View>
+                      <View style={styles.fieldCol}>
+                        <FieldLabel styles={styles} optional>{t('publish.event.end')}</FieldLabel>
+                        <TextInput
+                          style={[styles.fieldInput, allDay && styles.priceInputDisabled]}
+                          placeholder="22:00"
+                          placeholderTextColor={Colors.textTertiary}
+                          value={allDay ? '' : eventEndTime}
+                          onChangeText={(v) => setEventEndTime(maskTime(v))}
+                          editable={!allDay}
+                          maxLength={5}
+                          keyboardType="number-pad"
+                        />
+                      </View>
+                    </View>
+                    {/* Sem o realce global de hover (ver #event-all-day-no-hover
+                        em lib/globalStyles.web.ts): o próprio check já mostra o
+                        estado; foco por teclado continua funcionando. */}
+                    <Pressable
+                      nativeID="event-all-day-no-hover"
+                      style={({ pressed }) => [styles.checkboxRow, pressed && { opacity: 0.7 }]}
                       onPress={() => setAllDay(!allDay)}
-                      activeOpacity={0.7}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: allDay }}
                     >
                       <View style={[styles.checkbox, allDay && styles.checkboxChecked]}>
                         {allDay && <Ionicons name="checkmark" size={14} color="#fff" />}
@@ -522,7 +580,7 @@ export default function PublishScreen() {
                       <Text style={styles.checkboxLabel}>
                         {eventDates.length > 1 ? t('publish.event.fullDays') : t('publish.event.fullDay')}
                       </Text>
-                    </TouchableOpacity>
+                    </Pressable>
                   </View>
                 </View>
               </View>
@@ -540,6 +598,10 @@ export default function PublishScreen() {
                     markedDates={markedDates}
                     onDayPress={(day) => toggleDate(day.dateString)}
                     theme={{
+                      // Botão da seta é um TouchableOpacity quadrado (padding
+                      // 10 em volta do ícone) — o raio fica nele mesmo pra o
+                      // hover global sair circular (ver lib/globalStyles.web.ts).
+                      arrowStyle: { borderRadius: 999 },
                       calendarBackground: Colors.surface,
                       monthTextColor: Colors.text,
                       dayTextColor: Colors.text,
@@ -834,8 +896,12 @@ export default function PublishScreen() {
                   <ActivityIndicator color="#fff" size="small" />
                 ) : (
                   <>
-                    <Ionicons name="send" size={18} color="#fff" />
-                    <Text style={styles.bottomPublishText}>{t('publish.publish')}</Text>
+                    <Ionicons name={publishCooldown > 0 ? 'time-outline' : 'send'} size={18} color="#fff" />
+                    <Text style={styles.bottomPublishText}>
+                      {publishCooldown > 0
+                        ? t('rateLimit.cooldownButton')
+                        : t('publish.publish')}
+                    </Text>
                   </>
                 )}
               </TouchableOpacity>
@@ -852,7 +918,6 @@ export default function PublishScreen() {
         onClose={() => setLocationPickerOpen(false)}
         onConfirm={handlePickLocation}
         initialCenter={pickerCenter}
-        neighborhood={user?.neighborhood ?? ''}
       />
     </SafeAreaView>
   );
@@ -982,9 +1047,12 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   fieldRow: { flexDirection: 'row', gap: 12 },
   fieldCol: { flex: 1, minWidth: 0 },
   fieldColWide: { flex: 2, minWidth: 0 },
+  fieldRowStack: { flexDirection: 'column', gap: 18 },
+  fieldColType: { flex: 3, minWidth: 0 },
   checkboxRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    alignSelf: 'flex-start',
     gap: 10,
     marginTop: 12,
     borderRadius: 6,

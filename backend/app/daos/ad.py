@@ -3,7 +3,7 @@ import random
 from collections import defaultdict
 from datetime import datetime, timezone
 
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.models.ad import (
@@ -503,9 +503,11 @@ def log_event(
     neighborhood: str | None,
     viewer_id: str | None,
     objective_action: ObjectiveAction | None = None,
+    ip_hash: str | None = None,
 ) -> None:
     db.add(
         AdEvent(
+            ip_hash=ip_hash,
             campaign_id=campaign.id,
             creative_id=creative.id if creative else None,
             event_type=event_type,
@@ -525,6 +527,51 @@ def log_event(
         if creative:
             creative.clicks_count += 1
     db.commit()
+
+
+def recent_duplicate_event(
+    db: Session,
+    *,
+    campaign_id: int,
+    event_type: AdEventType,
+    since: datetime,
+    viewer_id: str | None,
+    ip_hash: str | None,
+    format: str | None = None,
+    objective_action: str | None = None,
+) -> bool:
+    """Já existe evento igual da mesma origem (mesmo viewer_id OU mesmo IP)
+    desde `since`? Base da deduplicação de impressão/clique."""
+    origin = [c for c in (
+        AdEvent.viewer_id == viewer_id if viewer_id else None,
+        AdEvent.ip_hash == ip_hash if ip_hash else None,
+    ) if c is not None]
+    if not origin:
+        return False
+    q = db.query(AdEvent.id).filter(
+        AdEvent.campaign_id == campaign_id,
+        AdEvent.event_type == event_type,
+        AdEvent.occurred_at >= since,
+        or_(*origin),
+    )
+    if format is not None:
+        q = q.filter(AdEvent.format == format)
+    if objective_action is not None:
+        q = q.filter(AdEvent.objective_action == objective_action)
+    return db.query(q.exists()).scalar()
+
+
+def count_clicks_from_ip(db: Session, ip_hash: str, since: datetime) -> int:
+    return (
+        db.query(func.count(AdEvent.id))
+        .filter(
+            AdEvent.ip_hash == ip_hash,
+            AdEvent.event_type == AdEventType.CLICK,
+            AdEvent.occurred_at >= since,
+        )
+        .scalar()
+        or 0
+    )
 
 
 def list_events(db: Session, campaign_id: int) -> list[AdEvent]:

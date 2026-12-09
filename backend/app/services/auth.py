@@ -26,6 +26,7 @@ from app.core.security import (
     verify_password,
 )
 from app.core.user_agent import parse_device_name
+from app.daos import ad as ad_dao
 from app.daos import session as session_dao
 from app.daos import user as user_dao
 from app.models.notification import NotificationType
@@ -389,6 +390,7 @@ def me(db: Session, user: User) -> UserMe:
     """Perfil do usuário logado + aviso de moderação pendente (consumido aqui)."""
     notice = notification_service.consume_moderation_notice(db, user)
     user.pending_notice = notice
+    user.has_ad_campaigns = ad_dao.count_campaigns_by_email(db, user.email) > 0
     return UserMe.model_validate(user)
 
 

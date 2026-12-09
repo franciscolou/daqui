@@ -3,7 +3,8 @@ from datetime import datetime
 from fastapi import HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
-from app.core import realtime_registry
+from app.core import realtime_registry, typing_registry
+from app.core.realtime_registry import WakeReason
 from app.core.uploads import save_data_url_image, save_upload_media
 from app.daos import group as group_dao
 from app.daos import user as user_dao
@@ -288,6 +289,24 @@ def reject_join_request(db: Session, user: User, group_id: int, target_id: int) 
     return _detail_out(db, group, user, manager.role)
 
 
+def release_memberships(db: Session, user: User) -> None:
+    """Exclusão de conta: tira o usuário de todos os grupos. Grupo do qual ele
+    é dono passa pro próximo da fila (admin mais antigo, senão membro mais
+    antigo — mesma ordem de `list_members`); sem mais ninguém, é excluído."""
+    for group in group_dao.list_user_groups(db, user.id):
+        member = group_dao.get_membership(db, group.id, user.id)
+        if not member:
+            continue
+        if member.role == GroupRole.OWNER:
+            heir = next((m for m in group_dao.list_members(db, group.id) if m.user_id != user.id), None)
+            if heir is None:
+                group_dao.delete_group(db, group)
+                continue
+            group_dao.set_role(db, heir, GroupRole.OWNER)
+            group_dao.update_group(db, group, {"owner_id": heir.user_id})
+        group_dao.remove_member(db, member)
+
+
 def leave(db: Session, user: User, group_id: int) -> None:
     group = _require_group(db, group_id)
     member = _require_membership(db, group, user)
@@ -350,8 +369,9 @@ def get_thread(db: Session, user: User, group_id: int) -> list[GroupMessageOut]:
     group = _require_group(db, group_id)
     member = _require_membership(db, group, user)
     messages = group_dao.get_messages(db, group.id)
-    if messages:
-        group_dao.mark_read(db, member, messages[-1].id)
+    if messages and group_dao.mark_read(db, member, messages[-1].id):
+        # Sincroniza o contador de não-lidas nos outros dispositivos.
+        realtime_registry.wake(user.id, WakeReason.MESSAGES_READ, getattr(user, "current_session_id", None))
     return [GroupMessageOut.model_validate(m) for m in messages]
 
 
@@ -383,6 +403,7 @@ def send_message(
         media_type=media_type, media=serialized_media or None
     )
     group_dao.mark_read(db, member, msg.id)
+    typing_registry.clear_group_typing(group.id, user.id)
 
     # Sem texto (mensagem só com foto/vídeo): prévia própria pro push.
     notify_text = content or (("🎥 Vídeo" if media_type == "video" else "📷 Foto") if media_url else "")

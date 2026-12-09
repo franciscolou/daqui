@@ -1004,6 +1004,11 @@
       "showCalculation": "▸ see how we calculate",
       "comboSaving": "Feed + map bundle: {{value}} compared with buying both separately",
       "continue": "Continue"
+    },
+    "export": {
+      "action": "Export",
+      "csv": "Spreadsheet (CSV)",
+      "pdf": "Report (PDF)"
     }
   },
   "time": {
@@ -1389,6 +1394,8 @@
     "imageLoadError": "Couldn't load the image."
   },
   "post": {
+    "impressions_one": "{{count}} view",
+    "impressions_other": "{{count}} views",
     "important": "Important",
     "delete": "Delete post",
     "undoRepost": "Undo repost",
@@ -1475,7 +1482,10 @@
       "photo": "Add at least one photo of the product",
       "poll": "Add at least 2 options and a future deadline",
       "message": "Write a message",
-      "location": "Choose an address from the suggestions (or select it on the map)"
+      "location": "Choose an address from the suggestions (or select it on the map)",
+      "eventType": "Pick at least one type for the event",
+      "eventTime": "Use times in HH:MM format (e.g. 19:30)",
+      "eventStart": "Add a start time to use an end time"
     },
     "errors": {
       "mediaPermission": "Allow photo access to add images or videos.",
@@ -1499,7 +1509,10 @@
       "fullDays": "Full days",
       "dates": "Event date(s)",
       "selectedDays_one": "1 day selected",
-      "selectedDays_other": "{{count}} days selected"
+      "selectedDays_other": "{{count}} days selected",
+      "type": "Event type",
+      "start": "Starts",
+      "end": "Ends"
     },
     "poll": {
       "question": "Question",
@@ -1606,6 +1619,18 @@
       "setPasswordSent": "We sent a link to {{email}} for you to set a password. It's valid for 20 minutes.",
       "setPasswordError": "Couldn't send the link. Try again."
     },
+    "deleteAccount": {
+      "section": "Delete account",
+      "action": "Delete my account",
+      "description": "Removes your posts and comments and ends access",
+      "title": "Delete your account?",
+      "consequences": "Your posts and comments will be removed, you will leave every group (groups you own pass to another admin) and all your devices will be signed out. Direct messages you already sent stay visible to their recipients as \"Deleted account\".",
+      "irreversible": "This is permanent and cannot be undone.",
+      "usernameLabel": "Type @{{username}} to confirm",
+      "passwordLabel": "Your password",
+      "confirm": "Delete account",
+      "error": "Couldn't delete your account. Please try again."
+    },
     "devices": {
       "title": "Connected devices",
       "loadError": "Couldn't load your devices.",
@@ -1707,6 +1732,8 @@
       "nearbyToggle": "Not your neighborhood? Tell us a nearby one"
     },
     "neighborhoodPicker": {
+      "searching": "Searching neighborhoods...",
+      "useTyped": "Use “{{query}}”",
       "placeholder": "Type a neighborhood name...",
       "limit": "Your plan's limit of {{count}} neighborhood has been reached.",
       "limitPlural": "Your plan's limit of {{count}} neighborhoods has been reached."
@@ -1724,6 +1751,8 @@
       "confirmButton": "Confirm neighborhood"
     },
     "cityPicker": {
+      "searching": "Searching cities...",
+      "useTyped": "Use “{{query}}”",
       "placeholder": "Type a city name...",
       "limitSingle": "Tap the × above to change city.",
       "limitPlural": "Your plan's limit of {{count}} cities has been reached."
@@ -1743,8 +1772,8 @@
     },
     "autocomplete": {
       "placeholder": "E.g.: Rua das Flores 123, Praça...",
-      "emptyHint": "No address found in your neighborhood.",
-      "validHint": "Address confirmed in your neighborhood",
+      "emptyHint": "No address found.",
+      "validHint": "Address confirmed",
       "searching": "Searching addresses…"
     },
     "pickerModal": {
@@ -1826,7 +1855,79 @@
     "activityTitle": "Neighborhood activity",
     "activityStats": "{{posts}} posts · {{neighbors}} neighbors",
     "stackTitle": "{{count}} posts at this spot",
-    "backToNearby": "Back to near you"
+    "backToNearby": "Back to near you",
+    "mode": {
+      "all": "All",
+      "events": "Events"
+    },
+    "search": {
+      "placeholder": "Search by title, category or text",
+      "eventsPlaceholder": "Search by event, type or text",
+      "label": "Search the map",
+      "clear": "Clear search"
+    },
+    "filter": {
+      "label": "Filter categories",
+      "eventsLabel": "Filter event types",
+      "categoriesTitle": "Categories on the map",
+      "showAll": "Show all",
+      "importantLegend": "Red pins are posts marked as important",
+      "typesTitle": "Event types",
+      "clear": "Clear",
+      "typesSearchPlaceholder": "Search event types",
+      "recentSearches": "Recent searches",
+      "popularTypes": "Most used now",
+      "noTypes": "No event types yet.",
+      "searchAgain": "Search \"{{term}}\" again",
+      "forgetSearch": "Remove \"{{term}}\" from recent"
+    },
+    "list": {
+      "inThisArea": "In this area",
+      "upcomingEvents": "Upcoming events in this area",
+      "results": "Results for \"{{query}}\"",
+      "count_one": "1 post",
+      "count_other": "{{count}} posts",
+      "moreOnMap_one": "1 more on the map. Zoom in to see fewer at a time.",
+      "moreOnMap_other": "{{count}} more on the map. Zoom in to see fewer at a time.",
+      "noResults": "No posts with a location match this search. Try another word.",
+      "noEventResults": "No active events match this search.",
+      "noEvents": "No active events in this area. Zoom out to look further.",
+      "noEventsOfType": "No events of these types in this area. Zoom out or change the filter.",
+      "noCategories": "All categories are hidden. Pick at least one in the filter.",
+      "countEvents_one": "1 event",
+      "countEvents_other": "{{count}} events",
+      "resultsInView": "Results for \"{{query}}\" in view",
+      "upcomingEventsAll": "Upcoming events",
+      "nearest": "Closest to you",
+      "noResultsInView": "Nothing found in this map view. Zoom out or switch to \"Everything\".",
+      "noEventsAnywhere": "No active events right now.",
+      "noEventsOfTypeAnywhere": "No active events of these types. Change the filter.",
+      "noPostsInView": "No posts with a location in this area. Zoom out or switch to \"Everything\".",
+      "moreResults_one": "1 more result. Refine the search or use \"In map view\".",
+      "moreResults_other": "{{count}} more results. Refine the search or use \"In map view\"."
+    },
+    "result": {
+      "moreDays_one": "+1 day",
+      "moreDays_other": "+{{count}} days",
+      "showOnMap": "Show on map"
+    },
+    "detail": {
+      "close": "Close",
+      "directions": "Directions",
+      "openPost": "Open post"
+    },
+    "fullscreen": {
+      "enter": "Full screen",
+      "exit": "Exit full screen",
+      "exitShort": "Exit full screen",
+      "myLocation": "Go to my location",
+      "pinHint": "See details on the side →"
+    },
+    "scope": {
+      "label": "List range",
+      "all": "Everything",
+      "viewport": "In map view"
+    }
   },
   "rightSidebar": {
     "noLocation": "No location",
@@ -1838,5 +1939,99 @@
     "securityAlertFallback": "Security alert",
     "locationNotSetTitle": "Location not set",
     "locationNotSetDesc": "Tap to set up your neighborhood"
+  },
+  "eventTypes": {
+    "label": "Event type",
+    "placeholder": "Pick or create a type",
+    "searchPlaceholder": "Search or create a type",
+    "create": "Create",
+    "activeCount_one": "1 active",
+    "activeCount_other": "{{count}} active",
+    "noActive": "none active",
+    "empty": "No types yet. Type to create the first one.",
+    "noResults": "No type with that name.",
+    "limit": "{{count}} of {{max}} types",
+    "remove": "Remove {{name}}",
+    "done": "Done"
+  },
+  "events": {
+    "showDays": "Show all {{count}} event days",
+    "hideDays": "Hide event days",
+    "typesA11y": "Event types: {{names}}",
+    "closeTypes": "Close event types"
+  },
+  "rateLimit": {
+    "generic": {
+      "title": "Easy there, too much at once"
+    },
+    "cooldownButton": "Please wait",
+    "scopes": {
+      "auth": {
+        "login": {
+          "title": "Too many sign-in attempts",
+          "body": "For your security we paused new attempts for a few minutes. Forgot your password? Use “Forgot password”."
+        },
+        "signup": {
+          "title": "Too many sign-ups from this network",
+          "body": "Wait a bit before creating another account."
+        },
+        "email": {
+          "title": "Too many emails requested",
+          "body": "Check your inbox and spam. The last email may already be there."
+        }
+      },
+      "posts": {
+        "create": {
+          "title": "You've posted a lot just now",
+          "body": "Wait a bit before posting again."
+        }
+      },
+      "comments": {
+        "create": {
+          "title": "Too many comments in a row",
+          "body": "Wait before you can send again."
+        }
+      },
+      "messages": {
+        "send": {
+          "title": "Messages too fast",
+          "body": "You sent too many messages at once, please wait a moment."
+        }
+      },
+      "reactions": {
+        "title": "Too many likes and reposts at once",
+        "body": "Some weren't saved. Try again shortly."
+      },
+      "reports": {
+        "create": {
+          "title": "Too many reports in a short time",
+          "body": "Moderation is already reviewing the ones you sent."
+        }
+      },
+      "support": {
+        "create": {
+          "title": "Too many support tickets",
+          "body": "Follow replies under Help > My tickets."
+        }
+      },
+      "search": {
+        "title": "Too many searches in a row",
+        "body": "Wait a moment before searching again."
+      },
+      "geo": {
+        "title": "Too many address searches",
+        "body": "You can also pick the spot directly on the map."
+      },
+      "uploads": {
+        "title": "Too many files uploaded",
+        "body": "Wait before attaching more photos or videos."
+      },
+      "ads": {
+        "checkout": {
+          "title": "Too many checkout attempts",
+          "body": "If payment failed, reach us through the contact channels."
+        }
+      }
+    }
   }
 }

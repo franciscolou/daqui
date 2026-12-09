@@ -1,18 +1,25 @@
 import math
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import desc, func, or_
+from sqlalchemy import desc, func, or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
-from app.models.comment import Comment
+from app.core.text import like_pattern, sql_fold
+from app.models.comment import Comment, CommentLike, CommentRepost
+from app.models.event_type import EventType, PostEventType
+from app.models.message import Message
+from app.models.notification import Notification
 from app.models.post import (
     PollOption,
     PollVote,
     Post,
     PostCategory,
+    PostImpression,
     PostLike,
     PostRepost,
 )
+from app.models.report import Report
 from app.models.user import User
 
 
@@ -148,28 +155,62 @@ def search(db: Session, neighborhood: str, query: str, limit: int = 30) -> list[
 
 def list_map(
     db: Session,
-    min_lat: float,
-    max_lat: float,
-    min_lng: float,
-    max_lng: float,
-    limit: int = 300,
+    *,
+    bounds: tuple[float, float, float, float] | None,
+    folded_query: str,
+    match_categories: list[PostCategory],
+    categories: list[PostCategory],
+    events_only: bool,
+    event_type_ids: list[int],
+    today: date,
+    near: tuple[float, float] | None,
+    limit: int,
 ) -> list[Post]:
-    # Posts com coordenadas dentro do recorte visível do mapa — sem filtro de
-    # bairro (o mapa mostra tudo que está na área que o usuário está vendo,
-    # ver services/post.py::get_map_posts). Sem suporte a bbox cruzando o
+    # Posts com coordenadas — sem filtro de bairro (o mapa mostra tudo que
+    # está na área que o usuário está vendo, ver services/post.py::get_map_posts).
+    # `bounds` = (south, north, west, east); sem suporte a bbox cruzando o
     # antimeridiano (irrelevante pro Brasil).
-    return (
-        db.query(Post)
-        .filter(
-            Post.latitude.isnot(None),
-            Post.moderation_deleted_at.is_(None),
-            Post.latitude.between(min_lat, max_lat),
-            Post.longitude.between(min_lng, max_lng),
+    q = db.query(Post).filter(Post.latitude.isnot(None), Post.moderation_deleted_at.is_(None))
+    if bounds:
+        south, north, west, east = bounds
+        q = q.filter(Post.latitude.between(south, north), Post.longitude.between(west, east))
+    if events_only:
+        q = q.filter(Post.category == PostCategory.EVENTO, Post.event_ends_on >= today)
+    elif categories:
+        q = q.filter(Post.category.in_(categories))
+    if event_type_ids:
+        q = q.filter(
+            Post.id.in_(
+                db.query(PostEventType.post_id).filter(
+                    PostEventType.event_type_id.in_(event_type_ids)
+                )
+            )
         )
-        .order_by(desc(Post.created_at))
-        .limit(limit)
-        .all()
-    )
+    if folded_query:
+        pattern = like_pattern(folded_query)
+        matches_type = Post.id.in_(
+            db.query(PostEventType.post_id)
+            .join(EventType, EventType.id == PostEventType.event_type_id)
+            .filter(EventType.key.like(pattern, escape="\\"))
+        )
+        conditions = [
+            sql_fold(Post.title).like(pattern, escape="\\"),
+            sql_fold(Post.content).like(pattern, escape="\\"),
+            matches_type,
+        ]
+        if match_categories:
+            conditions.append(Post.category.in_(match_categories))
+        q = q.filter(or_(*conditions))
+    if near:
+        # Distância aproximada (equiretangular) — suficiente pra ordenar
+        # resultados dentro de uma cidade, sem PostGIS.
+        lat, lng = near
+        k = math.cos(math.radians(lat))
+        dist = func.pow(Post.latitude - lat, 2) + func.pow((Post.longitude - lng) * k, 2)
+        q = q.order_by(dist)
+    else:
+        q = q.order_by(desc(Post.created_at))
+    return q.limit(limit).all()
 
 
 def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
@@ -289,6 +330,8 @@ def create(
     quoted_post_id: int | None = None,
     quoted_comment_id: int | None = None,
     quoted_ad_id: int | None = None,
+    event_ends_on: date | None = None,
+    event_types: list | None = None,
 ) -> Post:
     post = Post(
         author_id=author_id,
@@ -306,6 +349,8 @@ def create(
         quoted_post_id=quoted_post_id,
         quoted_comment_id=quoted_comment_id,
         quoted_ad_id=quoted_ad_id,
+        event_ends_on=event_ends_on,
+        event_types=event_types or [],
     )
     db.add(post)
     db.commit()
@@ -314,6 +359,57 @@ def create(
 
 
 def delete(db: Session, post: Post) -> None:
+    """Exclusão definitiva (pelo autor). Antes de apagar a linha, desfaz tudo
+    que aponta pra ela ou pros comentários dela sem ON DELETE no banco —
+    notificações, denúncias, reposts, votos, DMs que encaminharam o post e
+    citações (que passam a resolver pra None, mesmo comportamento já
+    documentado em Post.quoted_post_id/Message.shared_post_id)."""
+    comment_ids = select(Comment.id).where(Comment.post_id == post.id).scalar_subquery()
+    no_sync = {"synchronize_session": False}
+
+    db.query(CommentLike).filter(CommentLike.comment_id.in_(comment_ids)).delete(**no_sync)
+    db.query(CommentRepost).filter(CommentRepost.comment_id.in_(comment_ids)).delete(**no_sync)
+    db.query(Report).filter(Report.comment_id.in_(comment_ids)).delete(**no_sync)
+    db.query(Message).filter(Message.shared_comment_id.in_(comment_ids)).update(
+        {Message.shared_comment_id: None}, **no_sync
+    )
+    db.query(Post).filter(Post.quoted_comment_id.in_(comment_ids)).update(
+        {Post.quoted_comment_id: None}, **no_sync
+    )
+    # Respostas apontam pro comentário-pai (FK na própria tabela): solta o
+    # vínculo antes, pra ordem de exclusão não importar.
+    db.query(Comment).filter(Comment.post_id == post.id).update({Comment.parent_id: None}, **no_sync)
+    commenter_ids = {
+        aid for (aid,) in db.query(Comment.author_id).filter(Comment.post_id == post.id).distinct()
+    }
+    db.query(Comment).filter(Comment.post_id == post.id).delete(**no_sync)
+    # Contador denormalizado de quem tinha comentado aqui (mesma contagem de
+    # daos/comment.py::count_by_author).
+    for author_id in commenter_ids:
+        commenter = db.get(User, author_id)
+        if commenter:
+            commenter.comments_count = (
+                db.query(Comment)
+                .join(Post, Post.id == Comment.post_id)
+                .filter(
+                    Comment.author_id == author_id,
+                    Comment.moderation_deleted_at.is_(None),
+                    Post.moderation_deleted_at.is_(None),
+                )
+                .count()
+            )
+
+    db.query(Notification).filter(Notification.post_id == post.id).delete(**no_sync)
+    db.query(Report).filter(Report.post_id == post.id).delete(**no_sync)
+    db.query(PostRepost).filter(PostRepost.post_id == post.id).delete(**no_sync)
+    db.query(PollVote).filter(PollVote.post_id == post.id).delete(**no_sync)
+    db.query(Message).filter(Message.shared_post_id == post.id).update(
+        {Message.shared_post_id: None}, **no_sync
+    )
+    db.query(Post).filter(Post.quoted_post_id == post.id).update(
+        {Post.quoted_post_id: None}, **no_sync
+    )
+    db.expire(post)
     db.delete(post)
     db.commit()
 
@@ -324,6 +420,35 @@ def get_like(db: Session, post_id: int, user_id: int) -> PostLike | None:
         .filter(PostLike.post_id == post_id, PostLike.user_id == user_id)
         .first()
     )
+
+
+def record_impressions(db: Session, user_id: int, post_ids: list[int]) -> None:
+    """Registra que `user_id` viu cada post (fora os dele) — idempotente por
+    (post, usuário) via ON CONFLICT, e só incrementa `impressions_count` dos
+    posts em que a linha foi de fato inserida agora."""
+    if not post_ids:
+        return
+    eligible = [
+        pid
+        for (pid,) in db.query(Post.id).filter(
+            Post.id.in_(post_ids),
+            Post.author_id != user_id,
+            Post.moderation_deleted_at.is_(None),
+        )
+    ]
+    if not eligible:
+        return
+    inserted = db.execute(
+        pg_insert(PostImpression)
+        .values([{"post_id": pid, "user_id": user_id} for pid in eligible])
+        .on_conflict_do_nothing(constraint="uq_post_impressions_post_user")
+        .returning(PostImpression.post_id)
+    ).scalars().all()
+    if inserted:
+        db.query(Post).filter(Post.id.in_(inserted)).update(
+            {Post.impressions_count: Post.impressions_count + 1}, synchronize_session=False
+        )
+    db.commit()
 
 
 def add_like(db: Session, post_id: int, user_id: int) -> None:

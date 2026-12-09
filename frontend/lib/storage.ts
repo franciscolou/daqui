@@ -87,3 +87,21 @@ export async function saveAdvertiserInfo(info: SavedAdvertiserInfo): Promise<voi
 export async function clearSavedAdvertiserInfo(): Promise<void> {
   await removeItem(AD_ADVERTISER_INFO_KEY);
 }
+
+// Buscas recentes no filtro de tipos de evento do mapa (ver
+// components/EventTypeFilter.tsx) — mais recente primeiro, sem duplicatas.
+const RECENT_EVENT_TYPE_SEARCHES_KEY = 'daqui.map.recentEventTypeSearches';
+
+export async function getRecentEventTypeSearches(): Promise<string[]> {
+  try {
+    const raw = await getItem(RECENT_EVENT_TYPE_SEARCHES_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveRecentEventTypeSearches(list: string[]): Promise<void> {
+  await setItem(RECENT_EVENT_TYPE_SEARCHES_KEY, JSON.stringify(list));
+}

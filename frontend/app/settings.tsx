@@ -478,6 +478,114 @@ function PrivacyPanel() {
       <TwoFactorSection />
       <ChangePasswordSection />
       <ConnectedDevicesSection />
+
+      <SectionTitle>{t('settings.deleteAccount.section')}</SectionTitle>
+      <DeleteAccountSection />
+    </View>
+  );
+}
+
+/**
+ * Exclusão da própria conta (DELETE /users/me). Irreversível: confirma com o
+ * @ digitado (+ senha, se a conta tiver uma — conta Google sem senha só
+ * confirma com o @), e então encerra a sessão localmente. Ver
+ * services/user.py::delete_own_account pro que acontece com posts, grupos etc.
+ */
+function DeleteAccountSection() {
+  const { t } = useT();
+  const styles = useThemedStyles(makeStyles);
+  const Colors = useTheme();
+  const { user, logout } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const needsPassword = user?.hasPassword !== false;
+  const usernameOk = username.trim().replace(/^@/, '').toLowerCase() === (user?.username ?? '').toLowerCase();
+  const canSubmit = usernameOk && (!needsPassword || !!password) && !busy;
+
+  const close = () => {
+    if (busy) return;
+    setOpen(false);
+    setUsername('');
+    setPassword('');
+    setError(null);
+  };
+
+  const confirm = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.deleteAccount(username, needsPassword ? password : undefined);
+      setOpen(false);
+      await logout();
+      router.replace('/(auth)/welcome' as any);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : t('settings.deleteAccount.error'));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <View>
+      <TouchableOpacity style={styles.settingRow} activeOpacity={0.7} onPress={() => setOpen(true)}>
+        <View style={styles.linkIcon}>
+          <Ionicons name="trash-outline" size={18} color={Colors.error} />
+        </View>
+        <View style={styles.settingText}>
+          <Text style={[styles.settingLabel, { color: Colors.error }]}>{t('settings.deleteAccount.action')}</Text>
+          <Text style={styles.settingDesc}>{t('settings.deleteAccount.description')}</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={Colors.textTertiary} />
+      </TouchableOpacity>
+
+      <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
+        <Pressable style={styles.confirmOverlay} onPress={close} tabIndex={-1}>
+          <Pressable style={styles.confirmCard} onPress={() => {}} tabIndex={-1}>
+            <View style={styles.confirmIconWrap}>
+              <Ionicons name="trash-outline" size={24} color={Colors.error} />
+            </View>
+            <Text style={styles.confirmTitle}>{t('settings.deleteAccount.title')}</Text>
+            <Text style={styles.confirmText}>{t('settings.deleteAccount.consequences')}</Text>
+            <View style={styles.confirmWarningBox}>
+              <Ionicons name="warning-outline" size={16} color={Colors.error} />
+              <Text style={styles.confirmWarningText}>{t('settings.deleteAccount.irreversible')}</Text>
+            </View>
+            <Field
+              label={t('settings.deleteAccount.usernameLabel', { username: user?.username ?? '' })}
+              value={username}
+              onChangeText={setUsername}
+              placeholder={`@${user?.username ?? ''}`}
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            {needsPassword && (
+              <Field
+                label={t('settings.deleteAccount.passwordLabel')}
+                value={password}
+                onChangeText={setPassword}
+                placeholder={t('settings.password.currentPlaceholder')}
+                secureToggle
+              />
+            )}
+            {error && <Text style={[styles.feedback, styles.feedbackErr]}>{error}</Text>}
+            <View style={styles.confirmBtnRow}>
+              <TouchableOpacity style={styles.secondaryBtn} activeOpacity={0.8} onPress={close} disabled={busy}>
+                <Text style={styles.secondaryBtnText}>{t('common.cancel')}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.twoFaDangerBtn, !canSubmit && styles.saveBtnDisabled]}
+                activeOpacity={0.85}
+                onPress={confirm}
+                disabled={!canSubmit}
+              >
+                {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.saveBtnText}>{t('settings.deleteAccount.confirm')}</Text>}
+              </TouchableOpacity>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }

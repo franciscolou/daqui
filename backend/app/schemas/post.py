@@ -1,8 +1,9 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from app.core.config import POST_IMPRESSIONS_MAX_BATCH
 from app.core.uploads import MediaType
 from app.models.post import PostCategory
 from app.schemas.message import SharedCommentOut, SharedPostOut
@@ -63,6 +64,14 @@ class PollOut(BaseModel):
     my_votes: list[int]  # ids das opções em que o usuário votou
 
 
+class EventTypeRef(BaseModel):
+    id: int
+    name: str
+    color: str
+
+    model_config = {"from_attributes": True}
+
+
 class PostCreate(BaseModel):
     category: PostCategory
     title: Optional[str] = None
@@ -81,6 +90,9 @@ class PostCreate(BaseModel):
     latitude: Optional[float] = None
     longitude: Optional[float] = None
     poll: Optional[PollCreate] = None
+    # Eventos: nomes dos tipos escolhidos/criados no formulário (ao menos um,
+    # ver services/event_type.py::resolve_names). Ignorado nas outras categorias.
+    event_types: list[str] = []
     # Repost com citação (estilo Twitter): no máximo um dos três preenchido —
     # ver services/post.py::create_post.
     quoted_post_id: Optional[int] = None
@@ -93,6 +105,10 @@ class PostUpdate(BaseModel):
     title: Optional[str] = None
     content: Optional[str] = None
     poll: Optional[PollUpdate] = None
+
+
+class PostImpressionsIn(BaseModel):
+    post_ids: list[int] = Field(min_length=1, max_length=POST_IMPRESSIONS_MAX_BATCH)
 
 
 class PostOut(BaseModel):
@@ -113,6 +129,7 @@ class PostOut(BaseModel):
     likes_count: int
     comments_count: int
     shares_count: int
+    impressions_count: int = 0
     important: bool
     created_at: datetime
     author: UserPublic
@@ -129,6 +146,7 @@ class PostOut(BaseModel):
     # tem acesso aos dados do ads-backend; o frontend resolve via adsApi).
     quoted_ad_id: Optional[int] = None
     poll: Optional[PollOut] = None
+    event_types: list[EventTypeRef] = []
     # Preenchidos só na timeline do perfil, quando este item aparece porque o
     # dono do perfil deu repost SIMPLES (sem citação) neste post de outro
     # autor — estilo "fulano repostou" do Twitter. None nos demais contextos
