@@ -1,4 +1,5 @@
 import threading
+from collections.abc import Callable
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
@@ -46,7 +47,12 @@ def _cache_put(
     geo_cache_dao.upsert(db, kind, cache_key, payload, provider, ttl or _GEO_CACHE_TTL)
 
 
-def resolve_neighborhood(latitude: float, longitude: float, db: Session) -> NeighborhoodResolution:
+def resolve_neighborhood(
+    latitude: float,
+    longitude: float,
+    db: Session,
+    on_miss: Callable[[], None] | None = None,
+) -> NeighborhoodResolution:
     """Descobre o bairro a partir das coordenadas do dispositivo.
 
     Chave do cache arredonda lat/lng em 4 casas (~11m, grid do tamanho de um
@@ -59,6 +65,8 @@ def resolve_neighborhood(latitude: float, longitude: float, db: Session) -> Neig
     if cached := _cache_get(db, GeoCacheKind.REVERSE, cache_key):
         return NeighborhoodResolution(**cached)
 
+    if on_miss:
+        on_miss()  # rate limit só conta quando vai mesmo ao provedor
     result = geocoding.reverse(latitude, longitude)
     if not result or not result["neighborhood"]:
         raise HTTPException(

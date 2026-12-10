@@ -25,6 +25,7 @@ import { useTheme, useThemedStyles } from '../../../lib/theme';
 import FeedLayout from '../../../components/FeedLayout';
 import ImageViewerModal from '../../../components/ImageViewerModal';
 import NotificationMuteRow from '../../../components/NotificationMuteRow';
+import { ListRowSkeleton } from '../../../components/Skeleton';
 
 const PRIVACY_OPTIONS: GroupPrivacy[] = ['public', 'request', 'closed'];
 
@@ -264,9 +265,7 @@ export default function GroupInfoScreen() {
       </View>
 
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={Colors.primary} size="large" />
-        </View>
+        <ListRowSkeleton count={6} />
       ) : !group ? (
         <View style={styles.center}>
           <Text style={styles.emptyDesc}>{t('groupInfo.notFound')}</Text>

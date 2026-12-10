@@ -5,7 +5,6 @@ import {
   ScrollView,
   TouchableOpacity,
   useWindowDimensions,
-  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -26,6 +25,7 @@ import ProfileHeader from '../../components/ProfileHeader';
 import ActionMenu from '../../components/ActionMenu';
 import ReportModal from '../../components/ReportModal';
 import { useT } from '../../lib/i18n';
+import { ProfileSkeleton } from '../../components/Skeleton';
 
 const normalizeSearch = (value: string) =>
   value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR').trim();
@@ -116,9 +116,7 @@ export default function UserScreen() {
   if (loading) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
-        <View style={styles.notFound}>
-          <ActivityIndicator color={Colors.primary} size="large" />
-        </View>
+        <ProfileSkeleton />
       </SafeAreaView>
     );
   }

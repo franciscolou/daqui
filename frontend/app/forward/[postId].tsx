@@ -24,6 +24,7 @@ import WideLayout from '../../components/WideLayout';
 import SharedPostPreview from '../../components/SharedPostPreview';
 import SharedCommentPreview from '../../components/SharedCommentPreview';
 import SharedAdPreview from '../../components/SharedAdPreview';
+import { ListRowSkeleton } from '../../components/Skeleton';
 
 // Converte o Post completo na prévia compacta usada nas mensagens.
 function toSharedPost(p: Post): SharedPost {
@@ -184,9 +185,7 @@ export default function ForwardScreen() {
           </View>
 
           {loading ? (
-            <View style={styles.center}>
-              <ActivityIndicator color={Colors.primary} />
-            </View>
+            <ListRowSkeleton count={6} />
           ) : notFound ? (
             <View style={styles.center}>
               <Ionicons name="alert-circle-outline" size={32} color={Colors.textTertiary} />

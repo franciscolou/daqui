@@ -41,6 +41,7 @@ import HomeNeighborhoodSetup from '../../components/HomeNeighborhoodSetup';
 import SaleRadiusModal from '../../components/SaleRadiusModal';
 import SaleGridCard from '../../components/SaleGridCard';
 import DaquiMark from '../../components/DaquiMark';
+import { PostCardSkeleton } from '../../components/Skeleton';
 
 type FilterKey = 'todos' | PostCategory;
 type ViewMode = 'meu' | 'perto';
@@ -691,13 +692,7 @@ export default function FeedScreen() {
         </View>
       );
     }
-    if (loading) {
-      return (
-        <View style={styles.feedState}>
-          <ActivityIndicator color={Colors.primary} />
-        </View>
-      );
-    }
+    if (loading) return <PostCardSkeleton />;
     return (
       <View style={styles.feedState}>
         <Ionicons
@@ -736,11 +731,7 @@ export default function FeedScreen() {
       showsVerticalScrollIndicator={false}
       ListHeaderComponent={feedHeader}
       contentContainerStyle={[styles.listContent, styles.loadingListContent]}
-      ListEmptyComponent={(
-        <View style={styles.initialLoader}>
-          <ActivityIndicator color={Colors.primary} size="large" />
-        </View>
-      )}
+      ListEmptyComponent={<PostCardSkeleton />}
     />
   ) : needsHomeSetup ? (
     <View style={styles.feedFill}>

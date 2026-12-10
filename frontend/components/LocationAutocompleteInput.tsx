@@ -7,6 +7,7 @@ import { useTheme, useThemedStyles } from '../lib/theme';
 import { useT } from '../lib/i18n';
 import { GeoSearchResult, useGeo } from '../lib/geoProvider';
 import MapPickButton from './MapPickButton';
+import { GlassBackdrop, glassSurface } from '../lib/glass';
 
 interface LocationAutocompleteInputProps {
   value: string;
@@ -108,7 +109,8 @@ export default function LocationAutocompleteInput({
       )}
 
       {showSuggestions && (
-        <View style={styles.suggestions}>
+        <View style={[styles.suggestions, glassSurface(Colors, 14)]}>
+          <GlassBackdrop radius={14} />
           {suggestions.map((s, i) => (
             <TouchableOpacity
               key={`${s.latitude}-${s.longitude}-${i}`}
@@ -156,10 +158,7 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   statusHint: { fontSize: 12, fontWeight: '600', color: Colors.textSecondary },
   suggestions: {
     marginTop: 8,
-    backgroundColor: Colors.surface,
     borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: Colors.border,
     overflow: 'hidden',
   },
   suggestionRow: {

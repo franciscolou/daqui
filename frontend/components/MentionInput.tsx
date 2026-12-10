@@ -9,6 +9,7 @@ import { useTheme, useThemedStyles } from '../lib/theme';
 import { api } from '../lib/api';
 import { User } from '../data/mock';
 import { useT } from '../lib/i18n';
+import { GlassBackdrop, glassSurface } from '../lib/glass';
 
 // Campo de texto com menção de usuários (@handle) — mesmo comportamento das
 // redes sociais: ao digitar "@", aparece um sugeridor que é refinado conforme
@@ -182,11 +183,13 @@ export default function MentionInput({
         <View
           style={[
             styles.dropdown,
+            glassSurface(Colors, 12),
             dropdownDirection === 'up'
               ? styles.dropdownUp
               : anchorTop != null ? { top: anchorTop, marginTop: 4 } : styles.dropdownDown,
           ]}
         >
+          <GlassBackdrop radius={12} />
           {loading && results.length === 0 ? (
             <View style={styles.loadingRow}>
               <ActivityIndicator size="small" color={Colors.primary} />
@@ -230,15 +233,11 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     position: 'absolute',
     left: 0,
     right: 0,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
     borderRadius: 12,
     paddingVertical: 4,
     zIndex: 1000,
     // sombra p/ destacar sobre o conteúdo
     ...(Colors.shadow?.md ?? {}),
-    elevation: 8,
     maxHeight: 240,
     overflow: 'hidden',
   },

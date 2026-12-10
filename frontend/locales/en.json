@@ -85,11 +85,6 @@
   },
   "auth": {
     "emailPlaceholder": "you@example.com",
-    "features": {
-      "connect": "Connect with who's near you",
-      "stayUpdated": "Stay up to date with your neighborhood",
-      "grow": "Grow your business"
-    },
     "headline": "Your world, closer than ever.",
     "subline": "Join a network of neighbors who help each other, share, and look after the neighborhood together.",
     "artHeadlinePrefix": "A new era of ",
@@ -321,6 +316,12 @@
     "group": "Group",
     "conversation": "Conversation",
     "chat": {
+      "status": {
+        "sending": "Sending",
+        "sent": "Sent",
+        "delivered": "Delivered",
+        "read": "Read"
+      },
       "groupEmpty": "No messages yet. Say hi to the group!",
       "dmEmpty": "Start a conversation with {{name}}",
       "yourNeighbor": "your neighbor",

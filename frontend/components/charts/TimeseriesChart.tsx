@@ -7,6 +7,7 @@ import { formatCompactNumber, niceTicks, pickLabelIndices } from './chartUtils';
 import { useT } from '../../lib/i18n';
 import { activeLocale } from '../../lib/time';
 import { unzoom } from '../../lib/webZoom';
+import { GlassBackdrop, glassSurface } from '../../lib/glass';
 
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
 
@@ -202,16 +203,13 @@ export default function TimeseriesChart({
               position: 'absolute',
               left: tooltipLeft,
               top: 4,
-              backgroundColor: Colors.surfaceElevated,
-              borderWidth: 1,
-              borderColor: Colors.borderLight,
-              borderRadius: 10,
+              ...glassSurface(Colors, 10),
               paddingVertical: 6,
               paddingHorizontal: 10,
               gap: 2,
-              ...Colors.shadow.md,
             }}
           >
+            <GlassBackdrop radius={10} />
             <Text style={{ fontSize: 11, fontWeight: '700', color: Colors.text }}>{active.label}</Text>
             <Text style={{ fontSize: 11, color: Colors.textSecondary }}>{seriesALabel}: {active.a.toLocaleString(activeLocale())}</Text>
             <Text style={{ fontSize: 11, color: Colors.textSecondary }}>{seriesBLabel}: {active.b.toLocaleString(activeLocale())}</Text>

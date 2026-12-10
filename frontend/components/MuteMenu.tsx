@@ -6,6 +6,7 @@ import { useTheme, useThemedStyles } from '../lib/theme';
 import { MuteDuration, MuteStatus } from '../lib/api';
 import { formatExactDateTime } from '../lib/time';
 import { useT } from '../lib/i18n';
+import { GlassBackdrop, glassSurface } from '../lib/glass';
 
 // Silenciamento de notificações de uma conversa (DM) ou grupo — mesmo menu
 // pros dois casos. Silenciado: some do selo agregado de "Mensagens" (ver
@@ -42,7 +43,8 @@ export default function MuteMenu({ visible, onClose, status, subject, onMute, on
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.overlay} onPress={onClose} tabIndex={-1}>
-        <Pressable style={styles.card} onPress={() => {}} tabIndex={-1}>
+        <Pressable style={[styles.card, glassSurface(Colors, 16)]} onPress={() => {}} tabIndex={-1}>
+          <GlassBackdrop radius={16} />
           <View style={styles.header}>
             <Ionicons
               name={status.isMuted ? 'notifications-off' : 'notifications-outline'}
@@ -116,10 +118,8 @@ const makeStyles = (Colors: Palette) =>
     card: {
       width: '100%',
       maxWidth: 360,
-      backgroundColor: Colors.surface,
       borderRadius: 16,
       overflow: 'hidden',
-      ...Colors.shadow.lg,
     },
     header: {
       flexDirection: 'row',

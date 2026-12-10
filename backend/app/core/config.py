@@ -144,7 +144,10 @@ RATE_LIMITS: dict[str, tuple[int, int]] = {
     "reports.create": (10, 60 * 60),
     "support.create": (5, 60 * 60),
     "search": (60, 60),
-    "geo": (30, 60),  # protege a cota do Nominatim/Overpass/HERE
+    # Protege a cota do Nominatim/Overpass/HERE. Em /geo/resolve só conta
+    # cache miss (ver rate_limit_on_demand) — pan no mapa que cai em ponto já
+    # resolvido não gasta nada.
+    "geo": (120, 60),
     "uploads": (30, 10 * 60),
     "ads.checkout": (10, 60 * 60),
 }

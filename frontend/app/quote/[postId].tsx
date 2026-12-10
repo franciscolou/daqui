@@ -26,6 +26,7 @@ import SharedCommentPreview from '../../components/SharedCommentPreview';
 import SharedAdPreview from '../../components/SharedAdPreview';
 import MentionInput from '../../components/MentionInput';
 import { useT } from '../../lib/i18n';
+import { PostCardSkeleton } from '../../components/Skeleton';
 
 // Converte o Post/Comment completo na prévia compacta usada no card citado
 // (mesmos conversores de app/forward/[postId].tsx).
@@ -171,9 +172,7 @@ export default function QuoteScreen() {
           </View>
 
           {loading ? (
-            <View style={styles.center}>
-              <ActivityIndicator color={Colors.primary} />
-            </View>
+            <PostCardSkeleton count={1} withMedia={false} />
           ) : notFound ? (
             <View style={styles.center}>
               <Ionicons name="alert-circle-outline" size={32} color={Colors.textTertiary} />

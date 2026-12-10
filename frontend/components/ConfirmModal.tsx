@@ -2,6 +2,7 @@ import { View, Text, StyleSheet, TouchableOpacity, Modal, Pressable, ActivityInd
 import { Palette } from '../constants/Colors';
 import { useTheme, useThemedStyles } from '../lib/theme';
 import { useT } from '../lib/i18n';
+import { GlassBackdrop, glassSurface } from '../lib/glass';
 
 /**
  * Modal de confirmação sim/não do próprio app (nunca `window.confirm`, que não
@@ -35,7 +36,8 @@ export default function ConfirmModal({
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.overlay} onPress={loading ? undefined : onClose} tabIndex={-1}>
-        <Pressable style={styles.card} onPress={() => {}} tabIndex={-1}>
+        <Pressable style={[styles.card, glassSurface(Colors, 16)]} onPress={() => {}} tabIndex={-1}>
+          <GlassBackdrop radius={16} />
           <Text style={styles.title}>{title}</Text>
           {!!message && <Text style={styles.message}>{message}</Text>}
           <View style={styles.actions}>
@@ -78,10 +80,8 @@ const makeStyles = (Colors: Palette) =>
     card: {
       width: '100%',
       maxWidth: 360,
-      backgroundColor: Colors.surface,
       borderRadius: 16,
       padding: 20,
-      ...Colors.shadow.lg,
     },
     title: { fontSize: 17, fontWeight: '800', color: Colors.text, marginBottom: 6 },
     message: { fontSize: 14, color: Colors.textSecondary, lineHeight: 20 },

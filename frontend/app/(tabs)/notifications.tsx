@@ -5,7 +5,6 @@ import {
   FlatList,
   TouchableOpacity,
   Image,
-  ActivityIndicator,
   RefreshControl,
   Linking,
   useWindowDimensions,
@@ -31,6 +30,7 @@ import { useT } from '../../lib/i18n';
 import { formatNotificationTime } from '../../lib/time';
 import FeedLayout from '../../components/FeedLayout';
 import MobileMenu from '../../components/MobileMenu';
+import { ListRowSkeleton } from '../../components/Skeleton';
 
 const REMOVED_TYPES = new Set(['post_removed', 'comment_removed']);
 
@@ -184,7 +184,7 @@ export default function NotificationsScreen() {
         ItemSeparatorComponent={() => <View style={styles.separator} />}
         ListEmptyComponent={
           loading ? (
-            <ActivityIndicator color={Colors.primary} style={styles.loader} />
+            <ListRowSkeleton count={8} trailing />
           ) : (
             <View style={styles.empty}>
               <Ionicons name="notifications-outline" size={48} color={Colors.textTertiary} />

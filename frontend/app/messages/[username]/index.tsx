@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import FeedLayout from '../../../components/FeedLayout';
 import ChatView from '../../../components/ChatView';
@@ -7,6 +7,7 @@ import { api } from '../../../lib/api';
 import { useT } from '../../../lib/i18n';
 import { useTheme } from '../../../lib/theme';
 import { goBack } from '../../../lib/navigation';
+import { ChatSkeleton } from '../../../components/Skeleton';
 
 export default function ChatScreen() {
   // URL pública `/messages/{username}` — resolve pro id numérico interno
@@ -40,8 +41,8 @@ export default function ChatScreen() {
   if (!userId) {
     return (
       <FeedLayout showMobileMenu={false}>
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          <ActivityIndicator color={Colors.primary} />
+        <View style={{ flex: 1 }}>
+          <ChatSkeleton />
         </View>
       </FeedLayout>
     );

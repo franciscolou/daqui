@@ -16,6 +16,7 @@ import { ACTION_MENU_APPEAR_MS, ACTION_MENU_GAP } from '../constants/config';
 import { AnchorRect, lastMenuAnchor } from '../lib/menuAnchor';
 import { useTheme, useThemedStyles } from '../lib/theme';
 import { useReducedMotion } from '../lib/useReducedMotion';
+import { GlassBackdrop, glassSurface } from '../lib/glass';
 
 export interface ActionMenuOption {
   key: string;
@@ -107,6 +108,7 @@ export default function ActionMenu({
           }}
           style={[
             styles.card,
+            glassSurface(Colors, 12),
             single && styles.cardSingle,
             {
               left,
@@ -120,6 +122,7 @@ export default function ActionMenu({
             },
           ]}
         >
+          <GlassBackdrop radius={12} />
           {options.map((opt) => (
             <TouchableOpacity
               key={opt.key}
@@ -154,11 +157,6 @@ const makeStyles = (Colors: Palette) =>
       minWidth: 200,
       maxWidth: 300,
       padding: 4,
-      backgroundColor: Colors.surface,
-      borderRadius: 12,
-      borderWidth: 1,
-      borderColor: Colors.borderLight,
-      ...Colors.shadow.lg,
     },
     cardSingle: { padding: 0 },
     option: {

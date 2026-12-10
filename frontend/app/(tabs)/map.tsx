@@ -26,10 +26,13 @@ import {
   MAP_LIST_LIMIT,
   MAP_WHEEL_SMOOTHING,
   SEARCH_DEBOUNCE_MS,
+  MAP_NEIGHBORHOOD_CACHE_PRECISION,
+  MAP_NEIGHBORHOOD_RESOLVE_DELAY_MS,
 } from '../../constants/config';
 import { MAP_CATEGORIES, Post, PostCategory } from '../../data/mock';
 import { api, EventTypeOption, MapPostsQuery, NeighborhoodStats } from '../../lib/api';
 import { adsApi, Ad } from '../../lib/adsApi';
+import { getMapPinsInBounds } from '../../lib/mapPinsCache';
 import { getOrCreateAdViewerId } from '../../lib/storage';
 import { useAuth } from '../../lib/auth';
 import { eventWhenText, nextEventDate } from '../../lib/events';
@@ -59,6 +62,10 @@ import { ExpandInPlace, MapPlaceDetail, MapResultRow, postPinColor } from '../..
 const DEFAULT_CENTER = { latitude: -23.5505, longitude: -46.6333 };
 
 type Coords = { latitude: number; longitude: number };
+
+// Bairro do centro do mapa por ponto arredondado — vive o app inteiro
+// (bairro de um ponto não muda).
+const viewportNeighborhoodCache = new Map<string, string>();
 
 const boundsCenter = (b: MapBounds): Coords => ({
   latitude: (b.south + b.north) / 2,
@@ -122,9 +129,11 @@ export default function MapScreen() {
   const handleBoundsChange = useCallback((b: MapBounds) => setBounds(b), []);
   const [flyTo, setFlyTo] = useState<MapFlyTo | null>(null);
   const flySeq = useRef(0);
-  const flyToPost = useCallback((p: Post) => {
+  // `orbit`: tela cheia — chega inclinado e gira devagar enquanto o post
+  // segue selecionado (ver leafletHtml.ts::startOrbit).
+  const flyToPost = useCallback((p: Post, orbit = false) => {
     if (p.latitude == null || p.longitude == null) return;
-    setFlyTo({ latitude: p.latitude, longitude: p.longitude, id: p.id, zoom: MAP_FOCUS_ZOOM, nonce: ++flySeq.current });
+    setFlyTo({ latitude: p.latitude, longitude: p.longitude, id: p.id, zoom: MAP_FOCUS_ZOOM, orbit, nonce: ++flySeq.current });
   }, []);
 
   // ── Modo, busca e filtros ──────────────────────────────────────────
@@ -185,13 +194,11 @@ export default function MapScreen() {
     if (!bounds) return;
     if (nothingSelected) return;
     const seq = ++boundsSeq.current;
-    api
-      .getMapPosts({
-        ...filterQuery,
-        bounds: { minLat: bounds.south, maxLat: bounds.north, minLng: bounds.west, maxLng: bounds.east },
-        query: debouncedQuery,
-        matchCategories,
-      })
+    // Pans dentro da área já buscada saem do cache (lib/mapPinsCache.ts).
+    getMapPinsInBounds(
+      { ...filterQuery, query: debouncedQuery, matchCategories },
+      { minLat: bounds.south, maxLat: bounds.north, minLng: bounds.west, maxLng: bounds.east },
+    )
       .then((r) => { if (seq === boundsSeq.current) setPosts(r); })
       .catch(() => {})
       .finally(() => { if (seq === boundsSeq.current) setLoading(false); });
@@ -236,13 +243,23 @@ export default function MapScreen() {
   useEffect(() => {
     if (!bounds) return;
     const c = boundsCenter(bounds);
+    // Mesmo ponto (arredondado) já resolvido nesta sessão: sem requisição.
+    const key = `${c.latitude.toFixed(MAP_NEIGHBORHOOD_CACHE_PRECISION)},${c.longitude.toFixed(MAP_NEIGHBORHOOD_CACHE_PRECISION)}`;
+    const known = viewportNeighborhoodCache.get(key);
+    if (known) {
+      setViewportNeighborhood(known);
+      return;
+    }
     const timer = setTimeout(() => {
       api
         .resolveNeighborhood(c.latitude, c.longitude)
-        .then((r) => setViewportNeighborhood(r.neighborhood))
+        .then((r) => {
+          viewportNeighborhoodCache.set(key, r.neighborhood);
+          setViewportNeighborhood(r.neighborhood);
+        })
         // Ponto sem bairro resolvível (ex.: sobre água) — mantém o último.
         .catch(() => {});
-    }, 600);
+    }, MAP_NEIGHBORHOOD_RESOLVE_DELAY_MS);
     return () => clearTimeout(timer);
   }, [bounds]);
 
@@ -508,8 +525,10 @@ export default function MapScreen() {
     // Tela cheia: pin E balão só abrem o post na barra lateral (expandido no
     // lugar dele na lista, com rotas) — nunca navegam. Visão normal: os dois
     // abrem o post direto, como antes.
-    if (isFullscreen) selectPost(clickedPost.id);
-    else openPost(clickedPost);
+    if (isFullscreen) {
+      selectPost(clickedPost.id);
+      flyToPost(clickedPost, true);
+    } else openPost(clickedPost);
   };
 
   // O painel de filtro abre abaixo da busca, que costuma estar no pé da tela
@@ -683,7 +702,7 @@ export default function MapScreen() {
               onPress={() => {
                 if (isFullscreen) {
                   selectPost(post.id);
-                  flyToPost(post);
+                  flyToPost(post, true);
                 } else openPost(post);
               }}
               onLocate={
@@ -712,6 +731,7 @@ export default function MapScreen() {
       markers={markers}
       focusId={view.focusId}
       flyTo={flyTo}
+      orbiting={isFullscreen && !!selectedId}
       cardHint={isFullscreen ? t('map.fullscreen.pinHint') : undefined}
       onBoundsChange={handleBoundsChange}
       onSelectStack={(ids) => {

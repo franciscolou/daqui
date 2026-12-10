@@ -36,6 +36,10 @@ class Message(Base):
         ForeignKey("messages.id"), nullable=True
     )
     read: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Quando chegou num dispositivo do destinatário (websocket conectado ou
+    # app abrindo a inbox/thread) — o "entregue" (✓✓ cinza) do remetente.
+    # None = só enviada ao servidor. Ver daos/message.py::mark_delivered.
+    delivered_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )

@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -104,5 +104,8 @@ class GroupMessageOut(BaseModel):
     created_at: datetime
     sender: UserPublic
     reply_to: MessageReplyOut | None = None
+    # Só nas mensagens de quem pediu: "sent" → "delivered" (chegou a todos
+    # os outros membros) → "read" (todos leram). None nas dos outros.
+    status: Literal["sent", "delivered", "read"] | None = None
 
     model_config = {"from_attributes": True}

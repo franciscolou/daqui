@@ -12,6 +12,7 @@ import {
   type RateLimitEntry,
 } from '../lib/rateLimit';
 import { useTheme, useThemedStyles } from '../lib/theme';
+import { GlassBackdrop, glassSurface } from '../lib/glass';
 
 // Ícone por ação limitada — o aviso "se adapta" à tela de onde veio o
 // bloqueio (publicar, comentar, conversar, buscar…), com título/texto próprios
@@ -71,7 +72,8 @@ export default function RateLimitBanner() {
 
   return (
     <View pointerEvents="box-none" style={[styles.wrap, { top: insets.top + 12 }]}>
-      <View style={styles.card} accessibilityRole="alert" accessibilityLiveRegion="polite">
+      <View style={[styles.card, glassSurface(Colors, 16)]} accessibilityRole="alert" accessibilityLiveRegion="polite">
+        <GlassBackdrop radius={16} />
         <View style={styles.iconWrap}>
           <Ionicons name={SCOPE_ICONS[entry.scope] ?? 'time-outline'} size={18} color={Colors.warning} />
         </View>
@@ -114,10 +116,6 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     paddingBottom: 17,
     borderRadius: 16,
     overflow: 'hidden',
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    ...Colors.shadow.md,
   },
   iconWrap: {
     width: 34,

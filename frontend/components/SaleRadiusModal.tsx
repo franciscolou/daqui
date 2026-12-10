@@ -6,6 +6,7 @@ import { Palette } from '../constants/Colors';
 import { useTheme, useThemedStyles } from '../lib/theme';
 import { useT } from '../lib/i18n';
 import { SALE_RADIUS_MIN_KM, SALE_RADIUS_MAX_KM, SALE_DEFAULT_RADIUS_KM } from '../constants/config';
+import { GlassBackdrop, glassSurface } from '../lib/glass';
 
 interface SaleRadiusModalProps {
   visible: boolean;
@@ -41,7 +42,8 @@ export default function SaleRadiusModal({
           no topo da pilha visual, sem precisar ser ele mesmo um Pressable. */}
       <View style={styles.overlay}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} tabIndex={-1} />
-        <View style={styles.card}>
+        <View style={[styles.card, glassSurface(Colors, 20)]}>
+          <GlassBackdrop radius={20} />
           <View style={styles.header}>
             <Ionicons name="navigate-circle-outline" size={20} color={Colors.primary} />
             <Text style={styles.title}>{t('feed.saleRadius.title')}</Text>
@@ -111,10 +113,8 @@ const makeStyles = (Colors: Palette) =>
     card: {
       width: '100%',
       maxWidth: 360,
-      backgroundColor: Colors.surface,
       borderRadius: 16,
       overflow: 'hidden',
-      ...Colors.shadow.lg,
     },
     header: {
       flexDirection: 'row',

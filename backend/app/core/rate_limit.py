@@ -17,6 +17,7 @@ import math
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 
 from fastapi import Depends, Request
 from jose import JWTError
@@ -100,6 +101,28 @@ def rate_limit(scope: str, *, per_ip: bool = False):
         retry_after = check(f"{scope}|{who}", limit, window)
         if retry_after is not None:
             raise RateLimitExceeded(scope, retry_after)
+
+    return Depends(dependency)
+
+
+def rate_limit_on_demand(scope: str, *, per_ip: bool = False):
+    """Como `rate_limit`, mas não conta nada sozinha: injeta uma função
+    `charge()` que o service chama só quando de fato vai gastar o recurso
+    protegido. Usado no geo — o limite existe pra proteger a cota do
+    provedor externo, então um acerto de cache (`geo_cache`) não deve contar;
+    senão andar pelo mapa (que reverse-geocoda o centro a cada pan) esgota o
+    limite com requisições que nem chegam ao Nominatim/HERE."""
+    limit, window = RATE_LIMITS[scope]
+
+    def dependency(request: Request) -> Callable[[], None]:
+        who = f"ip:{client_ip(request)}" if per_ip else _identity(request)
+
+        def charge() -> None:
+            retry_after = check(f"{scope}|{who}", limit, window)
+            if retry_after is not None:
+                raise RateLimitExceeded(scope, retry_after)
+
+        return charge
 
     return Depends(dependency)
 

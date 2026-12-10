@@ -7,6 +7,7 @@ import { AppNotification } from '../lib/api';
 import { useTheme, useThemedStyles } from '../lib/theme';
 import { useT } from '../lib/i18n';
 import { formatExactDateTime } from '../lib/time';
+import { GlassBackdrop, glassSurface } from '../lib/glass';
 
 /** Mostra o que era um post/comentário removido pela moderação (não existe mais no app). */
 export default function RemovedContentModal({
@@ -26,7 +27,8 @@ export default function RemovedContentModal({
   return (
     <Modal visible={!!notification} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.overlay} onPress={onClose} tabIndex={-1}>
-        <Pressable style={styles.card} onPress={() => {}} tabIndex={-1}>
+        <Pressable style={[styles.card, glassSurface(Colors, 20)]} onPress={() => {}} tabIndex={-1}>
+          <GlassBackdrop radius={20} />
           <View style={styles.header}>
             <Text style={styles.headerTitle}>{isPost ? t('removed.post') : t('removed.comment')}</Text>
             <TouchableOpacity style={styles.closeBtn} onPress={onClose} hitSlop={8}>
@@ -93,10 +95,8 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     width: '100%',
     maxWidth: 460,
     maxHeight: '85%',
-    backgroundColor: Colors.surface,
     borderRadius: 20,
     padding: 18,
-    ...Colors.shadow.lg,
   },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
   headerTitle: { fontSize: 18, fontWeight: '800', color: Colors.text },

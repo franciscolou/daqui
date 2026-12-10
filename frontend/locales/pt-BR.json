@@ -85,11 +85,6 @@
   },
   "auth": {
     "emailPlaceholder": "seu@email.com",
-    "features": {
-      "connect": "Conecte-se com quem está por perto",
-      "stayUpdated": "Fique por dentro do bairro",
-      "grow": "Amplie seu negócio"
-    },
     "headline": "Seu mundo, mais perto de você do que nunca.",
     "subline": "Entre numa rede de vizinhos que se ajudam, compartilham e cuidam do bairro juntos.",
     "artHeadlinePrefix": "A nova era da ",
@@ -321,6 +316,12 @@
     "group": "Grupo",
     "conversation": "Conversa",
     "chat": {
+      "status": {
+        "sending": "Enviando",
+        "sent": "Enviada",
+        "delivered": "Entregue",
+        "read": "Lida"
+      },
       "groupEmpty": "Nenhuma mensagem ainda. Diga oi para o grupo!",
       "dmEmpty": "Comece a conversa com {{name}}",
       "yourNeighbor": "seu vizinho",

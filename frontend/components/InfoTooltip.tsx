@@ -6,6 +6,7 @@ import { useRef, useState, type ComponentRef } from 'react';
 import { Palette } from '../constants/Colors';
 import { useTheme, useThemedStyles } from '../lib/theme';
 import { unzoom } from '../lib/webZoom';
+import { GlassBackdrop, glassSurface } from '../lib/glass';
 
 const WIDTH = 250;
 
@@ -44,10 +45,12 @@ export default function InfoTooltip({ text }: { text: string }) {
             <View
               style={[
                 styles.popover,
+                glassSurface(Colors, 12),
                 openAbove ? { bottom: winH - anchor.y + 8 } : { top: anchor.y + anchor.height + 8 },
                 { left, width: WIDTH },
               ]}
             >
+              <GlassBackdrop radius={12} />
               <Text style={styles.popoverText}>{text}</Text>
             </View>
           )}
@@ -62,11 +65,9 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   overlay: { flex: 1 },
   popover: {
     position: 'absolute',
-    backgroundColor: Colors.text,
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: 12,
-    ...Colors.shadow.lg,
   },
-  popoverText: { fontSize: 12.5, lineHeight: 18, fontWeight: '500', color: Colors.surface },
+  popoverText: { fontSize: 12.5, lineHeight: 18, fontWeight: '500', color: Colors.text },
 });

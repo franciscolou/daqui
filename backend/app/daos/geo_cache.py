@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.models.geo_cache import GeoCacheEntry, GeoCacheKind
@@ -27,20 +28,18 @@ def upsert(
     payload: dict | list,
     provider: str,
     ttl_seconds: int,
-) -> GeoCacheEntry:
-    row = (
-        db.query(GeoCacheEntry)
-        .filter(GeoCacheEntry.kind == kind, GeoCacheEntry.cache_key == cache_key)
-        .first()
-    )
+) -> None:
+    """INSERT ... ON CONFLICT DO UPDATE atômico — um "SELECT e depois INSERT"
+    quebra com UniqueViolation quando dois requests concorrentes erram o
+    cache pra mesma chave (ex.: o app chamando /geo/resolve duas vezes ao
+    abrir) e ambos tentam inserir; aqui o segundo só sobrescreve."""
     expires_at = datetime.now(timezone.utc) + timedelta(seconds=ttl_seconds)
-    if row:
-        row.payload, row.provider, row.expires_at = payload, provider, expires_at
-    else:
-        row = GeoCacheEntry(
-            kind=kind, cache_key=cache_key, payload=payload, provider=provider, expires_at=expires_at
-        )
-        db.add(row)
+    stmt = pg_insert(GeoCacheEntry).values(
+        kind=kind, cache_key=cache_key, payload=payload, provider=provider, expires_at=expires_at
+    )
+    stmt = stmt.on_conflict_do_update(
+        constraint="uq_geo_cache_kind_key",
+        set_={"payload": stmt.excluded.payload, "provider": stmt.excluded.provider, "expires_at": stmt.excluded.expires_at},
+    )
+    db.execute(stmt)
     db.commit()
-    db.refresh(row)
-    return row

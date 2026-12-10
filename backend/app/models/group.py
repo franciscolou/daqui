@@ -77,6 +77,12 @@ class GroupMember(Base):
     role: Mapped[GroupRole] = mapped_column(String(20), default=GroupRole.MEMBER, nullable=False)
     # Id da última mensagem lida — base para o contador de não lidas do grupo.
     last_read_message_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    # Última mensagem do grupo que já chegou a um dispositivo deste membro
+    # (websocket conectado, lista de conversas ou o chat aberto) — com o
+    # last_read_message_id acima, define o status das mensagens dos OUTROS
+    # no grupo: entregue/lida quando todo mundo passou dela
+    # (services/group.py::_with_status).
+    last_delivered_message_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     joined_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )

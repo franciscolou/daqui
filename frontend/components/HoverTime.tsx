@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, Platform, TextStyle, ViewProps } from 'react-na
 import { Palette } from '../constants/Colors';
 import { useTheme, useThemedStyles } from '../lib/theme';
 import { formatHoverTime, formatPostTime } from '../lib/time';
+import { GlassBackdrop, glassSurface } from '../lib/glass';
 
 interface Props {
   iso: string;
@@ -20,6 +21,7 @@ const HoverableView = View as unknown as ComponentType<WebViewProps>;
 // (mesmo dia). Sem hover no nativo (touch não tem esse conceito): só o texto.
 export default function HoverTime({ iso, style }: Props) {
   const styles = useThemedStyles(makeStyles);
+  const Colors = useTheme();
   const [hovered, setHovered] = useState(false);
 
   if (Platform.OS !== 'web') {
@@ -34,7 +36,8 @@ export default function HoverTime({ iso, style }: Props) {
     >
       <Text style={style}>{formatPostTime(iso)}</Text>
       {hovered && (
-        <View style={styles.tooltip} pointerEvents="none">
+        <View style={[styles.tooltip, glassSurface(Colors, 8)]} pointerEvents="none">
+          <GlassBackdrop radius={8} />
           <Text style={styles.tooltipText}>{formatHoverTime(iso)}</Text>
         </View>
       )}
@@ -49,17 +52,15 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     bottom: '100%',
     left: 0,
     marginBottom: 6,
-    backgroundColor: Colors.text,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 6,
     zIndex: 50,
-    ...Colors.shadow.md,
   },
   tooltipText: {
     fontSize: 11,
     fontWeight: '600',
-    color: Colors.surface,
+    color: Colors.text,
     whiteSpace: 'nowrap',
   } as any,
 });

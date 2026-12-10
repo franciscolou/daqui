@@ -18,6 +18,7 @@ import { useT } from '../../lib/i18n';
 import { goBack } from '../../lib/navigation';
 import { useTheme, useThemedStyles } from '../../lib/theme';
 import FeedLayout from '../../components/FeedLayout';
+import { ListRowSkeleton } from '../../components/Skeleton';
 
 export default function GroupsDiscoverScreen() {
   const { user } = useAuth();
@@ -140,7 +141,7 @@ export default function GroupsDiscoverScreen() {
         }}
         ListEmptyComponent={
           loading ? (
-            <ActivityIndicator color={Colors.primary} style={styles.loader} />
+            <ListRowSkeleton avatar="square" />
           ) : (
             <View style={styles.empty}>
               <Ionicons name="compass-outline" size={48} color={Colors.textTertiary} />

@@ -15,6 +15,7 @@ from app.daos import notification as notification_dao
 from app.daos import session as session_dao
 from app.database import SessionLocal
 from app.models.user import User
+from app.services import group as group_service
 from app.services import message as message_service
 
 router = APIRouter(tags=["realtime"])
@@ -103,6 +104,9 @@ async def realtime(websocket: WebSocket, token: str):
                     return
 
                 new_messages = message_dao.new_received_since(db, user_id, last_check)
+                # Conectado = o que chegou pra ele já está no dispositivo.
+                message_service.mark_delivered(db, user_id)
+                group_service.mark_delivered(db, user_id)
                 group_ids = [g.id for g in group_dao.list_user_groups(db, user_id)]
                 new_group_messages = group_dao.new_messages_since(
                     db, group_ids, user_id, last_check
@@ -127,6 +131,8 @@ async def realtime(websocket: WebSocket, token: str):
                     # Leitura feita em outro dispositivo do mesmo usuário.
                     "notifications_read": WakeReason.NOTIFICATIONS_READ in reasons,
                     "messages_read": WakeReason.MESSAGES_READ in reasons,
+                    # Mensagem minha entregue/lida do outro lado (✓/✓✓).
+                    "messages_status": WakeReason.MESSAGES_STATUS in reasons,
                     **_typing_state(user_id, group_ids),
                 }
             )

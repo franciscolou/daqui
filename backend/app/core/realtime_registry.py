@@ -31,6 +31,9 @@ class WakeReason(StrEnum):
     # resumo completo + sinal pros clientes atualizarem o estado de leitura.
     NOTIFICATIONS_READ = "notifications_read"
     MESSAGES_READ = "messages_read"
+    # Mensagem que EU mandei foi entregue/lida pelo outro lado — o app
+    # recarrega a thread aberta pra atualizar os ✓/✓✓.
+    MESSAGES_STATUS = "messages_status"
 
 
 @dataclass(eq=False)

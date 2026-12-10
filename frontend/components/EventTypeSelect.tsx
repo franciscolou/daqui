@@ -17,6 +17,7 @@ import { eventTypeColor } from '../lib/events';
 import { foldText } from '../lib/text';
 import { useTheme, useThemedStyles } from '../lib/theme';
 import { EventTypeOptionRow, useEventTypeSearch, useOutsideClick } from './EventTypeOptions';
+import { GlassBackdrop, glassSurface } from '../lib/glass';
 
 // Mesma normalização de exibição do backend (services/event_type.py::_display_name).
 function displayName(raw: string): string {
@@ -126,7 +127,8 @@ export default function EventTypeSelect({
       </TouchableOpacity>
 
       {open && (
-        <View style={styles.panel}>
+        <View style={[styles.panel, glassSurface(Colors, 14)]}>
+          <GlassBackdrop radius={14} />
           <View style={styles.searchRow}>
             <Ionicons name="search" size={16} color={Colors.textTertiary} />
             <TextInput
@@ -244,12 +246,8 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     left: 0,
     right: 0,
     marginTop: 6,
-    backgroundColor: Colors.surfaceElevated,
     borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: Colors.border,
     overflow: 'hidden',
-    ...Colors.shadow.lg,
   },
   searchRow: {
     flexDirection: 'row',
@@ -281,7 +279,6 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     paddingVertical: 9,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: Colors.border,
-    backgroundColor: Colors.background,
   },
   footerText: { fontSize: 12, fontWeight: '600', color: Colors.textTertiary },
   doneBtn: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },

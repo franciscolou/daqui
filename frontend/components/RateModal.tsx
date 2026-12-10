@@ -6,6 +6,7 @@ import { useTheme, useThemedStyles } from '../lib/theme';
 import { useRateForm } from '../lib/useRateForm';
 import RateForm from './RateForm';
 import { useT } from '../lib/i18n';
+import { GlassBackdrop, glassSurface } from '../lib/glass';
 
 /** Só usado no desktop — no mobile, "Avaliar o Daqui" abre uma tela cheia (ver app/rate/index.tsx). */
 export default function RateModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
@@ -22,7 +23,8 @@ export default function RateModal({ visible, onClose }: { visible: boolean; onCl
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.overlay} onPress={onClose} tabIndex={-1}>
-        <Pressable style={styles.card} onPress={() => {}} tabIndex={-1}>
+        <Pressable style={[styles.card, glassSurface(Colors, 20)]} onPress={() => {}} tabIndex={-1}>
+          <GlassBackdrop radius={20} />
           <View style={styles.header}>
             <Text style={styles.headerTitle}>{t('nav.rateApp')}</Text>
             <TouchableOpacity style={styles.closeBtn} onPress={onClose} hitSlop={8}>
@@ -52,12 +54,8 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     width: '100%',
     maxWidth: 440,
     maxHeight: '85%',
-    backgroundColor: Colors.surface,
     borderRadius: 20,
     padding: 18,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    ...Colors.shadow.lg,
   },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
   headerTitle: { fontSize: 18, fontWeight: '800', color: Colors.text },

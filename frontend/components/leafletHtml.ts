@@ -1,7 +1,13 @@
 // Gera o documento do mapa vetorial MapLibre. O mesmo HTML roda no iframe
 // (web) e no WebView (Android/iOS), sem API key e com dados OpenStreetMap.
 
-import { MIN_PIN_SCALE, STACK_THRESHOLD } from '../constants/config';
+import {
+  MAP_ORBIT_DEGREES_PER_SECOND,
+  MAP_ORBIT_PITCH,
+  MAP_ORBIT_RESET_MS,
+  MIN_PIN_SCALE,
+  STACK_THRESHOLD,
+} from '../constants/config';
 
 export interface MapMarker {
   id: string;
@@ -49,12 +55,16 @@ export interface MapFlyTo {
   // Pin a destacar ao chegar (abre o balão dele) — pode ainda nem estar no
   // mapa: chega no próximo lote de pins, buscado pelo novo recorte.
   id?: string;
+  // Chega inclinado e fica girando devagar em volta do pin até a seleção
+  // acabar (prop `orbiting` do LeafletMap) ou o usuário rolar a roda.
+  orbit?: boolean;
   nonce: number;
 }
 
 export const MAP_MESSAGE_TYPE = 'daqui-map';
 export const SET_MARKERS_MESSAGE_TYPE = 'daqui-map-set-markers';
 export const FLY_TO_MESSAGE_TYPE = 'daqui-map-fly-to';
+export const SET_ORBIT_MESSAGE_TYPE = 'daqui-map-set-orbit';
 
 export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
   const {
@@ -95,20 +105,48 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
     --border: ${appearance === 'dark' ? '#2D3B55' : '#DCE7DF'};
     --green: ${appearance === 'dark' ? '#4ADE80' : '#15803D'};
     --shadow: ${appearance === 'dark' ? 'rgba(0,0,0,.48)' : 'rgba(15,23,42,.16)'};
+    /* "Liquid glass" do balão — mesmos valores de constants/Colors.ts (glass). */
+    --glass-fill: ${appearance === 'dark' ? 'rgba(22,32,54,.56)' : 'rgba(255,255,255,.58)'};
+    --glass-border: ${appearance === 'dark' ? 'rgba(255,255,255,.16)' : 'rgba(255,255,255,.75)'};
+    --glass-highlight: ${appearance === 'dark' ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.95)'};
+    --glass-sheen: ${appearance === 'dark' ? 'rgba(255,255,255,.14)' : 'rgba(255,255,255,.55)'};
   }
   html, body, #map { height: 100%; width: 100%; margin: 0; background: ${appearance === 'dark' ? '#0B1220' : '#EDF5EF'}; font-family: "Bricolage Grotesque", system-ui, sans-serif; }
   .maplibregl-popup { z-index: 5; }
-  .maplibregl-popup-content { padding: 0; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); box-shadow: 0 12px 32px var(--shadow); overflow: hidden; width: 224px; cursor: pointer; }
-  /* Cobre a seta em qualquer orientação (o popup agora fica sempre ao lado
-     do pin, mas o MapLibre pode escolher left/right/top/bottom conforme o
-     espaço disponível perto das bordas do mapa). */
-  .maplibregl-popup-tip {
-    border-top-color: var(--surface) !important;
-    border-bottom-color: var(--surface) !important;
-    border-left-color: var(--surface) !important;
-    border-right-color: var(--surface) !important;
-    filter: drop-shadow(0 2px 3px var(--shadow));
+  .maplibregl-popup-content {
+    position: relative; padding: 0; width: 224px; cursor: pointer; overflow: hidden;
+    border: 1px solid var(--glass-border); border-radius: 16px;
+    background: var(--glass-fill);
+    -webkit-backdrop-filter: blur(18px) saturate(180%); backdrop-filter: blur(18px) saturate(180%);
+    box-shadow: 0 18px 40px var(--shadow), inset 0 1px 0 var(--glass-highlight);
+    animation: daqui-pop .5s ease-out;
   }
+  /* Reflexo diagonal do vidro, por cima da foto e do texto. */
+  .maplibregl-popup-content::after {
+    content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+    background: linear-gradient(140deg, var(--glass-sheen) 0%, transparent 45%);
+  }
+  /* Brilho especular que segue o cursor (--gx/--gy, ver showPinPopup) e
+     "gel" ao pressionar: cresce e volta com overshoot. */
+  .maplibregl-popup-content::before {
+    content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: inherit; z-index: 1;
+    opacity: 0; transition: opacity .25s ease; mix-blend-mode: soft-light;
+    background: radial-gradient(160px circle at var(--gx, 50%) var(--gy, 0%), rgba(255,255,255,.8), transparent 70%);
+  }
+  .maplibregl-popup-content:hover::before { opacity: 1; }
+  .maplibregl-popup-content { transition: scale .45s cubic-bezier(.34,1.56,.64,1); }
+  .maplibregl-popup-content:active { scale: 1.035 .985; transition-duration: .12s; }
+  /* Surge "derretido": desfocado e distorcido, assentando com overshoot. */
+  @keyframes daqui-pop {
+    0% { opacity: 0; transform: scale(.86, .8); filter: blur(6px); }
+    55% { opacity: 1; transform: scale(1.04, 1.02); filter: blur(0); }
+    80% { transform: scale(.99, 1.01); }
+    100% { opacity: 1; transform: scale(1); filter: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { .maplibregl-popup-content { animation: none; } }
+  /* Sem seta: o balão de vidro flutua ao lado do pin (a seta é um triângulo
+     de borda sólida, não dá pra ser translúcida/desfocada junto). */
+  .maplibregl-popup-tip { display: none; }
   .daqui-card-img { width: 100%; height: 104px; object-fit: cover; display: block; background: var(--border); }
   .daqui-card-body { padding: 12px 14px; }
   .daqui-card-title { font-size: 14px; font-weight: 700; color: var(--text); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -154,6 +192,9 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
     else if (window.parent) window.parent.postMessage(msg, '*');
   }
   function sendBounds() {
+    // Girando em órbita o recorte muda a cada quadro, mas é o mesmo lugar —
+    // manda uma vez só quando a câmera para (ver stopOrbit).
+    if (orbitFrame) return;
     var b = map.getBounds();
     post({ bounds: { south: b.getSouth(), north: b.getNorth(), west: b.getWest(), east: b.getEast(), zoom: map.getZoom() } });
   }
@@ -548,6 +589,12 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
     // (onde é a única forma de confirmar, já que o 1º toque só abre o balão)
     // quanto no mouse (atalho a mais, sem contradizer o clique direto no pin).
     card.addEventListener('click', function () { post({ id: id, card: true }); });
+    card.addEventListener('pointermove', function (ev) {
+      var host = card.closest('.maplibregl-popup-content') || card;
+      var r = host.getBoundingClientRect();
+      host.style.setProperty('--gx', (ev.clientX - r.left) + 'px');
+      host.style.setProperty('--gy', (ev.clientY - r.top) + 'px');
+    });
     if (!IS_TOUCH) {
       card.addEventListener('mouseenter', cancelHidePopup);
       card.addEventListener('mouseleave', scheduleHidePopup);
@@ -712,23 +759,95 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
     if (source) source.setData(geojson(CFG.markers));
     tryPendingFocus();
   };
+  // ── Órbita: visão oblíqua girando devagar em volta do pin selecionado ──
+  // Loop próprio por requestAnimationFrame (não um easeTo de 360°): fica
+  // trivial parar no primeiro toque/arrasto sem a animação "terminar" e
+  // disparar um moveend no meio. Arrastar só para o giro (continua
+  // inclinado); rolar a roda volta pra visão ortogonal.
+  var orbitFrame = null;
+  var orbitLast = 0;
+  var oblique = false;      // inclinado por nós (não pelo usuário)
+  var resetting = false;    // voltando pro ortogonal — segura a roda até acabar
+  var orbitTarget = null;   // nonce do flyTo em órbita ainda chegando
+  function orbitTick(now) {
+    if (orbitLast) map.setBearing(map.getBearing() + ((now - orbitLast) / 1000) * ${MAP_ORBIT_DEGREES_PER_SECOND});
+    orbitLast = now;
+    orbitFrame = requestAnimationFrame(orbitTick);
+  }
+  function startOrbit() {
+    if (orbitFrame) return;
+    orbitLast = 0;
+    orbitFrame = requestAnimationFrame(orbitTick);
+  }
+  function stopOrbit() {
+    orbitTarget = null;
+    if (!orbitFrame) return;
+    cancelAnimationFrame(orbitFrame);
+    orbitFrame = null;
+    sendBounds();
+  }
+  function resetOrbit() {
+    stopOrbit();
+    if (!oblique) return;
+    oblique = false;
+    resetting = true;
+    // No próximo quadro: chamado de dentro do evento de roda, o próprio
+    // gerenciador de gestos do MapLibre cancelaria a animação na hora.
+    requestAnimationFrame(function () {
+      map.easeTo({ pitch: 0, bearing: 0, duration: ${MAP_ORBIT_RESET_MS}, essential: true });
+      map.once('moveend', function () { resetting = false; });
+    });
+  }
+  if (CFG.interactive) {
+    map.on('mousedown', stopOrbit);
+    map.on('touchstart', stopOrbit);
+    map.on('wheel', function (e) {
+      if (!oblique && !resetting) return;
+      // Esta rolada só desfaz a inclinação; o zoom volta na próxima.
+      e.preventDefault();
+      if (!resetting) resetOrbit();
+    });
+  }
+  window.daquiSetOrbit = function (on) {
+    if (!on) resetOrbit();
+  };
+
   window.daquiFlyTo = function (target) {
     if (!target) return;
     pendingFocusId = target.id != null ? String(target.id) : null;
     hidePinPopup();
-    map.flyTo({
+    stopOrbit();
+    resetting = false;
+    var camera = {
       center: [target.longitude, target.latitude],
       zoom: Math.max(map.getZoom(), target.zoom || 16),
       speed: 1.4,
       essential: true,
+    };
+    if (target.orbit) {
+      oblique = true;
+      orbitTarget = target.nonce;
+      camera.pitch = ${MAP_ORBIT_PITCH};
+      camera.bearing = map.getBearing() - 25;
+      camera.curve = 1.2;
+    } else if (oblique) {
+      oblique = false;
+      camera.pitch = 0;
+      camera.bearing = 0;
+    }
+    map.flyTo(camera);
+    map.once('moveend', function () {
+      tryPendingFocus();
+      // Só começa a girar se ninguém interrompeu o voo (arrastar/outro pin).
+      if (target.orbit && orbitTarget === target.nonce) startOrbit();
     });
-    map.once('moveend', tryPendingFocus);
   };
   window.addEventListener('message', function (e) {
     try {
       var message = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
       if (message && message.type === '${SET_MARKERS_MESSAGE_TYPE}' && message.markers) window.daquiSetMarkers(message.markers);
       if (message && message.type === '${FLY_TO_MESSAGE_TYPE}' && message.target) window.daquiFlyTo(message.target);
+      if (message && message.type === '${SET_ORBIT_MESSAGE_TYPE}') window.daquiSetOrbit(!!message.on);
     } catch (_) {}
   });
 </script>

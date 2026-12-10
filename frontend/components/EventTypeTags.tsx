@@ -15,8 +15,9 @@ import { Palette } from '../constants/Colors';
 import { EVENT_TYPE_BURST_LONG_PRESS_MS, EVENT_TYPE_BURST_STAGGER_MS } from '../constants/config';
 import { EventTypeRef } from '../data/mock';
 import { useT } from '../lib/i18n';
-import { useThemedStyles } from '../lib/theme';
+import { useTheme, useThemedStyles } from '../lib/theme';
 import { unzoom } from '../lib/webZoom';
+import { GlassBackdrop, glassSurface } from '../lib/glass';
 
 type Size = 'sm' | 'md';
 
@@ -90,6 +91,7 @@ export function EventTypeBurst({
 }) {
   const { t } = useT();
   const styles = useThemedStyles(makeStyles);
+  const Colors = useTheme();
   const { width: screenW, height: screenH } = useWindowDimensions();
   const hover = useMemo(() => usesHover(), []);
   const [first, ...rest] = types;
@@ -199,6 +201,7 @@ export function EventTypeBurst({
           key={type.id}
           style={[
             styles.burstTag,
+            glassSurface(Colors, 999),
             direction === -1 ? { bottom: 0 } : { top: 0 },
             {
               opacity: value.interpolate({ inputRange: [0, 0.25, 1], outputRange: [0, 1, 1], extrapolate: 'clamp' }),
@@ -211,6 +214,7 @@ export function EventTypeBurst({
             },
           ]}
         >
+          <GlassBackdrop radius={999} />
           <EventTypeTag type={type} size="md" />
         </Animated.View>
       );
@@ -306,8 +310,8 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   // As tags extras nascem exatamente em cima da pílula (mesmo canto) e
   // daí "pulam" pra posição delas via translateY.
   burstLayer: { position: 'absolute', left: 0, top: 0, bottom: 0, right: 0, zIndex: 30 },
-  // Fundo opaco por baixo do tom da tag: ela flutua por cima da lista.
-  burstTag: { position: 'absolute', left: 0, borderRadius: 999, backgroundColor: Colors.surface, ...Colors.shadow.md },
+  // Vidro por baixo do tom da tag (glassSurface no JSX): ela flutua por cima da lista.
+  burstTag: { position: 'absolute', left: 0, borderRadius: 999 },
   dim: { backgroundColor: 'rgba(2, 6, 23, 0.55)' },
   modalAnchor: { position: 'absolute', justifyContent: 'center' },
 });

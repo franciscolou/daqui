@@ -362,6 +362,7 @@ interface BackendMessage {
   media_type: 'image' | 'video' | null;
   media: { url: string; type: 'image' | 'video' }[] | null;
   read: boolean;
+  delivered_at: string | null;
   created_at: string;
   sender: BackendUser;
   shared_post: BackendSharedPost | null;
@@ -428,6 +429,7 @@ interface BackendGroupMessage {
   created_at: string;
   sender: BackendUser;
   reply_to: BackendMessageReply | null;
+  status?: 'sent' | 'delivered' | 'read' | null;
 }
 
 interface BackendMediaGalleryItem {
@@ -543,6 +545,11 @@ export interface MessageReply {
   sender: User;
 }
 
+// ✓ relógio enquanto vai pro servidor; ✓ enviada; ✓✓ entregue (chegou num
+// dispositivo do destinatário); ✓✓ colorido lida. Em grupo, entregue/lida
+// só quando chegou a / foi lida por todos os outros membros.
+export type MessageStatus = 'sending' | 'sent' | 'delivered' | 'read';
+
 export interface ChatMessage {
   id: string;
   content: string;
@@ -558,6 +565,7 @@ export interface ChatMessage {
   // no client via adsApi.getAdById, não vem embutida na mensagem.
   sharedAdId?: number;
   replyTo?: MessageReply;
+  status: MessageStatus;
 }
 
 export interface MessageResult {
@@ -957,6 +965,7 @@ function mapMessage(m: BackendMessage): ChatMessage {
       ? m.media
       : m.media_url ? [{ url: m.media_url, type: m.media_type ?? 'image' }] : [],
     read: m.read,
+    status: m.read ? 'read' : m.delivered_at ? 'delivered' : 'sent',
     createdAt: m.created_at,
     sender: mapUser(m.sender),
     sharedPost: m.shared_post ? mapSharedPost(m.shared_post) : undefined,
@@ -1030,6 +1039,8 @@ function mapGroupMessage(m: BackendGroupMessage): ChatMessage {
       ? m.media
       : m.media_url ? [{ url: m.media_url, type: m.media_type ?? 'image' }] : [],
     read: true,
+    // Entregue/lida = a TODOS os outros membros (ver services/group.py::_with_status).
+    status: m.status ?? 'sent',
     createdAt: m.created_at,
     sender: mapUser(m.sender),
     replyTo: m.reply_to ? mapMessageReply(m.reply_to) : undefined,

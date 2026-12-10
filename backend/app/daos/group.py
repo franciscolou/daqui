@@ -261,12 +261,52 @@ def count_unread(db: Session, group_id: int, user_id: int, last_read_id: int | N
 
 
 def mark_read(db: Session, member: GroupMember, last_id: int) -> bool:
-    """Avança o ponteiro de leitura do membro; True se ele andou."""
+    """Avança o ponteiro de leitura (e o de entrega) do membro; True se andou."""
     if (member.last_read_message_id or 0) < last_id:
         member.last_read_message_id = last_id
+        if (member.last_delivered_message_id or 0) < last_id:
+            member.last_delivered_message_id = last_id
         db.commit()
         return True
     return False
+
+
+def senders_between(db: Session, group_id: int, after_id: int, up_to_id: int, exclude_user_id: int) -> set[int]:
+    """Quem mandou mensagem no grupo no intervalo (after_id, up_to_id]."""
+    rows = (
+        db.query(GroupMessage.sender_id)
+        .filter(
+            GroupMessage.group_id == group_id,
+            GroupMessage.id > after_id,
+            GroupMessage.id <= up_to_id,
+            GroupMessage.sender_id != exclude_user_id,
+        )
+        .distinct()
+        .all()
+    )
+    return {r[0] for r in rows}
+
+
+def mark_delivered(db: Session, user_id: int) -> set[int]:
+    """Avança o ponteiro de entrega do usuário em todos os grupos dele até a
+    última mensagem de cada um; devolve os remetentes cujas mensagens
+    acabaram de chegar a ele (pra acordá-los com o novo status)."""
+    latest = dict(
+        db.query(GroupMessage.group_id, func.max(GroupMessage.id))
+        .join(GroupMember, GroupMember.group_id == GroupMessage.group_id)
+        .filter(GroupMember.user_id == user_id)
+        .group_by(GroupMessage.group_id)
+        .all()
+    )
+    senders: set[int] = set()
+    for member in db.query(GroupMember).filter(GroupMember.user_id == user_id).all():
+        top = latest.get(member.group_id)
+        old = member.last_delivered_message_id or 0
+        if top and top > old:
+            senders |= senders_between(db, member.group_id, old, top, user_id)
+            member.last_delivered_message_id = top
+    db.commit()
+    return senders
 
 
 def count_unread_for_user(db: Session, user_id: int) -> int:

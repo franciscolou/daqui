@@ -31,6 +31,7 @@ import ConfirmModal from '../../components/ConfirmModal';
 import ReportModal from '../../components/ReportModal';
 import VerifiedBadge from '../../components/VerifiedBadge';
 import VideoPlayer from '../../components/VideoPlayer';
+import { PostDetailSkeleton } from '../../components/Skeleton';
 
 export default function AdDetailScreen() {
   const { t } = useT();
@@ -336,9 +337,7 @@ export default function AdDetailScreen() {
           </View>
 
           {loading ? (
-            <View style={styles.center}>
-              <ActivityIndicator color={Colors.primary} />
-            </View>
+            <PostDetailSkeleton />
           ) : !ad ? (
             <View style={styles.center}>
               <Ionicons name="alert-circle-outline" size={32} color={Colors.textTertiary} />

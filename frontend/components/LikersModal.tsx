@@ -8,7 +8,6 @@ import {
   TouchableOpacity,
   TextInput,
   FlatList,
-  ActivityIndicator,
 } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -18,6 +17,8 @@ import { User } from '../data/mock';
 import { api } from '../lib/api';
 import { useTheme, useThemedStyles } from '../lib/theme';
 import { useT } from '../lib/i18n';
+import { ListRowSkeleton } from './Skeleton';
+import { GlassBackdrop, glassSurface } from '../lib/glass';
 
 /** Modal "Curtidas": lista quem curtiu um post, com busca por nome/@username.
  * Tocar num curtidor fecha o modal e vai pro perfil dele. */
@@ -64,7 +65,8 @@ export default function LikersModal({
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.overlay} onPress={onClose} tabIndex={-1}>
-        <Pressable style={styles.card} onPress={() => {}} tabIndex={-1}>
+        <Pressable style={[styles.card, glassSurface(Colors, 20)]} onPress={() => {}} tabIndex={-1}>
+          <GlassBackdrop radius={20} />
           <View style={styles.header}>
             <Text style={styles.headerTitle}>{t('likers.title')}</Text>
             <TouchableOpacity style={styles.closeBtn} onPress={onClose} hitSlop={8}>
@@ -84,7 +86,7 @@ export default function LikersModal({
           </View>
 
           {loading ? (
-            <ActivityIndicator color={Colors.primary} style={styles.loader} />
+            <ListRowSkeleton count={5} />
           ) : (
             <FlatList
               data={filtered}
@@ -129,10 +131,8 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     width: '100%',
     maxWidth: 400,
     maxHeight: '70%',
-    backgroundColor: Colors.surface,
     borderRadius: 20,
     padding: 18,
-    ...Colors.shadow.lg,
   },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
   headerTitle: { fontSize: 18, fontWeight: '800', color: Colors.text },

@@ -6,6 +6,7 @@ import { Palette } from '../constants/Colors';
 import { useTheme, useThemedStyles } from '../lib/theme';
 import { useT } from '../lib/i18n';
 import InfoTooltip from './InfoTooltip';
+import { GlassBackdrop, glassSurface } from '../lib/glass';
 
 interface Props {
   // 'YYYY-MM-DD', ou null = imediatamente (assim que o pagamento confirmar).
@@ -105,7 +106,8 @@ export default function StartDatePicker({ value, onChange }: Props) {
 
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
         <Pressable nativeID="ad-calendar-no-hover" style={styles.overlay} onPress={() => setOpen(false)}>
-          <Pressable style={styles.modalCard} onPress={() => {}}>
+          <Pressable style={[styles.modalCard, glassSurface(Colors, 16)]} onPress={() => {}}>
+            <GlassBackdrop radius={16} />
             <View style={styles.modalHeader}>
               <View>
                 <Text style={styles.modalTitle}>{t('location.startDate.label')}</Text>
@@ -165,7 +167,7 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   dateButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderWidth: 1, borderColor: Colors.primary, borderRadius: 11, paddingVertical: 12, backgroundColor: Colors.primaryFaint },
   dateButtonText: { fontSize: 13, fontWeight: '700', color: Colors.primary },
   overlay: { flex: 1, alignItems: 'center', justifyContent: 'flex-start', paddingHorizontal: 16, paddingTop: 48, paddingBottom: 16, backgroundColor: 'rgba(0,0,0,0.48)' },
-  modalCard: { width: '100%', maxWidth: 440, maxHeight: '90%', padding: 16, borderRadius: 16, backgroundColor: Colors.surface, ...Colors.shadow.lg },
+  modalCard: { width: '100%', maxWidth: 440, maxHeight: '90%', padding: 16, borderRadius: 16 },
   modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
   modalTitle: { fontSize: 17, fontWeight: '800', color: Colors.text },
   modalSubtitle: { marginTop: 2, fontSize: 12, color: Colors.textSecondary },

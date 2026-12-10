@@ -32,11 +32,6 @@ import { api, CommunityStats } from '../../lib/api';
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
 // ─── Dados estáticos ────────────────────────────────────────────
-const FEATURES: { icon: IconName; labelKey: string }[] = [
-  { icon: 'people-outline',      labelKey: 'auth.features.connect' },
-  { icon: 'megaphone-outline',   labelKey: 'auth.features.stayUpdated' },
-  { icon: 'trending-up-outline', labelKey: 'auth.features.grow' },
-];
 // Abaixo desse total de contas (ESTABLISHED_COMMUNITY_THRESHOLD, ver
 // constants/config.ts), expor o número exato faria a rede parecer vazia —
 // troca por uma mensagem de "comunidade em formação" (ver
@@ -160,6 +155,11 @@ export default function WelcomeScreen() {
   // completo. Fica em 0 até o primeiro layout; o fallback em slide() cobre
   // esse instante inicial.
   const [leftPanelWidth, setLeftPanelWidth] = useState(0);
+  const [leftPanelHeight, setLeftPanelHeight] = useState(0);
+  // Altura natural do conteúdo do hero (medida no wrapper interno, sem o
+  // flexGrow do ScrollView) — o cartão flutuante abraça esse conteúdo em vez
+  // de ocupar a altura toda do slot.
+  const [heroHeight, setHeroHeight] = useState(0);
 
   // Lógica de login/cadastro (validação, chamadas de API, ticket de 2FA/
   // verificação de e-mail) mora inteira nesses hooks — os mesmos usados por
@@ -289,14 +289,30 @@ export default function WelcomeScreen() {
     });
   }, [panel, reducedMotion, boxExpand]);
 
+  // Margens do cartão flutuante: no mínimo a base de sempre; com espaço
+  // sobrando, cresce até o cartão ficar do tamanho do conteúdo (centrado).
+  const baseInset = isCompactDesktop ? 32 : 44;
+  const heroPadY = isCompactDesktop ? 28 : 56;
+  const cardInsetY = useSharedValue(baseInset);
+  const cardInsetX = useSharedValue(baseInset);
+  useEffect(() => {
+    cardInsetY.value = heroHeight && leftPanelHeight
+      ? Math.max(baseInset, Math.floor((leftPanelHeight - heroHeight - heroPadY * 2) / 2))
+      : baseInset;
+    cardInsetX.value = leftPanelWidth
+      ? Math.max(baseInset, (leftPanelWidth - WELCOME_CARD_MAX_WIDTH) / 2)
+      : baseInset;
+  }, [heroHeight, leftPanelHeight, leftPanelWidth, baseInset, heroPadY, cardInsetX, cardInsetY]);
+
   const glassBoxStyle = useAnimatedStyle(() => {
-    const inset = interpolate(boxExpand.value, [0, 1], [isCompactDesktop ? 32 : 44, 0], Extrapolation.CLAMP);
+    const insetY = interpolate(boxExpand.value, [0, 1], [cardInsetY.value, 0], Extrapolation.CLAMP);
+    const insetX = interpolate(boxExpand.value, [0, 1], [cardInsetX.value, 0], Extrapolation.CLAMP);
     const radius = interpolate(boxExpand.value, [0, 1], [isCompactDesktop ? 24 : 28, 0], Extrapolation.CLAMP);
     const shadowOpacity = interpolate(boxExpand.value, [0, 1], [0.22, 0], Extrapolation.CLAMP);
     const shadowOffset = interpolate(boxExpand.value, [0, 1], [20, 0], Extrapolation.CLAMP);
     const shadowBlur = interpolate(boxExpand.value, [0, 1], [48, 0], Extrapolation.CLAMP);
     return {
-      top: inset, left: inset, right: inset, bottom: inset,
+      top: insetY, left: insetX, right: insetX, bottom: insetY,
       borderRadius: radius,
       // `boxShadow` em vez das props shadow*/elevation (deprecadas no RN
       // Web) — mesmo padrão já usado nos CTAs deste arquivo, só que
@@ -335,16 +351,6 @@ export default function WelcomeScreen() {
   const heroLogoTextStyle = useAnimatedStyle(() => ({ color: FORM_TEXT }));
   const heroHeadlineStyle = useAnimatedStyle(() => ({ color: 'rgba(255,255,255,0.97)' }));
   const heroSublineStyle = useAnimatedStyle(() => ({ color: 'rgba(255,255,255,0.8)' }));
-  const heroFeatureTextStyle = useAnimatedStyle(() => ({ color: 'rgba(255,255,255,0.94)' }));
-  const heroFeatureIconBgStyle = useAnimatedStyle(() => ({ backgroundColor: 'rgba(255,255,255,0.14)' }));
-  // Ionicons não aceita ser embrulhado em Animated.createAnimatedComponent
-  // (o ref interno dele não expõe setNativeProps do jeito que o Reanimated
-  // espera — quebra o app inteiro em runtime). Por isso o ícone claro fica
-  // sempre visível e o ícone escuro (usado antes só no painel branco) some
-  // de vez — mantidos como duas camadas pra não mexer no JSX que empilha
-  // os dois.
-  const heroFeatureIconLightStyle = useAnimatedStyle(() => ({ opacity: 1 }));
-  const heroFeatureIconDarkStyle = useAnimatedStyle(() => ({ opacity: 0 }));
   const heroSecondaryBtnStyle = useAnimatedStyle(() => ({
     backgroundColor: 'rgba(255,255,255,0.10)',
     borderColor: 'rgba(255,255,255,0.3)',
@@ -423,6 +429,7 @@ export default function WelcomeScreen() {
       contentContainerStyle={[styles.leftContent, isCompactDesktop && styles.leftContentCompact]}
       showsVerticalScrollIndicator={false}
     >
+      <View onLayout={(e) => setHeroHeight(e.nativeEvent.layout.height)}>
       <View style={[styles.logoRow, isCompactDesktop && styles.logoRowCompact]}>
         <View style={[styles.logoIcon, isCompactDesktop && styles.logoIconCompact]}>
           <DaquiMark size={isCompactDesktop ? 42 : 52} color="#fff" />
@@ -434,22 +441,6 @@ export default function WelcomeScreen() {
       <Animated.Text style={[styles.subline, isCompactDesktop && styles.sublineCompact, heroSublineStyle]}>
         {t('auth.subline')}
       </Animated.Text>
-
-      <View style={[styles.featuresList, isCompactDesktop && styles.featuresListCompact]}>
-        {FEATURES.map((f) => (
-          <View key={f.icon} style={[styles.featureRow, isCompactDesktop && styles.featureRowCompact]}>
-            <Animated.View style={[styles.featureIcon, isCompactDesktop && styles.featureIconCompact, heroFeatureIconBgStyle]}>
-              <Animated.View style={[styles.featureIconGlyph, heroFeatureIconLightStyle]}>
-                <Ionicons name={f.icon} size={18} color="#fff" />
-              </Animated.View>
-              <Animated.View style={[styles.featureIconGlyph, heroFeatureIconDarkStyle]}>
-                <Ionicons name={f.icon} size={18} color={Colors.primaryDark} />
-              </Animated.View>
-            </Animated.View>
-            <Animated.Text style={[styles.featureText, isCompactDesktop && styles.featureTextCompact, heroFeatureTextStyle]}>{t(f.labelKey)}</Animated.Text>
-          </View>
-        ))}
-      </View>
 
       <View style={[styles.ctaArea, isCompactDesktop && styles.ctaAreaCompact]}>
         <CtaButton kind="heroPrimary" label={t('auth.getStarted')} icon="arrow-forward" extraStyle={isCompactDesktop ? styles.ctaHeroCompact : undefined} onPress={() => isWide ? goTo('signup') : router.push('/(auth)/signup')} />
@@ -466,6 +457,7 @@ export default function WelcomeScreen() {
         {t('auth.and')}
         <Animated.Text style={[styles.termsLink, heroTermsLinkStyle]} onPress={() => router.push('/legal/privacy')}>{t('auth.privacyPolicy')}</Animated.Text>
       </Animated.Text>
+      </View>
     </ScrollView>
   );
 
@@ -1069,15 +1061,6 @@ export default function WelcomeScreen() {
             </View>
           )}
 
-          <View style={styles.mobileFeaturesArea}>
-            {FEATURES.map((f) => (
-              <View key={f.icon} style={styles.mobileFeatureRow}>
-                <View style={styles.mobileFeatureIcon}><Ionicons name={f.icon} size={16} color="#fff" /></View>
-                <Text style={styles.mobileFeatureText}>{t(f.labelKey)}</Text>
-              </View>
-            ))}
-          </View>
-
           <View style={styles.mobileCtaArea}>
             <CtaButton kind="mobilePrimary" label={t('auth.getStarted')} icon="arrow-forward" onPress={() => router.push('/(auth)/signup')} />
             <CtaButton kind="mobileSecondary" label={t('auth.haveAccount')} icon="arrow-forward" showIcon={false} onPress={() => router.push('/(auth)/login')} />
@@ -1114,7 +1097,10 @@ export default function WelcomeScreen() {
       <AmbientBackdrop reducedMotion={reducedMotion} />
       <View
         style={styles.leftPanel}
-        onLayout={(e) => setLeftPanelWidth(e.nativeEvent.layout.width)}
+        onLayout={(e) => {
+          setLeftPanelWidth(e.nativeEvent.layout.width);
+          setLeftPanelHeight(e.nativeEvent.layout.height);
+        }}
       >
         <Animated.View style={[styles.glassBox, glassBoxStyle]}>
           {/* tint="dark" fixo — o crossfade de cor real é o glassBoxTint por
@@ -1162,6 +1148,10 @@ export default function WelcomeScreen() {
     </View>
   );
 }
+
+// Largura máxima do cartão flutuante do welcome (desktop) — o conteúdo
+// (leftContent) tem no máx. 440; um pouco de ar dos dois lados.
+const WELCOME_CARD_MAX_WIDTH = 500;
 
 // ─── Estilos ────────────────────────────────────────────────────
 const styles = StyleSheet.create({
@@ -1215,18 +1205,6 @@ const styles = StyleSheet.create({
   headlineCompact: { fontSize: 34, lineHeight: 39, marginBottom: 10 },
   subline: { fontSize: 16.5, color: Colors.textSecondary, lineHeight: 26, marginBottom: 38, maxWidth: 360 },
   sublineCompact: { fontSize: 15, lineHeight: 21, marginBottom: 22 },
-
-  featuresList: { gap: 22, marginBottom: 40 },
-  featuresListCompact: { gap: 10, marginBottom: 22 },
-  featureRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  featureRowCompact: { gap: 11 },
-  featureIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: Colors.primaryFaint, alignItems: 'center', justifyContent: 'center' },
-  featureIconCompact: { width: 32, height: 32, borderRadius: 10 },
-  // Empilha os dois ícones (claro/escuro) exatamente um sobre o outro pra
-  // o crossfade de opacidade não deslocar nada.
-  featureIconGlyph: { position: 'absolute', alignItems: 'center', justifyContent: 'center' },
-  featureText: { fontSize: 15.5, color: Colors.text, fontWeight: '700' },
-  featureTextCompact: { fontSize: 14.5 },
 
   // CTAs do hero/mobile (só "Começar agora" / "Já tenho conta")
   ctaArea: { gap: 10, marginBottom: 22 },
@@ -1373,10 +1351,6 @@ const styles = StyleSheet.create({
   mobileBadge: { marginLeft: 8, backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4 },
   mobileBadgeText: { color: '#fff', fontSize: 13, fontWeight: '700' },
   mobileAvatarLabel: { color: 'rgba(255,255,255,0.85)', fontSize: 13.5, fontWeight: '500' },
-  mobileFeaturesArea: { gap: 18, marginBottom: 28, alignSelf: 'center', alignItems: 'flex-start' },
-  mobileFeatureRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  mobileFeatureIcon: { width: 34, height: 34, borderRadius: 11, backgroundColor: 'rgba(255,255,255,0.12)', alignItems: 'center', justifyContent: 'center' },
-  mobileFeatureText: { color: 'rgba(255,255,255,0.92)', fontSize: 14.5, fontWeight: '600' },
   mobileCtaArea: { gap: 10, marginBottom: 20 },
   ctaMobilePrimary: {
     backgroundColor: '#fff', borderRadius: 14, height: 54,

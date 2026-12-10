@@ -1,0 +1,51 @@
+// Nativo: BlurView faz o desfoque (a View não tem backdrop-filter) e, ao
+// surgir, um reflexo atravessa o vidro uma vez. Refração por mapa de
+// deslocamento e a deformação elástica no toque são só da web
+// (glassBackdrop.web.tsx) — aqui o card não expõe o nó pra deformar.
+
+import { useEffect } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { BlurView } from 'expo-blur';
+import { LinearGradient } from 'expo-linear-gradient';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { useTheme } from './theme';
+
+export function GlassBackdrop({ radius = 14 }: { radius?: number }) {
+  const Colors = useTheme();
+  const reducedMotion = useReducedMotion();
+  const sweep = useSharedValue(reducedMotion ? 1 : 0);
+  useEffect(() => {
+    if (reducedMotion) return;
+    sweep.value = withTiming(1, { duration: 700, easing: Easing.out(Easing.cubic) });
+  }, [sweep, reducedMotion]);
+  const sweepStyle = useAnimatedStyle(() => ({
+    opacity: 1 - sweep.value,
+    transform: [{ translateX: `${-100 + sweep.value * 200}%` }],
+  }));
+  return (
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: radius, overflow: 'hidden' }]}>
+      <BlurView intensity={40} tint={Colors.glass.blurTint} style={StyleSheet.absoluteFill} />
+      <LinearGradient
+        colors={Colors.glass.sheen}
+        locations={[0, 0.45, 1]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 0.9, y: 1 }}
+        style={StyleSheet.absoluteFill}
+      />
+      <Animated.View style={[StyleSheet.absoluteFill, sweepStyle]}>
+        <LinearGradient
+          colors={['rgba(255,255,255,0)', Colors.glass.highlight, 'rgba(255,255,255,0)']}
+          start={{ x: 0, y: 0.3 }}
+          end={{ x: 1, y: 0.7 }}
+          style={StyleSheet.absoluteFill}
+        />
+      </Animated.View>
+    </View>
+  );
+}

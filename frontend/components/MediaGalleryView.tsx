@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Image, FlatList, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Image, FlatList } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette } from '../constants/Colors';
 import { api, GalleryMediaItem } from '../lib/api';
@@ -7,6 +7,7 @@ import { useTheme, useThemedStyles } from '../lib/theme';
 import { useT } from '../lib/i18n';
 import ImageViewerModal from './ImageViewerModal';
 import type { ChatTarget } from './ChatView';
+import { MediaGridSkeleton } from './Skeleton';
 
 const NUM_COLUMNS = 3;
 const GAP = 3;
@@ -60,9 +61,7 @@ export default function MediaGalleryView({
       </View>
 
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={Colors.primary} size="large" />
-        </View>
+        <MediaGridSkeleton columns={NUM_COLUMNS} gap={GAP} />
       ) : media.length === 0 ? (
         <View style={styles.center}>
           <Ionicons name="images-outline" size={40} color={Colors.textTertiary} />

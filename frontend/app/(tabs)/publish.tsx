@@ -24,6 +24,7 @@ import { CATEGORIES, PostCategory } from '../../data/mock';
 import { trackClick } from '../../lib/analytics';
 import { useRateLimitCooldown } from '../../lib/rateLimit';
 import { api, ApiError, ImportantQuota } from '../../lib/api';
+import { invalidateMapPins } from '../../lib/mapPinsCache';
 import { useAuth } from '../../lib/auth';
 import { useTheme, useThemedStyles } from '../../lib/theme';
 import WideLayout from '../../components/WideLayout';
@@ -382,6 +383,7 @@ export default function PublishScreen() {
               }
             : undefined,
       });
+      invalidateMapPins();
       trackClick('publish_post');
       router.replace('/(tabs)');
     } catch (e) {

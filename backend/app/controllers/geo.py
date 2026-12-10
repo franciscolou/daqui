@@ -1,7 +1,10 @@
+from collections.abc import Callable
+
 from fastapi import Depends
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_ad_admin, get_current_user, get_db
+from app.core.rate_limit import rate_limit_on_demand
 from app.models.ad_admin import AdAdmin
 from app.models.user import User
 from app.schemas.geo import (
@@ -17,10 +20,12 @@ from app.services import geo
 
 
 def resolve_neighborhood(
-    payload: ResolveNeighborhoodRequest, db: Session = Depends(get_db)
+    payload: ResolveNeighborhoodRequest,
+    db: Session = Depends(get_db),
+    charge_rate_limit: Callable[[], None] = rate_limit_on_demand("geo"),
 ) -> NeighborhoodResolution:
     # Público: usado no cadastro, antes de existir conta/token.
-    return geo.resolve_neighborhood(payload.latitude, payload.longitude, db)
+    return geo.resolve_neighborhood(payload.latitude, payload.longitude, db, on_miss=charge_rate_limit)
 
 
 def nearby_neighborhoods(payload: NearbyNeighborhoodsRequest) -> list[NearbyNeighborhood]:

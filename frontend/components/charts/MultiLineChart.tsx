@@ -6,6 +6,7 @@ import { useTheme } from '../../lib/theme';
 import { formatCompactNumber, niceTicks, pickLabelIndices } from './chartUtils';
 import { activeLocale } from '../../lib/time';
 import { unzoom } from '../../lib/webZoom';
+import { GlassBackdrop, glassSurface } from '../../lib/glass';
 
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
 
@@ -166,16 +167,13 @@ export default function MultiLineChart({ xLabels, series, height = 220, emptyLab
               left: tooltipLeft,
               top: 4,
               width: tooltipW,
-              backgroundColor: Colors.surfaceElevated,
-              borderWidth: 1,
-              borderColor: Colors.borderLight,
-              borderRadius: 10,
+              ...glassSurface(Colors, 10),
               paddingVertical: 8,
               paddingHorizontal: 10,
               gap: 4,
-              ...Colors.shadow.md,
             }}
           >
+            <GlassBackdrop radius={10} />
             <Text style={{ fontSize: 11, fontWeight: '700', color: Colors.text }}>{xLabels[activeIndex]}</Text>
             {series.map((s) => (
               <View key={s.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>

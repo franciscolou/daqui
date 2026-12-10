@@ -56,7 +56,16 @@ def _preview_text(msg: Message) -> str:
     return ""
 
 
+def mark_delivered(db: Session, user_id: int) -> None:
+    """O app de `user_id` está com dados frescos na mão (websocket ou inbox
+    aberta): tudo que estava pendente pra ele vira "entregue", e cada
+    remetente é acordado pra trocar o ✓ por ✓✓ na hora."""
+    for sender_id in message_dao.mark_delivered(db, user_id):
+        realtime_registry.wake(sender_id, WakeReason.MESSAGES_STATUS)
+
+
 def list_conversations(db: Session, user: User) -> list[ConversationOut]:
+    mark_delivered(db, user.id)
     last_messages = message_dao.get_last_per_conversation(db, user.id)
     muted = mute_service.dm_mute_map(db, user.id)
     result = []
@@ -112,10 +121,13 @@ def unread_count(db: Session, user: User) -> int:
 
 
 def get_thread(db: Session, user: User, other_id: int) -> list[Message]:
+    mark_delivered(db, user.id)
     messages = message_dao.get_thread(db, user.id, other_id)
     if message_dao.mark_thread_read(db, messages, receiver_id=user.id):
         # Sincroniza o contador de não-lidas nos outros dispositivos.
         realtime_registry.wake(user.id, WakeReason.MESSAGES_READ, getattr(user, "current_session_id", None))
+        # E o remetente vê o ✓✓ ficar "lido".
+        realtime_registry.wake(other_id, WakeReason.MESSAGES_STATUS)
     return messages
 
 

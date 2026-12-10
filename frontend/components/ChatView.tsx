@@ -48,6 +48,7 @@ import VideoPlayer from './VideoPlayer';
 import { useT } from '../lib/i18n';
 import { Ad, adsApi } from '../lib/adsApi';
 import { isDesktopBrowser } from '../lib/platform';
+import { ChatSkeleton } from './Skeleton';
 
 const MAX_MESSAGE_MEDIA = 10;
 
@@ -127,6 +128,8 @@ function MessageBubble({
     const now = Date.now();
     if (now - lastTapRef.current < CHAT_DOUBLE_TAP_MS) {
       lastTapRef.current = 0;
+      // Duplo clique na web seleciona a palavra mais próxima — desfaz.
+      if (Platform.OS === 'web') window.getSelection?.()?.removeAllRanges();
       onReply(msg);
     } else {
       lastTapRef.current = now;
@@ -158,7 +161,11 @@ function MessageBubble({
           </TouchableOpacity>
         )}
         <Pressable
-          style={[styles.bubbleTapArea, mine ? styles.bubbleRowMine : styles.bubbleRowTheirs]}
+          style={[
+            styles.bubbleTapArea,
+            mine ? styles.bubbleRowMine : styles.bubbleRowTheirs,
+            showSender && styles.bubbleTapAreaAfterAvatar,
+          ]}
           onPress={handlePress}
           onHoverIn={() => setHovered(true)}
           onHoverOut={() => setHovered(false)}
@@ -254,6 +261,12 @@ function MessageBubble({
             ]}
           >
             {formatMessageTime(msg.createdAt)}
+            {mine && (
+              <>
+                {' '}
+                <MessageStatusIcon status={msg.status} onBubble={!hasRich} />
+              </>
+            )}
           </Text>
         </View>
         {!mine && (
@@ -269,6 +282,31 @@ function MessageBubble({
         </Pressable>
       </View>
     </Animated.View>
+  );
+}
+
+// ✓ / ✓✓ ao lado do horário das minhas mensagens (ver lib/api.ts::MessageStatus).
+const STATUS_ICONS = {
+  sending: 'time-outline',
+  sent: 'checkmark',
+  delivered: 'checkmark-done',
+  read: 'checkmark-done',
+} as const;
+
+function MessageStatusIcon({ status, onBubble }: { status: ChatMessage['status']; onBubble: boolean }) {
+  const Colors = useTheme();
+  const { t } = useT();
+  const color =
+    status === 'read'
+      ? onBubble ? Colors.readReceiptOnBubble : Colors.readReceipt
+      : onBubble ? 'rgba(255,255,255,0.7)' : Colors.textTertiary;
+  return (
+    <Ionicons
+      name={STATUS_ICONS[status]}
+      size={status === 'sending' ? 11 : 13}
+      color={color}
+      accessibilityLabel={t(`messages.chat.status.${status}`)}
+    />
   );
 }
 
@@ -321,7 +359,7 @@ function TypingBubble({
 
   return (
     <Animated.View style={wrapStyle}>
-      <View style={[styles.bubbleRow, styles.bubbleRowTheirs]}>
+      <View style={[styles.bubbleRow, styles.bubbleRowTheirs, styles.bubbleRowPadded]}>
         {showAvatar &&
           (avatar ? (
             <Image source={{ uri: avatar }} style={styles.senderAvatar} />
@@ -353,8 +391,14 @@ export default function ChatView({
   const isDesktopWeb = isDesktopBrowser();
   const { kind, id } = target;
   const { user: me } = useAuth();
-  const { subscribeMessages, refreshUnreadCounts, typingDmUserIds, typingGroupUserIds, pingTyping } =
-    useRealtime();
+  const {
+    subscribeMessages,
+    subscribeMessageStatus,
+    refreshUnreadCounts,
+    typingDmUserIds,
+    typingGroupUserIds,
+    pingTyping,
+  } = useRealtime();
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
 
@@ -385,6 +429,9 @@ export default function ChatView({
   const listRef = useRef<FlatList<ChatItem>>(null);
   const didScrollRef = useRef(false);
   const messagesRef = useRef<ChatMessage[]>([]);
+  // id real → id provisório ("pending-…") com que o balão nasceu: a lista
+  // continua usando a chave provisória e o balão não remonta.
+  const localKeys = useRef(new Map<string, string>());
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
@@ -445,7 +492,9 @@ export default function ChatView({
         kind === 'dm' ? await api.getThread(id) : await api.getGroupThread(id);
       const existingIds = new Set(messagesRef.current.map((m) => m.id));
       const freshIds = thread.filter((m) => !existingIds.has(m.id)).map((m) => m.id);
-      setMessages(thread);
+      // Mensagens minhas ainda indo pro servidor continuam no fim da lista.
+      const pending = messagesRef.current.filter((m) => m.status === 'sending');
+      setMessages([...thread, ...pending]);
       animateEntrance(freshIds);
       // idem: essa mensagem nova já foi marcada como lida no servidor (a
       // thread está aberta), então o selo global pode ser atualizado agora.
@@ -464,6 +513,13 @@ export default function ChatView({
         if (isForThisThread) refreshQuiet();
       }),
     [subscribeMessages, kind, id, refreshQuiet],
+  );
+
+  // ✓ → ✓✓ (entregue/lida) nas minhas mensagens desta conversa (no grupo,
+  // quando chegou a / foi lida por todos).
+  useEffect(
+    () => subscribeMessageStatus(() => refreshQuiet()),
+    [subscribeMessageStatus, refreshQuiet],
   );
 
   const addMediaAssets = useCallback(async (assets: {
@@ -588,23 +644,53 @@ export default function ChatView({
     setInputHeight(CHAT_INPUT_MIN_HEIGHT);
     setReplyingTo(null);
     setMediaDrafts([]);
+    // Aparece na hora com o relógio ("enviando") e é trocada pela mensagem
+    // real quando o servidor responde — mesma chave na lista (localKeys),
+    // pra não remontar o balão.
+    const tempId = `pending-${Date.now()}`;
+    if (me) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: tempId,
+          content,
+          media,
+          read: false,
+          status: 'sending',
+          createdAt: new Date().toISOString(),
+          sender: me,
+          replyTo: replyingTo
+            ? { id: replyingTo.id, content: replyingTo.content, sender: replyingTo.sender }
+            : undefined,
+        },
+      ]);
+      animateEntrance([tempId]);
+    }
     try {
       const msg =
         kind === 'dm'
           ? await api.sendMessage(id, content, undefined, replyToId, undefined, undefined, undefined, undefined, media)
           : await api.sendGroupMessage(id, content, replyToId, undefined, undefined, media);
       trackClick(kind === 'dm' ? 'send_message' : 'send_group_message');
-      setMessages((prev) => [...prev, msg]);
-      animateEntrance([msg.id]);
+      localKeys.current.set(msg.id, tempId);
+      setMessages((prev) => {
+        // Um refresh pelo websocket pode ter trazido a real antes da resposta.
+        if (prev.some((m) => m.id === msg.id)) return prev.filter((m) => m.id !== tempId);
+        return prev.some((m) => m.id === tempId)
+          ? prev.map((m) => (m.id === tempId ? msg : m))
+          : [...prev, msg];
+      });
+      if (!me) animateEntrance([msg.id]);
       onActivity?.();
     } catch {
+      setMessages((prev) => prev.filter((m) => m.id !== tempId));
       setInput(content);
       setReplyingTo(replyingTo ?? null);
       setMediaDrafts(mediaDrafts);
     } finally {
       setSending(false);
     }
-  }, [input, id, kind, sending, onActivity, animateEntrance, replyingTo, mediaDrafts]);
+  }, [input, id, kind, sending, onActivity, animateEntrance, replyingTo, mediaDrafts, me]);
 
   // Na web, o scrollHeight de um textarea nunca fica menor que a altura já
   // aplicada via CSS — por isso, para encolher ao apagar texto, é preciso
@@ -782,9 +868,7 @@ export default function ChatView({
       </View>
 
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={Colors.primary} size="large" />
-        </View>
+        <ChatSkeleton />
       ) : (
         <KeyboardAvoidingView
           style={styles.flex}
@@ -796,7 +880,11 @@ export default function ChatView({
             data={data}
             inverted
             keyExtractor={(item) =>
-              item.type === 'divider' ? item.id : item.type === 'typing' ? 'typing-indicator' : item.msg.id
+              item.type === 'divider'
+                ? item.id
+                : item.type === 'typing'
+                ? 'typing-indicator'
+                : localKeys.current.get(item.msg.id) ?? item.msg.id
             }
             contentContainerStyle={styles.list}
             showsVerticalScrollIndicator={false}
@@ -1035,7 +1123,10 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   headerAvatarGroup: { backgroundColor: Colors.primaryLight, alignItems: 'center', justifyContent: 'center' },
   headerName: { fontSize: 15, fontWeight: '700', color: Colors.text },
   headerSub: { fontSize: 12, color: Colors.primary, fontWeight: '600', marginTop: 1 },
-  list: { padding: 14, gap: 8, flexGrow: 1 },
+  // Sem gap/padding horizontal: cada linha de mensagem cobre a largura toda
+  // e metade do espaço até as vizinhas (bubbleRow), pra o duplo toque no
+  // fundo da conversa, na altura de uma mensagem, responder a ela.
+  list: { paddingVertical: 10, flexGrow: 1 },
   dayDivider: { alignItems: 'center', paddingVertical: 6 },
   dayDividerText: {
     fontSize: 11,
@@ -1048,9 +1139,15 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     paddingVertical: 4,
   },
   bubbleRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 6 },
+  // Linha que não é de mensagem (ex.: "digitando"): mesma folga das outras.
+  bubbleRowPadded: { paddingHorizontal: 14, paddingVertical: 4 },
   bubbleRowMine: { justifyContent: 'flex-end' },
   bubbleRowTheirs: { justifyContent: 'flex-start' },
-  bubbleTapArea: { flex: 1, flexDirection: 'row' },
+  // alignSelf stretch: a área de toque ocupa a altura da linha inteira (com
+  // a folga vertical), não só a do balão.
+  bubbleTapArea: { flex: 1, flexDirection: 'row', alignSelf: 'stretch', alignItems: 'flex-end', paddingHorizontal: 14, paddingVertical: 4 },
+  // Com avatar (grupo), a folga da esquerda fica com ele.
+  bubbleTapAreaAfterAvatar: { paddingLeft: 0 },
   // Botão de responder: aparece ao lado de qualquer balão (inclusive os
   // próprios) — alternativa visível ao duplo toque, que sozinho não é óbvio.
   replyIconBtn: { alignSelf: 'center', padding: 6, borderRadius: 12, marginHorizontal: 2 },
@@ -1059,7 +1156,7 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   replyIconBtnHidden: { opacity: 0 },
   // bubbleRow usa alignItems:"flex-end" (não stretch), então já fica do
   // tamanho do conteúdo — só falta o borderRadius pro hover não vazar quadrado.
-  senderAvatarBtn: { borderRadius: 9 },
+  senderAvatarBtn: { borderRadius: 9, marginLeft: 14, marginBottom: 4 },
   senderAvatar: { width: 28, height: 28, borderRadius: 9, backgroundColor: Colors.border },
   bubble: { maxWidth: '78%', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 8 },
   replyQuote: {

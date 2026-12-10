@@ -198,6 +198,7 @@ def delete_group(db: Session, user: User, group_id: int) -> None:
 
 # ── Descoberta / conversas ────────────────────────────────────────────
 def list_conversations(db: Session, user: User) -> list[GroupConversationOut]:
+    mark_delivered(db, user.id)
     muted = mute_service.group_mute_map(db, user.id)
     result: list[GroupConversationOut] = []
     for group in group_dao.list_user_groups(db, user.id):
@@ -369,10 +370,53 @@ def get_thread(db: Session, user: User, group_id: int) -> list[GroupMessageOut]:
     group = _require_group(db, group_id)
     member = _require_membership(db, group, user)
     messages = group_dao.get_messages(db, group.id)
-    if messages and group_dao.mark_read(db, member, messages[-1].id):
-        # Sincroniza o contador de não-lidas nos outros dispositivos.
-        realtime_registry.wake(user.id, WakeReason.MESSAGES_READ, getattr(user, "current_session_id", None))
-    return [GroupMessageOut.model_validate(m) for m in messages]
+    if messages:
+        before = member.last_read_message_id or 0
+        mark_delivered(db, user.id)
+        if group_dao.mark_read(db, member, messages[-1].id):
+            # Sincroniza o contador de não-lidas nos outros dispositivos...
+            realtime_registry.wake(user.id, WakeReason.MESSAGES_READ, getattr(user, "current_session_id", None))
+            # ...e quem mandou o que acabei de ler pode virar "lida por todos".
+            for sender_id in group_dao.senders_between(db, group.id, before, messages[-1].id, user.id):
+                realtime_registry.wake(sender_id, WakeReason.MESSAGES_STATUS)
+    return _with_status(db, group.id, user.id, messages)
+
+
+def mark_delivered(db: Session, user_id: int) -> None:
+    """Mesmo papel de services/message.py::mark_delivered, pros grupos."""
+    for sender_id in group_dao.mark_delivered(db, user_id):
+        realtime_registry.wake(sender_id, WakeReason.MESSAGES_STATUS)
+
+
+def _with_status(db: Session, group_id: int, user_id: int, messages: list) -> list[GroupMessageOut]:
+    """Status das MINHAS mensagens: entregue/lida quando todo membro que já
+    estava no grupo quando ela foi enviada (quem entrou depois não conta)
+    passou dela no ponteiro de entrega/leitura."""
+    others = [m for m in group_dao.list_members(db, group_id) if m.user_id != user_id]
+    out = []
+    for msg in messages:
+        item = GroupMessageOut.model_validate(msg)
+        if msg.sender_id == user_id:
+            audience = [m for m in others if _joined_before(m, msg)]
+            if audience and all((m.last_read_message_id or 0) >= msg.id for m in audience):
+                item.status = "read"
+            elif audience and all((m.last_delivered_message_id or 0) >= msg.id for m in audience):
+                item.status = "delivered"
+            else:
+                item.status = "sent"
+        out.append(item)
+    return out
+
+
+def _joined_before(member, msg) -> bool:
+    joined, sent = member.joined_at, msg.created_at
+    if joined is None or sent is None:
+        return True
+    if joined.tzinfo is None:
+        joined = joined.replace(tzinfo=sent.tzinfo)
+    if sent.tzinfo is None:
+        sent = sent.replace(tzinfo=joined.tzinfo)
+    return joined <= sent
 
 
 def send_message(
@@ -427,7 +471,9 @@ def send_message(
             data={"type": "group", "groupId": group.id, "publicId": group.public_id},
         )
 
-    return GroupMessageOut.model_validate(msg)
+    out = GroupMessageOut.model_validate(msg)
+    out.status = "sent"
+    return out
 
 
 def upload_media(db: Session, user: User, group_id: int, base_url: str, file: UploadFile) -> AttachmentItem:

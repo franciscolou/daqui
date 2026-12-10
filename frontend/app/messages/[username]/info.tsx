@@ -4,7 +4,6 @@ import {
   StyleSheet,
   TouchableOpacity,
   Image,
-  ActivityIndicator,
   ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -20,6 +19,7 @@ import FeedLayout from '../../../components/FeedLayout';
 import ImageViewerModal from '../../../components/ImageViewerModal';
 import NotificationMuteRow from '../../../components/NotificationMuteRow';
 import VerifiedBadge from '../../../components/VerifiedBadge';
+import { ListRowSkeleton } from '../../../components/Skeleton';
 
 // Configurações da conversa (DM) — mesmo papel do "Informações do grupo"
 // (app/groups/[id]/info.tsx), só que para uma conversa individual: aberta ao
@@ -63,9 +63,7 @@ export default function DmInfoScreen() {
       </View>
 
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={Colors.primary} size="large" />
-        </View>
+        <ListRowSkeleton count={6} />
       ) : !other || !username ? (
         <View style={styles.center}>
           <Text style={styles.emptyDesc}>{t('conversationInfo.notFound')}</Text>

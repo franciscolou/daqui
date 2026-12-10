@@ -5,7 +5,6 @@ import {
   FlatList,
   TouchableOpacity,
   Image,
-  ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
@@ -18,6 +17,7 @@ import { useT } from '../../lib/i18n';
 import { goBack } from '../../lib/navigation';
 import { useTheme, useThemedStyles } from '../../lib/theme';
 import FeedLayout from '../../components/FeedLayout';
+import { ListRowSkeleton } from '../../components/Skeleton';
 
 export default function NeighborsScreen() {
   const { user } = useAuth();
@@ -93,7 +93,7 @@ export default function NeighborsScreen() {
         }
         ListEmptyComponent={
           loading ? (
-            <ActivityIndicator color={Colors.primary} style={styles.loader} />
+            <ListRowSkeleton count={8} />
           ) : (
             <View style={styles.empty}>
               <Ionicons name="people-outline" size={48} color={Colors.textTertiary} />

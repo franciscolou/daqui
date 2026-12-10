@@ -81,6 +81,7 @@ class MessageOut(BaseModel):
     media_type: MediaType | None = None
     media: list[AttachmentItem] | None = None
     read: bool
+    delivered_at: datetime | None = None
     created_at: datetime
     sender: UserPublic
     shared_post: SharedPostOut | None = None

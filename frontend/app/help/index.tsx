@@ -21,6 +21,7 @@ import { formatDate } from '../../lib/time';
 import FeedLayout from '../../components/FeedLayout';
 import AttachmentPicker, { AttachmentDraft } from '../../components/AttachmentPicker';
 import ImageViewerModal, { MediaItem } from '../../components/ImageViewerModal';
+import { ListRowSkeleton } from '../../components/Skeleton';
 
 type SectionKey = 'how' | 'faq' | 'tickets';
 
@@ -288,8 +289,8 @@ function TicketsSection() {
 
   if (loading) {
     return (
-      <View style={styles.center}>
-        <ActivityIndicator color={Colors.primary} />
+      <View>
+        <ListRowSkeleton count={4} avatar="square" trailing />
       </View>
     );
   }

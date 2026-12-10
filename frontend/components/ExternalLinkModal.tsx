@@ -5,6 +5,7 @@ import { Palette } from '../constants/Colors';
 import { getItem, setItem } from '../lib/storage';
 import { useTheme, useThemedStyles } from '../lib/theme';
 import { useT } from '../lib/i18n';
+import { GlassBackdrop, glassSurface } from '../lib/glass';
 
 const SKIP_EXTERNAL_LINK_WARNING_KEY = 'daqui.skipExternalLinkWarning';
 
@@ -48,7 +49,8 @@ export default function ExternalLinkModal({
   return (
     <Modal visible={!!url} transparent animationType="fade" onRequestClose={close}>
       <Pressable style={styles.overlay} onPress={close} tabIndex={-1}>
-        <Pressable style={styles.card} onPress={() => {}} tabIndex={-1}>
+        <Pressable style={[styles.card, glassSurface(Colors, 18)]} onPress={() => {}} tabIndex={-1}>
+          <GlassBackdrop radius={18} />
           <View style={styles.iconWrap}>
             <Ionicons name="warning-outline" size={28} color={Colors.warning} />
           </View>
@@ -98,10 +100,6 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     maxWidth: 420,
     padding: 22,
     borderRadius: 18,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    ...Colors.shadow.lg,
   },
   iconWrap: {
     width: 52,

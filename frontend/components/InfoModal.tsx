@@ -3,6 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Palette } from '../constants/Colors';
 import { useTheme, useThemedStyles } from '../lib/theme';
 import { useT } from '../lib/i18n';
+import { GlassBackdrop, glassSurface } from '../lib/glass';
 
 type Variant = 'info' | 'danger';
 
@@ -39,7 +40,8 @@ export default function InfoModal({
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.overlay}>
-        <View style={styles.card}>
+        <View style={[styles.card, glassSurface(Colors, 20)]}>
+          <GlassBackdrop radius={20} />
           <View style={[styles.iconBox, { backgroundColor: color + '18' }]}>
             <Ionicons name={VARIANT_ICON[variant]} size={26} color={color} />
           </View>
@@ -65,11 +67,9 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 380,
-    backgroundColor: Colors.surface,
     borderRadius: 20,
     padding: 22,
     alignItems: 'center',
-    ...Colors.shadow.lg,
   },
   iconBox: {
     width: 52,

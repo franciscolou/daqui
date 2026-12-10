@@ -58,6 +58,43 @@ export const TYPING_INDICATOR_TTL_MS = 4000;
 // menor que o TTL acima, pra manter o indicador vivo enquanto digita.
 export const TYPING_PING_INTERVAL_MS = 2000;
 
+// ── Carregamento (ver components/Skeleton.tsx) ───────────────────────
+// Meio ciclo do pulso dos blocos de skeleton (claro → escuro).
+export const SKELETON_PULSE_MS = 850;
+
+// ── Liquid glass (ver lib/glassBackdrop.web.tsx) ─────────────────────
+// Refração = deslocamento (px) do que está atrás (feDisplacementMap). Em
+// repouso, ao surgir (começa forte e "assenta") e enquanto pressionado.
+export const LIQUID_GLASS_REFRACTION = 30;
+export const LIQUID_GLASS_REFRACTION_APPEAR = 90;
+export const LIQUID_GLASS_REFRACTION_PRESS = 55;
+// Largura máx. (px) da faixa de lente junto à borda — em card baixo vira
+// quase a altura toda (até 45% do menor lado).
+export const LIQUID_GLASS_BEZEL = 40;
+// Lupa suave no miolo (fração do deslocamento máximo): o vidro "engorda" o
+// que está atrás, além de dobrar na borda.
+export const LIQUID_GLASS_MAGNIFY = 0.22;
+// Ondulação líquida (turbulência, px): ao surgir assenta de forte a zero;
+// um toque dá um "chacoalhão"; arrastar ondula conforme a velocidade.
+export const LIQUID_GLASS_WOBBLE_APPEAR = 36;
+export const LIQUID_GLASS_WOBBLE_PRESS = 14;
+// Desfoque (px) antes da refração — vidro "líquido" é mais limpo que o fosco.
+export const LIQUID_GLASS_BLUR = 4;
+// Aberração cromática: o azul desloca esta fração a menos que o vermelho.
+export const LIQUID_GLASS_DISPERSION = 0.12;
+// Mola dos efeitos (rigidez/amortecimento): baixo amortecimento = "gel".
+export const LIQUID_GLASS_SPRING_STIFFNESS = 320;
+export const LIQUID_GLASS_SPRING_DAMPING = 16;
+// Toque: cresce um pouco. Arrastar: segue o ponteiro e estica em cada eixo
+// como elástico (assintótico — nunca passa do teto, por mais longe que vá;
+// mesma resposta em card alto ou baixo, ver rubberBand()).
+export const LIQUID_GLASS_PRESS_SCALE = 1.03;
+export const LIQUID_GLASS_DRAG_MAX_PX = 10;
+export const LIQUID_GLASS_DRAG_STRETCH = 0.06;
+export const LIQUID_GLASS_DRAG_REF_PX = 140;
+// Escala inicial ao surgir (mola até 1, com overshoot).
+export const LIQUID_GLASS_APPEAR_SCALE = 0.9;
+
 // ── Feed ──────────────────────────────────────────────────────────────
 export const FEED_PAGE_SIZE = 20;
 
@@ -98,6 +135,26 @@ export const MAP_DETAIL_EXPAND_MS = 280;
 // Rolagem repassada da faixa à direita do mapa (desktop): fração da
 // distância restante percorrida a cada quadro (maior = mais seco).
 export const MAP_WHEEL_SMOOTHING = 0.18;
+// Cache dos pins do recorte (ver lib/mapPinsCache.ts): cada busca pede uma
+// área maior que a visível (esta fração da largura/altura a mais de cada
+// lado), e pans/zooms que caem dentro dela são servidos da memória por até
+// MAP_PINS_CACHE_TTL_MS, sem nova requisição.
+export const MAP_PINS_PREFETCH_PADDING = 0.5;
+export const MAP_PINS_CACHE_TTL_MS = 60_000;
+// Espelho de MAP_BOUNDS_LIMIT (backend/app/core/config.py): resposta com
+// esse tanto de pins pode ter sido cortada, então a área não vira cache.
+export const MAP_PINS_SERVER_LIMIT = 300;
+// Bairro do centro do mapa (subtítulo): casas decimais da chave do cache
+// local (3 ≈ 110 m) e espera depois do pan antes de resolver.
+export const MAP_NEIGHBORHOOD_CACHE_PRECISION = 3;
+export const MAP_NEIGHBORHOOD_RESOLVE_DELAY_MS = 600;
+// Câmera "em órbita" ao selecionar um post na tela cheia (ver
+// components/leafletHtml.ts::startOrbit): inclinação (graus, máx. 60 no
+// MapLibre), giro lento contínuo enquanto o pin segue selecionado, e quanto
+// dura a volta à visão ortogonal (rolar a roda ou desmarcar).
+export const MAP_ORBIT_PITCH = 55;
+export const MAP_ORBIT_DEGREES_PER_SECOND = 2.5;
+export const MAP_ORBIT_RESET_MS = 700;
 
 // ── Eventos (ver components/EventTypeSelect.tsx) ─────────────────────
 // Mesmos limites de backend/app/core/config.py (EVENT_TYPE_*).

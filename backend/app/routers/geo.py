@@ -6,7 +6,7 @@ from app.schemas.geo import GeocodeResult, NearbyNeighborhood, NeighborhoodResol
 
 router = APIRouter(prefix="/geo", tags=["geo"])
 
-router.post("/resolve",  response_model=NeighborhoodResolution, dependencies=[rate_limit("geo")])(geo.resolve_neighborhood)
+router.post("/resolve",  response_model=NeighborhoodResolution)(geo.resolve_neighborhood)
 router.post("/nearby",   response_model=list[NearbyNeighborhood], dependencies=[rate_limit("geo")])(geo.nearby_neighborhoods)
 router.post("/geocode",  response_model=GeocodeResult, dependencies=[rate_limit("geo")])(geo.geocode)
 router.post("/search",   response_model=list[GeocodeResult], dependencies=[rate_limit("geo")])(geo.search_address)

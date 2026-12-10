@@ -1,4 +1,6 @@
-from sqlalchemy import and_, desc, func, or_
+from datetime import datetime, timezone
+
+from sqlalchemy import and_, desc, func, or_, update
 from sqlalchemy.orm import Session
 
 from app.models.message import Message
@@ -72,14 +74,29 @@ def get_media_thread(db: Session, user_id: int, other_id: int) -> list[Message]:
 
 
 def mark_thread_read(db: Session, messages: list[Message], receiver_id: int) -> bool:
-    """Marca como lidas as mensagens recebidas; True se alguma mudou."""
+    """Marca como lidas (e entregues) as mensagens recebidas; True se alguma mudou."""
     changed = False
+    now = datetime.now(timezone.utc)
     for m in messages:
         if m.receiver_id == receiver_id and not m.read:
             m.read = True
+            m.delivered_at = m.delivered_at or now
             changed = True
     db.commit()
     return changed
+
+
+def mark_delivered(db: Session, receiver_id: int) -> set[int]:
+    """Marca como entregue tudo que ainda não tinha chegado a `receiver_id`;
+    devolve os remetentes afetados (pra avisar cada um em tempo real)."""
+    rows = db.execute(
+        update(Message)
+        .where(Message.receiver_id == receiver_id, Message.delivered_at.is_(None))
+        .values(delivered_at=datetime.now(timezone.utc))
+        .returning(Message.sender_id)
+    ).all()
+    db.commit()
+    return {r[0] for r in rows}
 
 
 def count_unread(db: Session, from_user_id: int, to_user_id: int) -> int:

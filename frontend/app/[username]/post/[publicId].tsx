@@ -52,6 +52,7 @@ import SharedAdPreview from '../../../components/SharedAdPreview';
 import MentionInput from '../../../components/MentionInput';
 import MentionText from '../../../components/MentionText';
 import LikersModal from '../../../components/LikersModal';
+import { PostDetailSkeleton } from '../../../components/Skeleton';
 
 // react-native-web repassa onMouseEnter/onMouseLeave pro elemento, mas os
 // tipos de View (focados no nativo) não os declaram (mesmo padrão de HoverTime.tsx).
@@ -800,9 +801,7 @@ export default function PostDetailScreen() {
       </View>
 
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={Colors.primary} />
-        </View>
+        <PostDetailSkeleton />
       ) : !post ? (
         <View style={styles.center}>
           <Ionicons name="alert-circle-outline" size={32} color={Colors.textTertiary} />

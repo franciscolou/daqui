@@ -26,6 +26,9 @@ export interface LeafletMapProps extends LeafletHtmlOptions {
   onSelectStack?: (ids: string[]) => void;
   // Move a câmera sem recriar o mapa (preserva pins/estado) — ver MapFlyTo.
   flyTo?: MapFlyTo | null;
+  // Enquanto true, um `flyTo` com `orbit` deixa a câmera inclinada girando
+  // em volta do pin; ao virar false (seleção desfeita) volta ao ortogonal.
+  orbiting?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -36,6 +39,7 @@ export default function LeafletMap({
   onBoundsChange,
   onSelectStack,
   flyTo,
+  orbiting,
   style,
   ...options
 }: LeafletMapProps) {
@@ -82,6 +86,14 @@ export default function LeafletMap({
       `window.daquiFlyTo && window.daquiFlyTo(${JSON.stringify(flyTo)}); true;`,
     );
   }, [flyTo]);
+
+  const wasOrbiting = useRef(false);
+  useEffect(() => {
+    if (wasOrbiting.current && !orbiting) {
+      webviewRef.current?.injectJavaScript('window.daquiSetOrbit && window.daquiSetOrbit(false); true;');
+    }
+    wasOrbiting.current = !!orbiting;
+  }, [orbiting]);
 
   return (
     <WebView

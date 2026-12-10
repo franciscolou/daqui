@@ -42,6 +42,7 @@ import MobileMenu from '../../components/MobileMenu';
 import ChatView, { ChatTarget } from '../../components/ChatView';
 import { CONTENT_MAX_W } from '../../components/WideLayout';
 import { useT } from '../../lib/i18n';
+import { ListRowSkeleton } from '../../components/Skeleton';
 
 const LEFT_W = 220;
 const MIDDLE_W = 360;
@@ -335,7 +336,7 @@ export default function MessagesScreen() {
           }
           ListEmptyComponent={
             loading ? (
-              <ActivityIndicator color={Colors.primary} style={styles.loader} />
+              <ListRowSkeleton trailing />
             ) : searching ? null : (
               <View style={styles.empty}>
                 <Ionicons name="chatbubbles-outline" size={48} color={Colors.textTertiary} />
@@ -516,7 +517,7 @@ function DiscoverList({
     setJoining(null);
   };
 
-  if (loading) return <ActivityIndicator color={Colors.primary} style={styles.loader} />;
+  if (loading) return <ListRowSkeleton avatar="square" />;
   if (groups.length === 0) {
     return (
       <View style={styles.empty}>
@@ -570,7 +571,7 @@ function MessageSearchResults({
   const { t } = useT();
   const styles = useThemedStyles(makeStyles);
   const Colors = useTheme();
-  if (loading) return <ActivityIndicator color={Colors.primary} style={styles.loader} />;
+  if (loading) return <ListRowSkeleton avatar="square" />;
   if (results.length === 0) {
     return nothingElse ? (
       <View style={styles.empty}>

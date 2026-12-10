@@ -17,6 +17,7 @@ import { useTheme, useThemedStyles } from '../lib/theme';
 import { api, ReportTargetType } from '../lib/api';
 import AttachmentPicker, { AttachmentDraft } from './AttachmentPicker';
 import { useT } from '../lib/i18n';
+import { GlassBackdrop, glassSurface } from '../lib/glass';
 
 const REASONS: Record<ReportTargetType, string[]> = {
   post: [
@@ -85,7 +86,8 @@ export default function ReportModal({ visible, onClose, targetType, targetId }: 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={close}>
       <Pressable style={styles.overlay} onPress={close} tabIndex={-1}>
-        <Pressable style={styles.card} onPress={() => {}} tabIndex={-1}>
+        <Pressable style={[styles.card, glassSurface(Colors, 20)]} onPress={() => {}} tabIndex={-1}>
+          <GlassBackdrop radius={20} />
           <View style={styles.header}>
             <Text style={styles.headerTitle}>{t(`report.titles.${targetType}`)}</Text>
             <TouchableOpacity onPress={close} hitSlop={8}>
@@ -188,10 +190,8 @@ const makeStyles = (Colors: Palette) =>
       width: '100%',
       maxWidth: 440,
       maxHeight: '85%',
-      backgroundColor: Colors.surface,
       borderRadius: 20,
       padding: 18,
-      ...Colors.shadow.lg,
     },
     header: {
       flexDirection: 'row',

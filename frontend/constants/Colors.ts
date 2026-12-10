@@ -11,6 +11,10 @@ const brand = {
   warning: '#F59E0B',
   error: '#EF4444',
   info: '#3B82F6',
+  // ✓✓ "lida" (ver ChatView::MessageStatusIcon): sobre o balão verde da
+  // própria mensagem precisa de um azul claro pra contrastar.
+  readReceipt: '#3B82F6',
+  readReceiptOnBubble: '#7DD3FC',
 
   gradient: {
     primary: ['#22C55E', '#16A34A'] as const,
@@ -44,6 +48,8 @@ export const lightColors = {
   background: '#F8FAFC',
   surface: '#FFFFFF',
   surfaceElevated: '#FFFFFF',
+  // Blocos de carregamento (components/Skeleton.tsx).
+  skeleton: '#E2E8F0',
   border: '#CBD5E1',
   borderLight: '#DCE3EC',
 
@@ -60,6 +66,22 @@ export const lightColors = {
   textSecondary: '#475569',
   textTertiary: '#64748B',
   textInverse: '#FFFFFF',
+
+  // Material "liquid glass" de popovers, menus, tooltips e diálogos animados
+  // (ver lib/glass.tsx): fundo translúcido + desfoque do que está atrás,
+  // aro claro e um brilho na borda de cima, como vidro curvo.
+  glass: {
+    fill: 'rgba(255,255,255,0.26)',
+    // Nativo sem backdrop-filter na View: o BlurView faz o desfoque e este
+    // tom vai por cima, mais leve.
+    fillNative: 'rgba(255,255,255,0.38)',
+    border: 'rgba(255,255,255,0.75)',
+    edge: 'rgba(15,23,42,0.08)',
+    highlight: 'rgba(255,255,255,0.95)',
+    sheen: ['rgba(255,255,255,0.55)', 'rgba(255,255,255,0.08)', 'rgba(255,255,255,0)'] as readonly [string, string, string],
+    shadow: '0px 18px 40px rgba(15,23,42,0.16), 0px 2px 8px rgba(15,23,42,0.08)',
+    blurTint: 'light' as 'light' | 'dark',
+  },
 
   shadow: {
     sm: { boxShadow: '0px 1px 4px rgba(0,0,0,0.06)' },
@@ -78,6 +100,7 @@ export const darkColors: typeof lightColors = {
   background: '#0B1220',
   surface: '#111A2E',
   surfaceElevated: '#1B2740',
+  skeleton: '#1F2B44',
   border: '#243049',
   borderLight: '#1A2336',
 
@@ -94,6 +117,17 @@ export const darkColors: typeof lightColors = {
   textSecondary: '#9FB0C3',
   textTertiary: '#8697AD',
   textInverse: '#0B1220',
+
+  glass: {
+    fill: 'rgba(22,32,54,0.40)',
+    fillNative: 'rgba(22,32,54,0.40)',
+    border: 'rgba(255,255,255,0.16)',
+    edge: 'rgba(0,0,0,0.35)',
+    highlight: 'rgba(255,255,255,0.22)',
+    sheen: ['rgba(255,255,255,0.14)', 'rgba(255,255,255,0.03)', 'rgba(255,255,255,0)'] as readonly [string, string, string],
+    shadow: '0px 18px 44px rgba(0,0,0,0.55), 0px 2px 8px rgba(0,0,0,0.35)',
+    blurTint: 'dark' as 'light' | 'dark',
+  },
 
   shadow: {
     sm: { boxShadow: '0px 1px 4px rgba(0,0,0,0.40)' },

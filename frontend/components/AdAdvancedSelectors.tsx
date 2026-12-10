@@ -8,6 +8,7 @@ import { useTheme, useThemedStyles } from '../lib/theme';
 import InfoTooltip from './InfoTooltip';
 import { useT } from '../lib/i18n';
 import { activeLocale } from '../lib/time';
+import { GlassBackdrop, glassSurface } from '../lib/glass';
 
 export interface AdAdvancedSelectorValue {
   categories: string[];
@@ -253,7 +254,8 @@ export default function AdAdvancedSelectors({ value, onChange, minDate, maxDate 
 
       <Modal visible={calendarOpen} transparent animationType="fade" onRequestClose={() => setCalendarOpen(false)}>
         <Pressable nativeID="ad-calendar-no-hover" style={styles.overlay} onPress={() => setCalendarOpen(false)}>
-          <Pressable style={styles.modalCard} onPress={() => {}}>
+          <Pressable style={[styles.modalCard, glassSurface(Colors, 16)]} onPress={() => {}}>
+            <GlassBackdrop radius={16} />
             <View style={styles.modalHeader}>
               <View>
                 <Text style={styles.modalTitle}>{t('ads.advanced.specialDates')}</Text>
@@ -328,7 +330,7 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   dateChip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 999, backgroundColor: Colors.primaryFaint, borderWidth: 1, borderColor: Colors.primary },
   dateText: { fontSize: 12, fontWeight: '700', color: Colors.primary },
   overlay: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 16, backgroundColor: 'rgba(0,0,0,0.48)' },
-  modalCard: { width: '100%', maxWidth: 440, maxHeight: '90%', padding: 16, borderRadius: 16, backgroundColor: Colors.surface, ...Colors.shadow.lg },
+  modalCard: { width: '100%', maxWidth: 440, maxHeight: '90%', padding: 16, borderRadius: 16 },
   modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
   modalTitle: { fontSize: 17, fontWeight: '800', color: Colors.text },
   modalSubtitle: { marginTop: 2, fontSize: 12, color: Colors.textSecondary },

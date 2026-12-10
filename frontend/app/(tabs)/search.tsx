@@ -31,6 +31,7 @@ import PostCard from '../../components/PostCard';
 import LeftSidebar from '../../components/LeftSidebar';
 import RightSidebar from '../../components/RightSidebar';
 import AdSearchPoster from '../../components/AdSearchPoster';
+import { ListRowSkeleton, PostCardSkeleton } from '../../components/Skeleton';
 
 export default function SearchScreen() {
   const { width } = useWindowDimensions();
@@ -267,9 +268,11 @@ export default function SearchScreen() {
 
       {/* Results */}
       {loading ? (
-        <View style={styles.state}>
-          <ActivityIndicator color={Colors.primary} />
-        </View>
+        // Resultado mistura pessoas e posts — algumas linhas e um card.
+        <>
+          {showUsers && <ListRowSkeleton count={3} />}
+          {showPosts && <PostCardSkeleton count={2} />}
+        </>
       ) : !query.trim() ? (
         <>
           <View style={styles.state}>

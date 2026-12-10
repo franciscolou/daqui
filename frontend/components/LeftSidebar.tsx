@@ -28,6 +28,9 @@ interface Props {
   includeNearby?: boolean;
   onIncludeNearbyChange?: (value: boolean) => void;
   onNavigate?: () => void; // chamado ao tocar em um item (ex.: fechar o drawer no mobile)
+  // Dentro do drawer (MobileMenu): sem fundo/borda próprios — quem desenha
+  // o painel (de vidro) é o drawer.
+  inDrawer?: boolean;
   // Vendas: raio ativo (só pra colorir o botão) e handler do botão que abre
   // o SaleRadiusModal — aparece ao lado do item "Vendas" só quando ativo.
   saleRadiusKm?: number | null;
@@ -74,6 +77,7 @@ export default function LeftSidebar({
   includeNearby,
   onIncludeNearbyChange,
   onNavigate,
+  inDrawer,
   saleRadiusKm,
   onOpenSaleRadius,
 }: Props) {
@@ -166,7 +170,7 @@ export default function LeftSidebar({
   };
 
   return (
-    <View style={styles.sidebar}>
+    <View style={[styles.sidebar, inDrawer && styles.sidebarInDrawer]}>
       {/* Brand */}
       <View style={styles.brand}>
         <LinearGradient colors={Colors.gradient.primary} style={styles.brandIcon}>
@@ -410,6 +414,7 @@ export default function LeftSidebar({
 const makeStyles = (Colors: Palette) => StyleSheet.create({
   themeRow: { justifyContent: 'space-between', paddingVertical: 4 },
   nearbyRow: { justifyContent: 'space-between', paddingVertical: 4 },
+  sidebarInDrawer: { backgroundColor: 'transparent', borderRightWidth: 0 },
   sidebar: {
     width: 220,
     backgroundColor: Colors.background,

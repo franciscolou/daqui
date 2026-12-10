@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { Palette } from '../constants/Colors';
 import { useTheme, useThemedStyles } from '../lib/theme';
 import { unzoom } from '../lib/webZoom';
+import { GlassBackdrop, glassSurface } from '../lib/glass';
 
 const WIDTH = 250;
 
@@ -47,10 +48,12 @@ export default function InfoTooltip({ text }: { text: string }) {
           pointerEvents="none"
           style={[
             styles.popover,
+            glassSurface(Colors, 12),
             openAbove ? { bottom: winH - anchor.y + 8 } : { top: anchor.y + anchor.height + 8 },
             { left, width: WIDTH },
           ] as any}
         >
+          <GlassBackdrop radius={12} />
           <Text style={styles.popoverText}>{text}</Text>
         </View>,
         document.body,
@@ -64,11 +67,9 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   popover: {
     position: 'fixed',
     zIndex: 9999,
-    backgroundColor: Colors.text,
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: 12,
-    ...Colors.shadow.lg,
   } as any,
-  popoverText: { fontSize: 12.5, lineHeight: 18, fontWeight: '500', color: Colors.surface },
+  popoverText: { fontSize: 12.5, lineHeight: 18, fontWeight: '500', color: Colors.text },
 });

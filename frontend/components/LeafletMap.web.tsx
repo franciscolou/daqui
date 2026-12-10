@@ -8,6 +8,7 @@ import {
   MAP_MESSAGE_TYPE,
   SET_MARKERS_MESSAGE_TYPE,
   FLY_TO_MESSAGE_TYPE,
+  SET_ORBIT_MESSAGE_TYPE,
 } from './leafletHtml';
 import { useT } from '../lib/i18n';
 import { useThemeMode } from '../lib/theme';
@@ -28,6 +29,9 @@ export interface LeafletMapProps extends LeafletHtmlOptions {
   onSelectStack?: (ids: string[]) => void;
   // Move a câmera sem recriar o mapa (preserva pins/estado) — ver MapFlyTo.
   flyTo?: MapFlyTo | null;
+  // Enquanto true, um `flyTo` com `orbit` deixa a câmera inclinada girando
+  // em volta do pin; ao virar false (seleção desfeita) volta ao ortogonal.
+  orbiting?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -39,6 +43,7 @@ export default function LeafletMap({
   onBoundsChange,
   onSelectStack,
   flyTo,
+  orbiting,
   style,
   ...options
 }: LeafletMapProps) {
@@ -79,6 +84,10 @@ export default function LeafletMap({
   useEffect(() => {
     if (!onSelectMarker && !onPick && !onBoundsChange && !onSelectStack) return;
     const handler = (event: MessageEvent) => {
+      // Cada mapa montado escuta o `window` inteiro — sem isso, um mapa
+      // reagiria ao clique de pin de OUTRO mapa (ex.: um modal de local por
+      // cima, ou outra tela que segue montada no web).
+      if (event.source !== iframeRef.current?.contentWindow) return;
       try {
         const data =
           typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
@@ -119,6 +128,14 @@ export default function LeafletMap({
     if (!flyTo) return;
     iframeRef.current?.contentWindow?.postMessage({ type: FLY_TO_MESSAGE_TYPE, target: flyTo }, '*');
   }, [flyTo]);
+
+  const wasOrbiting = useRef(false);
+  useEffect(() => {
+    if (wasOrbiting.current && !orbiting) {
+      iframeRef.current?.contentWindow?.postMessage({ type: SET_ORBIT_MESSAGE_TYPE, on: false }, '*');
+    }
+    wasOrbiting.current = !!orbiting;
+  }, [orbiting]);
 
   return (
     <View style={style}>

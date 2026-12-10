@@ -27,6 +27,8 @@ interface RealtimeSyncPayload {
   // Leitura feita em outro dispositivo do mesmo usuário.
   notifications_read?: boolean;
   messages_read?: boolean;
+  // Mensagem que eu mandei foi entregue/lida do outro lado (✓/✓✓).
+  messages_status?: boolean;
   typing_dm: number[];
   typing_groups: Record<string, number[]>;
 }
@@ -49,6 +51,9 @@ interface RealtimeState {
   // atualizam o estado de leitura local (badges já vêm no próprio resumo).
   subscribeNotificationsRead: (cb: ReadListener) => () => void;
   subscribeMessagesRead: (cb: ReadListener) => () => void;
+  // Uma mensagem minha mudou de status (entregue/lida) — a conversa aberta
+  // recarrega pra atualizar os indicadores.
+  subscribeMessageStatus: (cb: ReadListener) => () => void;
   // Busca a contagem real no servidor — usado logo após abrir/atualizar uma
   // conversa (que já marca como lida no back) pra não esperar o próximo tick
   // do websocket (~2s) só pra sumir o indicador.
@@ -74,6 +79,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   const notificationListeners = useRef(new Set<NotificationListener>());
   const notificationsReadListeners = useRef(new Set<ReadListener>());
   const messagesReadListeners = useRef(new Set<ReadListener>());
+  const messageStatusListeners = useRef(new Set<ReadListener>());
   const lastTypingPingRef = useRef(new Map<string, number>());
   // "Digitando" com expiração local: chave `dm:<userId>` ou `g:<groupId>:<userId>`
   // → instante em que o balão some se nenhum aviso novo chegar.
@@ -172,6 +178,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
         applyTyping(data.typing_dm ?? [], data.typing_groups ?? {});
         if (data.notifications_read) notificationsReadListeners.current.forEach((cb) => cb());
         if (data.messages_read) messagesReadListeners.current.forEach((cb) => cb());
+        if (data.messages_status) messageStatusListeners.current.forEach((cb) => cb());
 
         if (data.new_message_senders?.length || data.new_group_message_groups?.length) {
           const senderIds = (data.new_message_senders ?? []).map(String);
@@ -219,6 +226,11 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     return () => messagesReadListeners.current.delete(cb);
   }, []);
 
+  const subscribeMessageStatus = useCallback((cb: ReadListener) => {
+    messageStatusListeners.current.add(cb);
+    return () => messageStatusListeners.current.delete(cb);
+  }, []);
+
   const typingGroupUserIds = useCallback(
     (groupId: string) => typingGroups[groupId] ?? [],
     [typingGroups],
@@ -245,6 +257,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       subscribeNotifications,
       subscribeNotificationsRead,
       subscribeMessagesRead,
+      subscribeMessageStatus,
       refreshUnreadCounts,
       typingDmUserIds,
       typingGroupUserIds,
@@ -257,6 +270,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       subscribeNotifications,
       subscribeNotificationsRead,
       subscribeMessagesRead,
+      subscribeMessageStatus,
       refreshUnreadCounts,
       typingDmUserIds,
       typingGroupUserIds,

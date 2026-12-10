@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Palette } from '../constants/Colors';
 import { useTheme, useThemedStyles } from '../lib/theme';
 import LeftSidebar from './LeftSidebar';
+import { GlassBackdrop, glassSurface } from '../lib/glass';
 
 /**
  * Botão flutuante (apenas mobile) que abre a barra lateral como um drawer —
@@ -99,11 +100,14 @@ export default function MobileMenu({
           <Animated.View
             style={[
               styles.panel,
+              glassSurface(Colors, 0),
               { paddingTop: insets.top, transform: [{ translateX: slideX }] },
             ]}
           >
+            <GlassBackdrop radius={0} />
             <ScrollView showsVerticalScrollIndicator={false}>
               <LeftSidebar
+                inDrawer
                 onNavigate={close}
                 activeCategory={activeCategory}
                 onCategoryChange={onCategoryChange}
@@ -148,9 +152,5 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   overlay: { flex: 1, flexDirection: 'row', justifyContent: 'flex-end', backgroundColor: 'rgba(15,23,42,0.45)' },
   panel: {
     width: PANEL_WIDTH,
-    backgroundColor: Colors.background,
-    borderLeftWidth: StyleSheet.hairlineWidth,
-    borderLeftColor: Colors.border,
-    ...Colors.shadow.lg,
   },
 });
