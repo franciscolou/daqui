@@ -35,7 +35,7 @@ import { adsApi, Ad } from '../../lib/adsApi';
 import { getMapPinsInBounds } from '../../lib/mapPinsCache';
 import { getOrCreateAdViewerId } from '../../lib/storage';
 import { useAuth } from '../../lib/auth';
-import { eventWhenText, nextEventDate } from '../../lib/events';
+import { formatEventDay, formatEventTimeRange, nextEventDate } from '../../lib/events';
 import { haversineMeters } from '../../lib/location';
 import { useRegisterScrollToTop } from '../../lib/scrollToTop';
 import { foldText } from '../../lib/text';
@@ -80,14 +80,25 @@ export default function MapScreen() {
   const params = useLocalSearchParams<{ focus?: string; lat?: string; lng?: string }>();
   const { width } = useWindowDimensions();
   const isWide = width >= WIDE;
-  // Balão do pin é HTML puro (sem ícones do app): versão em texto corrido.
-  const eventWhen = useCallback(
-    (p: Post) =>
-      eventWhenText(p, {
-        allDay: t('post.allDay'),
-        moreDays: (count) => t('map.result.moreDays', { count }),
-      }),
-    [t],
+  // Bloco de evento do balão do pin (local, dia, horário, tipos) — mesmas
+  // informações e ícones do EventPlaceCard/EventSchedule do post, montadas
+  // em HTML puro dentro do mapa (ver leafletHtml.ts::buildCard).
+  const eventInfo = useCallback(
+    (p: Post): MapMarker['event'] => {
+      const next = nextEventDate(p);
+      if (!next) return undefined;
+      const extra = (p.eventDates?.length ?? 1) - 1;
+      return {
+        accent: Colors.category.evento,
+        place: [p.placeName, p.location].filter(Boolean).join(' · ') || undefined,
+        day: formatEventDay(next),
+        time: p.allDay ? t('post.allDay') : formatEventTimeRange(p) ?? undefined,
+        allDay: !!p.allDay,
+        moreDays: extra > 0 ? t('map.result.moreDays', { count: extra }) : undefined,
+        types: p.eventTypes?.map((x) => ({ name: x.name, color: x.color })),
+      };
+    },
+    [t, Colors],
   );
 
   // ── Enquadramento ──────────────────────────────────────────────────
@@ -349,13 +360,10 @@ export default function MapScreen() {
       longitude: p.longitude as number,
       color: postPinColor(p, Colors),
       title: p.title || p.content.slice(0, 60),
-      // Evento: o balão mostra QUANDO (e os tipos) em vez do texto — é o
-      // que decide se vale a pena ir.
-      description:
-        p.category === 'evento'
-          ? [eventWhen(p), p.eventTypes?.map((x) => x.name).join(', ')].filter(Boolean).join(' — ') ||
-            p.content
-          : p.content,
+      description: p.content,
+      // Evento: o balão ganha o bloco de local/dia/horário/tipos abaixo da
+      // descrição.
+      event: p.category === 'evento' ? eventInfo(p) : undefined,
       authorName: p.author.name,
       authorAvatar: p.author.avatar,
       imageUrl: p.media?.find((m) => m.type === 'image')?.url,
@@ -375,7 +383,7 @@ export default function MapScreen() {
       });
     }
     return list;
-  }, [located, Colors, adsInBounds, t, eventWhen]);
+  }, [located, Colors, adsInBounds, t, eventInfo]);
 
   // ── Lista abaixo do mapa ───────────────────────────────────────────
   const distanceFrom = userCoords ?? (bounds ? boundsCenter(bounds) : null);
@@ -513,7 +521,7 @@ export default function MapScreen() {
     scrollRef.current?.scrollTo({ y: 0, animated: true });
   });
 
-  const handleSelectMarker = (id: string) => {
+  const handleSelectMarker = (id: string, opts?: { fromCard?: boolean }) => {
     const clickedAd = adsInBounds.find((a) => `ad-${a.id}` === id);
     if (clickedAd) {
       adsApi.trackAdClick(clickedAd.id, { viewerId: adViewerId, creativeId: clickedAd.creativeId, format: 'map' });
@@ -522,10 +530,10 @@ export default function MapScreen() {
     }
     const clickedPost = located.find((p) => p.id === id);
     if (!clickedPost) return;
-    // Tela cheia: pin E balão só abrem o post na barra lateral (expandido no
-    // lugar dele na lista, com rotas) — nunca navegam. Visão normal: os dois
-    // abrem o post direto, como antes.
-    if (isFullscreen) {
+    // Tela cheia: o pin só abre o post na barra lateral (expandido no lugar
+    // dele na lista, com rotas); o "Ver post completo" do balão leva à tela
+    // do post. Visão normal: os dois abrem o post direto, como antes.
+    if (isFullscreen && !opts?.fromCard) {
       selectPost(clickedPost.id);
       flyToPost(clickedPost, true);
     } else openPost(clickedPost);
@@ -732,7 +740,7 @@ export default function MapScreen() {
       focusId={view.focusId}
       flyTo={flyTo}
       orbiting={isFullscreen && !!selectedId}
-      cardHint={isFullscreen ? t('map.fullscreen.pinHint') : undefined}
+      cardHint={t('map.pinOpenPost')}
       onBoundsChange={handleBoundsChange}
       onSelectStack={(ids) => {
         setSelectedStackIds(ids);

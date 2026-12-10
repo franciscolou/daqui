@@ -1571,12 +1571,12 @@
       "directions": "Como chegar",
       "openPost": "Abrir post"
     },
+    "pinOpenPost": "Ver post completo →",
     "fullscreen": {
       "enter": "Tela cheia",
       "exit": "Sair da tela cheia",
       "exitShort": "Sair da tela cheia",
-      "myLocation": "Ir para minha localização",
-      "pinHint": "Ver detalhes ao lado →"
+      "myLocation": "Ir para minha localização"
     },
     "scope": {
       "label": "Alcance da lista",

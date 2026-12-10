@@ -205,6 +205,13 @@ export const MAP_NEIGHBORHOOD_RESOLVE_DELAY_MS = 600;
 export const MAP_ORBIT_PITCH = 55;
 export const MAP_ORBIT_DEGREES_PER_SECOND = 2.5;
 export const MAP_ORBIT_RESET_MS = 700;
+// Pin sob o mouse (ou tocado): cresce até este tamanho (1 = normal; pins
+// encolhidos por idade também chegam aqui) numa animação curta, em vez de
+// pular de tamanho.
+export const MAP_PIN_HOVER_SCALE = 1.12;
+export const MAP_PIN_GROW_MS = 180;
+// Balão do pin: surge crescendo a partir da cauda, rápido (ms).
+export const MAP_POPUP_GROW_MS = 150;
 
 // ── Eventos (ver components/EventTypeSelect.tsx) ─────────────────────
 // Mesmos limites de backend/app/core/config.py (EVENT_TYPE_*).

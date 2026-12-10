@@ -37,19 +37,6 @@ export function isPastEventDay(iso: string): boolean {
   return iso < todayIso();
 }
 
-/** Texto corrido pra onde não dá pra usar ícones (balão do pin no mapa):
- *  "Qua, 16/12/2026, 16:00–22:00 (+1 dia)". */
-export function eventWhenText(
-  post: Pick<Post, 'eventDates' | 'allDay' | 'eventTime' | 'eventEndTime'>,
-  labels: { allDay: string; moreDays: (count: number) => string },
-): string | null {
-  const next = nextEventDate(post);
-  if (!next) return null;
-  const range = post.allDay ? labels.allDay : formatEventTimeRange(post);
-  const extra = (post.eventDates?.length ?? 1) - 1;
-  return `${formatEventDay(next)}${range ? `, ${range}` : ''}${extra > 0 ? ` (${labels.moreDays(extra)})` : ''}`;
-}
-
 /** Cor prevista de uma tag de tipo pelo nome — mesmo hash/paleta que o
  *  backend usa ao criar (services/event_type.py::color_for_key). Só pra tag
  *  ainda não criada; tipos existentes já trazem `color` gravada. */

@@ -1917,12 +1917,12 @@
       "directions": "Directions",
       "openPost": "Open post"
     },
+    "pinOpenPost": "See full post →",
     "fullscreen": {
       "enter": "Full screen",
       "exit": "Exit full screen",
       "exitShort": "Exit full screen",
-      "myLocation": "Go to my location",
-      "pinHint": "See details on the side →"
+      "myLocation": "Go to my location"
     },
     "scope": {
       "label": "List range",

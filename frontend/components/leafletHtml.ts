@@ -3,6 +3,9 @@
 
 import {
   MAP_ORBIT_DEGREES_PER_SECOND,
+  MAP_PIN_GROW_MS,
+  MAP_PIN_HOVER_SCALE,
+  MAP_POPUP_GROW_MS,
   MAP_ORBIT_PITCH,
   MAP_ORBIT_RESET_MS,
   MIN_PIN_SCALE,
@@ -21,6 +24,18 @@ export interface MapMarker {
   imageUrl?: string;
   createdAt?: string;
   maxAgeDays?: number;
+  // Evento: bloco com ícones abaixo da descrição (local, dia, horário, +N
+  // dias, tipos) — mesmas informações do EventPlaceCard do post. Textos já
+  // formatados/traduzidos pelo app.
+  event?: {
+    accent: string;
+    place?: string;
+    day: string;
+    time?: string;
+    allDay?: boolean;
+    moreDays?: string;
+    types?: { name: string; color: string }[];
+  };
 }
 
 export interface LeafletHtmlOptions {
@@ -110,6 +125,10 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
     --glass-border: ${appearance === 'dark' ? 'rgba(255,255,255,.16)' : 'rgba(255,255,255,.75)'};
     --glass-highlight: ${appearance === 'dark' ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.95)'};
     --glass-sheen: ${appearance === 'dark' ? 'rgba(255,255,255,.14)' : 'rgba(255,255,255,.55)'};
+    /* Contorno da cauda: o aro branco do balão some sobre o mapa claro (o
+       balão se destaca pela sombra, que a cauda recortada não tem). */
+    --glass-tip-edge: ${appearance === 'dark' ? 'rgba(255,255,255,.28)' : 'rgba(15,23,42,.22)'};
+    --glass-tip-fill: ${appearance === 'dark' ? 'rgba(24,34,56,.94)' : 'rgba(250,252,251,.94)'};
   }
   html, body, #map { height: 100%; width: 100%; margin: 0; background: ${appearance === 'dark' ? '#0B1220' : '#EDF5EF'}; font-family: "Bricolage Grotesque", system-ui, sans-serif; }
   .maplibregl-popup { z-index: 5; }
@@ -119,7 +138,6 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
     background: var(--glass-fill);
     -webkit-backdrop-filter: blur(18px) saturate(180%); backdrop-filter: blur(18px) saturate(180%);
     box-shadow: 0 18px 40px var(--shadow), inset 0 1px 0 var(--glass-highlight);
-    animation: daqui-pop .5s ease-out;
   }
   /* Reflexo diagonal do vidro, por cima da foto e do texto. */
   .maplibregl-popup-content::after {
@@ -136,17 +154,29 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
   .maplibregl-popup-content:hover::before { opacity: 1; }
   .maplibregl-popup-content { transition: scale .45s cubic-bezier(.34,1.56,.64,1); }
   .maplibregl-popup-content:active { scale: 1.035 .985; transition-duration: .12s; }
-  /* Surge "derretido": desfocado e distorcido, assentando com overshoot. */
-  @keyframes daqui-pop {
-    0% { opacity: 0; transform: scale(.86, .8); filter: blur(6px); }
-    55% { opacity: 1; transform: scale(1.04, 1.02); filter: blur(0); }
-    80% { transform: scale(.99, 1.01); }
-    100% { opacity: 1; transform: scale(1); filter: none; }
+  /* Surge crescendo a partir da cauda (transform-origin = ponta da cauda,
+     ver placePopup), rápido. Pela propriedade "scale", que compõe com o
+     transform de posição que o MapLibre põe no container. Sem opacidade no
+     container: opacity/filter num ancestral vira a "raiz" do backdrop-filter
+     e o vidro do balão e da cauda deixaria de desfocar o mapa. */
+  .maplibregl-popup.daqui-pop { animation: daqui-grow ${MAP_POPUP_GROW_MS}ms cubic-bezier(.2,.9,.35,1.12); }
+  @keyframes daqui-grow {
+    from { scale: .3; }
+    to { scale: 1; }
   }
-  @media (prefers-reduced-motion: reduce) { .maplibregl-popup-content { animation: none; } }
-  /* Sem seta: o balão de vidro flutua ao lado do pin (a seta é um triângulo
-     de borda sólida, não dá pra ser translúcida/desfocada junto). */
+  @media (prefers-reduced-motion: reduce) { .maplibregl-popup.daqui-pop { animation: none; } }
+  /* A seta do MapLibre é um triângulo de borda sólida e não acompanha o
+     balão deslocado pra caber na tela — a cauda é nossa (.daqui-tip, ver
+     placePopup): um triângulo SVG desenhado apontando pra esquerda e girado
+     pro lado certo em volta do centro da base. Sem backdrop-filter (com o
+     recorte/rotação ele não pintava): cor quase opaca do vidro, contorno só
+     nos dois lados de fora, e a base entra 1px no balão pra cobrir o aro. */
   .maplibregl-popup-tip { display: none; }
+  .daqui-tip { position: absolute; width: 13px; height: 22px; pointer-events: none; transform-origin: 12px 11px; }
+  .daqui-tip svg { display: block; overflow: visible; }
+  .daqui-tip-right { rotate: 180deg; }
+  .daqui-tip-top { rotate: 90deg; }
+  .daqui-tip-bottom { rotate: -90deg; }
   .daqui-card-img { width: 100%; height: 104px; object-fit: cover; display: block; background: var(--border); }
   .daqui-card-body { padding: 12px 14px; }
   .daqui-card-title { font-size: 14px; font-weight: 700; color: var(--text); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -154,6 +184,17 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
   .daqui-card-author { display: flex; align-items: center; gap: 6px; margin-top: 9px; }
   .daqui-card-avatar { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; background: var(--border); }
   .daqui-card-name { font-size: 12px; font-weight: 600; color: var(--muted); }
+  /* Bloco do evento (mesmas informações/ícones do EventPlaceCard do post). */
+  .daqui-ev { margin-top: 10px; padding: 9px 10px; border-radius: 12px; border: 1px solid; display: flex; flex-direction: column; gap: 6px; }
+  .daqui-ev-place { display: flex; align-items: flex-start; gap: 6px; font-size: 12.5px; font-weight: 700; color: var(--text); line-height: 1.3; }
+  .daqui-ev-place span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .daqui-ev-when { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+  .daqui-ev-part { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .daqui-ev-more { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 8px; }
+  .daqui-ev-types { display: flex; flex-wrap: wrap; gap: 4px; }
+  .daqui-ev-type { font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 8px; }
+  .daqui-ico { width: 13px; height: 13px; flex-shrink: 0; }
+  .daqui-ev-place .daqui-ico { width: 14px; height: 14px; margin-top: 1px; }
   .daqui-card-hint { font-size: 11px; font-weight: 700; color: var(--green); margin-top: 9px; display: flex; align-items: center; gap: 3px; }
   .maplibregl-ctrl-group { background: var(--surface); border: 1px solid var(--border); box-shadow: 0 2px 8px var(--shadow); }
   .maplibregl-ctrl-group button + button { border-top-color: var(--border); }
@@ -203,6 +244,40 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
   // ver/tocar, então a "quase expiração" já basta pra sinalizar (não
   // precisa chegar a quase sumir).
   var MIN_PIN_SCALE = ${MIN_PIN_SCALE};
+  // Pin ativo cresce até MAP_PIN_HOVER_SCALE; o que deixa de ser ativo volta
+  // ao tamanho dele. icon-size é layout (não anima por transição), então a
+  // animação é nossa: um tween curto que re-manda o source a cada quadro
+  // (ver animatePin) — pinAnim guarda os que estão no meio do caminho.
+  var PIN_HOVER_SCALE = ${MAP_PIN_HOVER_SCALE};
+  var pinAnim = {};
+  var pinAnimFrame = null;
+  function targetPinScale(m) {
+    return String(m.id) === activePinId ? PIN_HOVER_SCALE : pinScale(m);
+  }
+  function shownPinScale(m) {
+    var a = pinAnim[String(m.id)];
+    if (!a) return targetPinScale(m);
+    var t = Math.min(1, (performance.now() - a.start) / ${MAP_PIN_GROW_MS});
+    var eased = 1 - Math.pow(1 - t, 3);
+    return a.from + (a.to - a.from) * eased;
+  }
+  function pinAnimTick() {
+    var now = performance.now();
+    Object.keys(pinAnim).forEach(function (id) {
+      if (now - pinAnim[id].start >= ${MAP_PIN_GROW_MS}) delete pinAnim[id];
+    });
+    var source = map.getSource('daqui-markers');
+    if (source) source.setData(geojson(CFG.markers));
+    pinAnimFrame = Object.keys(pinAnim).length ? requestAnimationFrame(pinAnimTick) : null;
+  }
+  function animatePin(id, wasActive) {
+    var m = markerById[id]; if (!m) return;
+    var from = pinAnim[id] ? shownPinScale(m) : (wasActive ? PIN_HOVER_SCALE : pinScale(m));
+    var to = targetPinScale(m);
+    if (Math.abs(from - to) < 0.001 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { delete pinAnim[id]; return; }
+    pinAnim[id] = { from: from, to: to, start: performance.now() };
+    if (!pinAnimFrame) pinAnimFrame = requestAnimationFrame(pinAnimTick);
+  }
   function pinScale(m) {
     if (!m.maxAgeDays || !m.createdAt) return 1;
     var age = (Date.now() - new Date(m.createdAt).getTime()) / 86400000;
@@ -288,7 +363,7 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
         // feature-state não é uma opção aqui (só funciona em paint
         // properties); a saída mais simples é recalcular o scale desse
         // marker e re-mandar pro source via setData (ver setActivePin).
-        var scale = String(m.id) === activePinId ? 1 : pinScale(m);
+        var scale = shownPinScale(m);
         out.push({
           type: 'Feature',
           geometry: { type: 'Point', coordinates: [lng, lat] },
@@ -307,6 +382,58 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
     el.textContent = text || '';
     parent.appendChild(el);
   }
+  // Ícones (traço/forma dos Ionicons usados no app: location, calendar-outline,
+  // time-outline, sunny-outline), desenhados à mão — o mapa é HTML puro.
+  var ICONS = {
+    place: '<path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z" fill="currentColor"/>',
+    day: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 9.5h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+    time: '<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+    allDay: '<circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  };
+  function icon(name, color) {
+    var span = document.createElement('span');
+    span.style.display = 'inline-flex';
+    span.style.color = color;
+    span.innerHTML = '<svg class="daqui-ico" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[name] + '</svg>';
+    return span.firstChild;
+  }
+  function part(iconName, color, text) {
+    var el = document.createElement('span'); el.className = 'daqui-ev-part';
+    var svg = icon(iconName, color); svg.style.color = color; el.appendChild(svg);
+    var label = document.createElement('span'); label.textContent = text; el.appendChild(label);
+    return el;
+  }
+  // Mesma ordem do post: local em destaque, depois dia/horário (+N dias) e
+  // os tipos do evento.
+  function buildEventBlock(ev) {
+    var box = document.createElement('div'); box.className = 'daqui-ev';
+    box.style.background = ev.accent + '14'; box.style.borderColor = ev.accent + '33';
+    if (ev.place) {
+      var place = document.createElement('div'); place.className = 'daqui-ev-place';
+      var pin = icon('place', ev.accent); pin.style.color = ev.accent; place.appendChild(pin);
+      var placeText = document.createElement('span'); placeText.textContent = ev.place; place.appendChild(placeText);
+      box.appendChild(place);
+    }
+    var when = document.createElement('div'); when.className = 'daqui-ev-when';
+    when.appendChild(part('day', ev.accent, ev.day));
+    if (ev.time) when.appendChild(part(ev.allDay ? 'allDay' : 'time', ev.accent, ev.time));
+    if (ev.moreDays) {
+      var more = document.createElement('span'); more.className = 'daqui-ev-more';
+      more.textContent = ev.moreDays; more.style.color = ev.accent; more.style.background = ev.accent + '1F';
+      when.appendChild(more);
+    }
+    box.appendChild(when);
+    if (ev.types && ev.types.length) {
+      var types = document.createElement('div'); types.className = 'daqui-ev-types';
+      ev.types.forEach(function (t) {
+        var tag = document.createElement('span'); tag.className = 'daqui-ev-type';
+        tag.textContent = t.name; tag.style.color = t.color; tag.style.background = t.color + '1F';
+        types.appendChild(tag);
+      });
+      box.appendChild(types);
+    }
+    return box;
+  }
   function buildCard(m) {
     var card = document.createElement('div');
     if (m.imageUrl) {
@@ -316,6 +443,7 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
     var body = document.createElement('div'); body.className = 'daqui-card-body';
     addText(body, 'daqui-card-title', m.title);
     if (m.description) addText(body, 'daqui-card-desc', m.description);
+    if (m.event) body.appendChild(buildEventBlock(m.event));
     if (m.authorName) {
       var author = document.createElement('div'); author.className = 'daqui-card-author';
       if (m.authorAvatar) {
@@ -550,18 +678,74 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
     }, firstLine && firstLine.id);
   }
 
-  // O popup agora sempre abre AO LADO do pin (nunca em cima — ficava cortado
-  // pela gota, que é bem mais alta que o offset antigo previa). Escolhe
-  // left/right conforme o pin estiver na metade esquerda/direita da tela,
-  // pra não estourar a borda do mapa.
-  function popupAnchorFor(lngLat) {
-    var point = map.project(lngLat);
-    var width = map.getCanvas().clientWidth;
-    return point.x > width / 2 ? 'right' : 'left';
+  // Onde o balão abre: ao lado do pin (do lado com mais espaço primeiro),
+  // senão acima ou abaixo — o primeiro que couber INTEIRO no mapa; se nenhum
+  // couber, o que mostra mais. No eixo de lado ele ainda escorrega pra caber
+  // (ex.: pin no canto de cima: o balão desce), e a cauda continua apontando
+  // pro pin. Medido depois de montado (a altura depende do conteúdo).
+  var POPUP_MARGIN = 10;
+  var TIP_OUT = 11;      // quanto a cauda sai do balão
+  var TIP_INSET = 22;    // cauda nunca entra na curva dos cantos (raio 16 + meia cauda)
+  function placePopup(popup, lngLat, scale) {
+    var el = popup.getElement();
+    var content = el.querySelector('.maplibregl-popup-content');
+    var w = content.offsetWidth, h = content.offsetHeight;
+    var cw = map.getCanvas().clientWidth, ch = map.getCanvas().clientHeight;
+    var p = map.project(lngLat);
+    // Gota de 24×32 ancorada embaixo; a cabeça (círculo) fica ~20px acima da
+    // ponta. A cauda aponta pra cabeça.
+    var headY = p.y - 20 * scale, halfW = 12 * scale, topY = p.y - 32 * scale;
+    var clamp = function (v, lo, hi) { return hi < lo ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, v)); };
+    var visible = function (l, t) {
+      var x = Math.max(0, Math.min(l + w, cw - POPUP_MARGIN) - Math.max(l, POPUP_MARGIN));
+      var y = Math.max(0, Math.min(t + h, ch - POPUP_MARGIN) - Math.max(t, POPUP_MARGIN));
+      return (x * y) / (w * h);
+    };
+    var side = function (dir) {
+      var left = dir === 'left' ? p.x + halfW + 4 + TIP_OUT : p.x - halfW - 4 - TIP_OUT - w;
+      var top = clamp(headY - h / 2, POPUP_MARGIN, ch - POPUP_MARGIN - h);
+      return { dir: dir, left: left, top: top, tipX: dir === 'left' ? 0 : w, tipY: clamp(headY - top, TIP_INSET, h - TIP_INSET) };
+    };
+    var vertical = function (dir) {
+      var top = dir === 'top' ? p.y + 4 + TIP_OUT : topY - 4 - TIP_OUT - h;
+      var left = clamp(p.x - w / 2, POPUP_MARGIN, cw - POPUP_MARGIN - w);
+      return { dir: dir, left: left, top: top, tipX: clamp(p.x - left, TIP_INSET, w - TIP_INSET), tipY: dir === 'top' ? 0 : h };
+    };
+    // dir = lado do balão onde fica a cauda.
+    var first = p.x > cw / 2 ? 'right' : 'left';
+    var options = [side(first), side(first === 'left' ? 'right' : 'left'), vertical('bottom'), vertical('top')];
+    var best = options[0], bestScore = -1;
+    for (var i = 0; i < options.length; i++) {
+      var score = visible(options[i].left, options[i].top);
+      if (score > bestScore + 0.001) { best = options[i]; bestScore = score; }
+      if (score >= 0.999) break;
+    }
+    // Ancorado pelo canto de cima-esquerdo (ver showPinPopup): o offset é a
+    // posição exata do balão.
+    popup.setOffset([best.left - p.x, best.top - p.y]);
+    var tip = el.querySelector('.daqui-tip');
+    if (!tip) {
+      tip = document.createElement('div');
+      // Apontando pra esquerda, base em x=12 (1px dentro do balão), ponta
+      // arredondada em x=1; contorno só nos lados de fora.
+      tip.innerHTML = '<svg width="13" height="22" viewBox="0 0 13 22" aria-hidden="true">' +
+        '<path d="M12 0 L2.4 9.4 Q1 11 2.4 12.6 L12 22 Z" fill="var(--glass-tip-fill)"/>' +
+        '<path d="M11.5 0.5 L2.4 9.4 Q1 11 2.4 12.6 L11.5 21.5" fill="none" stroke="var(--glass-tip-edge)" stroke-width="1"/></svg>';
+      el.appendChild(tip);
+    }
+    tip.className = 'daqui-tip daqui-tip-' + best.dir;
+    // Centro da base (12, 11 no SVG) 1px pra dentro da borda do balão.
+    var inset = { left: [1, 0], right: [-1, 0], top: [0, 1], bottom: [0, -1] }[best.dir];
+    tip.style.left = (best.tipX + inset[0] - 12) + 'px';
+    tip.style.top = (best.tipY + inset[1] - 11) + 'px';
+    el.style.transformOrigin = best.tipX + 'px ' + best.tipY + 'px';
   }
   function setActivePin(id) {
     if (activePinId === id) return;
+    var previous = activePinId;
     activePinId = id;
+    if (previous) animatePin(previous, true);
+    if (id) animatePin(id, false);
     if (map.getSource('daqui-markers')) map.getSource('daqui-markers').setData(geojson(CFG.markers));
   }
   function hidePinPopup() {
@@ -600,9 +784,10 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
       card.addEventListener('mouseleave', scheduleHidePopup);
     }
     hoverPopup = new maplibregl.Popup({
-      closeButton: false, closeOnClick: false, anchor: popupAnchorFor(coordinates),
-      offset: { left: [12, -20], right: [-12, -20] },
+      closeButton: false, closeOnClick: false, anchor: 'top-left', maxWidth: 'none',
     }).setLngLat(coordinates).setDOMContent(card).addTo(map);
+    placePopup(hoverPopup, coordinates, id === activePinId ? PIN_HOVER_SCALE : pinScale(marker));
+    hoverPopup.getElement().classList.add('daqui-pop');
   }
 
   function addMarkerLayers() {
