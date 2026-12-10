@@ -94,6 +94,29 @@ export const LIQUID_GLASS_DRAG_STRETCH = 0.06;
 export const LIQUID_GLASS_DRAG_REF_PX = 140;
 // Escala inicial ao surgir (mola até 1, com overshoot).
 export const LIQUID_GLASS_APPEAR_SCALE = 0.9;
+// Hover global de tudo que é clicável (lib/hoverGlass.web.ts): mesmo vidro,
+// bem mais contido — por cima do próprio conteúdo (texto/ícone), então a
+// lente fica numa faixa estreita da borda e a distorção é só transitória: ao
+// entrar e ao tocar ela aparece e assenta em zero — parado em cima, o
+// conteúdo fica nítido (refração permanente num avatar/ícone pequeno parece
+// defeito, não vidro).
+export const HOVER_GLASS_REFRACTION = 0;
+export const HOVER_GLASS_REFRACTION_APPEAR = 14;
+export const HOVER_GLASS_REFRACTION_PRESS = 8;
+export const HOVER_GLASS_BEZEL = 6;
+export const HOVER_GLASS_WOBBLE_APPEAR = 4;
+export const HOVER_GLASS_WOBBLE_PRESS = 4;
+// Sem aberração cromática: por cima de texto/foto, até uma franja pequena
+// vira pontinhos coloridos que parecem defeito de renderização.
+export const HOVER_GLASS_DISPERSION = 0;
+// Toque: cresce no máx. este tanto (px no maior lado, teto de escala abaixo)
+// — linha de lista larga quase não muda; botão de ícone "estufa" visível.
+export const HOVER_GLASS_PRESS_GROW_PX = 4;
+export const HOVER_GLASS_PRESS_MAX_SCALE = 1.06;
+// Arrastar com o botão pressionado: segue o ponteiro até este teto (px).
+export const HOVER_GLASS_DRAG_MAX_PX = 3;
+// Saída do hover (fade do aro/reflexo), ms.
+export const HOVER_GLASS_FADE_MS = 220;
 
 // ── Feed ──────────────────────────────────────────────────────────────
 export const FEED_PAGE_SIZE = 20;

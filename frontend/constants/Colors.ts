@@ -81,6 +81,12 @@ export const lightColors = {
     sheen: ['rgba(255,255,255,0.55)', 'rgba(255,255,255,0.08)', 'rgba(255,255,255,0)'] as readonly [string, string, string],
     shadow: '0px 18px 40px rgba(15,23,42,0.16), 0px 2px 8px rgba(15,23,42,0.08)',
     blurTint: 'light' as 'light' | 'dark',
+    // Hover global (lib/hoverGlass.web.ts): fio de luz no aro do lado do
+    // cursor + eco oposto, contorno fino e um véu de brilho na diagonal.
+    hoverHighlight: 'rgba(255,255,255,1)',
+    hoverEcho: 'rgba(255,255,255,0.55)',
+    hoverEdge: 'rgba(15,23,42,0.07)',
+    hoverSheen: 'rgba(255,255,255,0.32)',
   },
 
   shadow: {
@@ -127,6 +133,10 @@ export const darkColors: typeof lightColors = {
     sheen: ['rgba(255,255,255,0.14)', 'rgba(255,255,255,0.03)', 'rgba(255,255,255,0)'] as readonly [string, string, string],
     shadow: '0px 18px 44px rgba(0,0,0,0.55), 0px 2px 8px rgba(0,0,0,0.35)',
     blurTint: 'dark' as 'light' | 'dark',
+    hoverHighlight: 'rgba(255,255,255,0.34)',
+    hoverEcho: 'rgba(255,255,255,0.12)',
+    hoverEdge: 'rgba(255,255,255,0.06)',
+    hoverSheen: 'rgba(255,255,255,0.06)',
   },
 
   shadow: {

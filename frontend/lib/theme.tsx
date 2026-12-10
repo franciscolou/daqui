@@ -80,6 +80,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const root = document.documentElement;
     root.style.setProperty('--hover-tint', hexToRgba(colors.text, mode === 'dark' ? 0.07 : 0.05));
     root.style.setProperty('--hover-tint-active', hexToRgba(colors.text, mode === 'dark' ? 0.13 : 0.09));
+    root.style.setProperty('--hover-glass-highlight', colors.glass.hoverHighlight);
+    root.style.setProperty('--hover-glass-echo', colors.glass.hoverEcho);
+    root.style.setProperty('--hover-glass-edge', colors.glass.hoverEdge);
+    root.style.setProperty('--hover-glass-sheen', colors.glass.hoverSheen);
   }, [colors, mode]);
 
   const value = useMemo<ThemeState>(

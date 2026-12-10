@@ -16,7 +16,9 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useTheme } from './theme';
 
-export function GlassBackdrop({ radius = 14 }: { radius?: number }) {
+// `interactive` só tem efeito na web (ver glassBackdrop.web.tsx) — aqui não há
+// reação ao toque.
+export function GlassBackdrop({ radius = 14 }: { radius?: number; interactive?: boolean }) {
   const Colors = useTheme();
   const reducedMotion = useReducedMotion();
   const sweep = useSharedValue(reducedMotion ? 1 : 0);

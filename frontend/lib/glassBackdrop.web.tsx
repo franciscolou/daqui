@@ -18,6 +18,11 @@
 // A deformação vai nas propriedades CSS `scale`/`translate` do card (pai),
 // que compõem com o `transform` que o próprio card já anima (ex.: ActionMenu)
 // sem um sobrescrever o outro.
+//
+// `interactive={false}`: só o surgir e a refração parada — sem reflexo
+// seguindo o cursor nem gel no toque/arrasto. Pra diálogos grandes com
+// formulário (ex.: RateModal), onde o card inteiro reagindo ao mouse a cada
+// clique num campo ou seleção de texto fica estranho.
 
 import { useEffect, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -26,134 +31,31 @@ import {
   LIQUID_GLASS_APPEAR_SCALE,
   LIQUID_GLASS_BEZEL,
   LIQUID_GLASS_BLUR,
-  LIQUID_GLASS_DISPERSION,
   LIQUID_GLASS_DRAG_MAX_PX,
-  LIQUID_GLASS_DRAG_REF_PX,
   LIQUID_GLASS_DRAG_STRETCH,
   LIQUID_GLASS_MAGNIFY,
   LIQUID_GLASS_PRESS_SCALE,
   LIQUID_GLASS_REFRACTION,
   LIQUID_GLASS_REFRACTION_APPEAR,
   LIQUID_GLASS_REFRACTION_PRESS,
-  LIQUID_GLASS_SPRING_DAMPING,
-  LIQUID_GLASS_SPRING_STIFFNESS,
   LIQUID_GLASS_WOBBLE_APPEAR,
   LIQUID_GLASS_WOBBLE_PRESS,
 } from '../constants/config';
 import { useTheme } from './theme';
+import {
+  createLiquidFilter,
+  displacementMap,
+  GEL_CONTAINER_ATTR,
+  htmlZoom,
+  reducedMotion,
+  rubberBand,
+  sizeLiquidFilter,
+  Spring,
+  supportsSvgBackdrop,
+  svgDefs,
+} from './liquidGlassCore';
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
-const supportsSvgBackdrop =
-  typeof navigator !== 'undefined' &&
-  /Chrome|Chromium|Edg\//.test(navigator.userAgent) &&
-  !/Firefox/.test(navigator.userAgent);
-const reducedMotion =
-  typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-
-let seq = 0;
-let defsRoot: SVGSVGElement | null = null;
-function svgDefs(): SVGSVGElement {
-  if (defsRoot && defsRoot.isConnected) return defsRoot;
-  defsRoot = document.createElementNS(SVG_NS, 'svg');
-  defsRoot.setAttribute('aria-hidden', 'true');
-  defsRoot.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden;pointer-events:none';
-  document.body.appendChild(defsRoot);
-  return defsRoot;
-}
-
-// Mapa de deslocamento de um retângulo arredondado (R = x, G = y; 0.5 = sem
-// desvio). Duas parcelas, somadas e limitadas a 1:
-// - lente da borda: na faixa junto ao contorno, empurra a amostragem pra
-//   dentro, forte na borda e sumindo suave pro miolo (perfil de superfície
-//   convexa — vidro grosso arredondado);
-// - lupa do miolo: puxa de leve em direção ao centro, proporcional à
-//   distância dele (o que está atrás aparece um pouco ampliado).
-function displacementMap(w: number, h: number, radius: number): string {
-  const W = Math.max(1, Math.round(w));
-  const H = Math.max(1, Math.round(h));
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return '';
-  const img = ctx.createImageData(W, H);
-  const r = Math.min(radius, W / 2, H / 2);
-  const bezel = Math.max(6, Math.min(LIQUID_GLASS_BEZEL, Math.min(W, H) * 0.45));
-  const hx = W / 2 - r;
-  const hy = H / 2 - r;
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const px = x + 0.5 - W / 2;
-      const py = y + 0.5 - H / 2;
-      const qx = Math.abs(px) - hx;
-      const qy = Math.abs(py) - hy;
-      // Distância até a borda (positiva dentro) e normal pra fora.
-      let dist: number;
-      let nx: number;
-      let ny: number;
-      if (qx > 0 && qy > 0) {
-        const len = Math.hypot(qx, qy) || 1;
-        dist = r - len;
-        nx = (qx / len) * Math.sign(px);
-        ny = (qy / len) * Math.sign(py);
-      } else if (qx > qy) {
-        dist = r - qx;
-        nx = Math.sign(px);
-        ny = 0;
-      } else {
-        dist = r - qy;
-        nx = 0;
-        ny = Math.sign(py);
-      }
-      const t = dist < bezel ? 1 - Math.max(0, dist) / bezel : 0;
-      // Inclinação de uma superfície "squircle": quase plana no miolo da
-      // faixa, curvando rápido perto do contorno.
-      const edge = 1 - Math.pow(1 - t, 3);
-      let dx = -nx * edge * (1 - LIQUID_GLASS_MAGNIFY) - (px / (W / 2)) * LIQUID_GLASS_MAGNIFY;
-      let dy = -ny * edge * (1 - LIQUID_GLASS_MAGNIFY) - (py / (H / 2)) * LIQUID_GLASS_MAGNIFY;
-      const mag = Math.hypot(dx, dy);
-      if (mag > 1) {
-        dx /= mag;
-        dy /= mag;
-      }
-      const i = (y * W + x) * 4;
-      img.data[i] = Math.round(127.5 * (1 + dx));
-      img.data[i + 1] = Math.round(127.5 * (1 + dy));
-      img.data[i + 2] = 128;
-      img.data[i + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-  return canvas.toDataURL();
-}
-
-// Elástico: cresce linear no começo e satura em `max` (nunca passa), seja
-// qual for a distância arrastada.
-const rubberBand = (d: number, max: number) =>
-  Math.sign(d) * max * (1 - Math.exp(-Math.abs(d) / LIQUID_GLASS_DRAG_REF_PX));
-
-// Zoom do <html> (ver lib/webZoom.ts): clientX/Y vêm em px de tela.
-const htmlZoom = () => parseFloat(getComputedStyle(document.documentElement).zoom || '1') || 1;
-
-class Spring {
-  velocity = 0;
-  constructor(public value: number, public target = value) {}
-  step(dt: number) {
-    const force =
-      -LIQUID_GLASS_SPRING_STIFFNESS * (this.value - this.target) - LIQUID_GLASS_SPRING_DAMPING * this.velocity;
-    this.velocity += force * dt;
-    this.value += this.velocity * dt;
-  }
-  get settled() {
-    return Math.abs(this.value - this.target) < 0.0005 && Math.abs(this.velocity) < 0.0005;
-  }
-  snap() {
-    this.value = this.target;
-    this.velocity = 0;
-  }
-}
-
-export function GlassBackdrop({ radius = 14 }: { radius?: number }) {
+export function GlassBackdrop({ radius = 14, interactive = true }: { radius?: number; interactive?: boolean }) {
   const Colors = useTheme();
   const ref = useRef<View>(null);
 
@@ -161,64 +63,11 @@ export function GlassBackdrop({ radius = 14 }: { radius?: number }) {
     const layer = ref.current as unknown as HTMLElement | null;
     const card = layer?.parentElement;
     if (!layer || !card) return;
+    // Sem gel próprio, o hover dos botões de dentro volta ao normal.
+    if (interactive) card.setAttribute(GEL_CONTAINER_ATTR, '');
 
-    // ── Filtro SVG (refração + aberração cromática) ──
-    const id = `daqui-liquid-${++seq}`;
-    const filter = document.createElementNS(SVG_NS, 'filter');
-    filter.setAttribute('id', id);
-    filter.setAttribute('filterUnits', 'userSpaceOnUse');
-    filter.setAttribute('color-interpolation-filters', 'sRGB');
-    const feImage = document.createElementNS(SVG_NS, 'feImage');
-    feImage.setAttribute('result', 'map');
-    feImage.setAttribute('preserveAspectRatio', 'none');
-    filter.appendChild(feImage);
-    // Ondulação "líquida": turbulência suave desloca a imagem antes da lente.
-    const noise = document.createElementNS(SVG_NS, 'feTurbulence');
-    noise.setAttribute('type', 'fractalNoise');
-    noise.setAttribute('baseFrequency', '0.012 0.02');
-    noise.setAttribute('numOctaves', '2');
-    noise.setAttribute('seed', String(seq % 97));
-    noise.setAttribute('result', 'noise');
-    const wobbleMap = document.createElementNS(SVG_NS, 'feDisplacementMap');
-    wobbleMap.setAttribute('in', 'SourceGraphic');
-    wobbleMap.setAttribute('in2', 'noise');
-    wobbleMap.setAttribute('xChannelSelector', 'R');
-    wobbleMap.setAttribute('yChannelSelector', 'G');
-    wobbleMap.setAttribute('result', 'wob');
-    filter.appendChild(noise);
-    filter.appendChild(wobbleMap);
-    const channels = [
-      { matrix: '1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0', k: 1 },
-      { matrix: '0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0', k: 1 - LIQUID_GLASS_DISPERSION / 2 },
-      { matrix: '0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0', k: 1 - LIQUID_GLASS_DISPERSION },
-    ];
-    const displacements = channels.map((c, idx) => {
-      const disp = document.createElementNS(SVG_NS, 'feDisplacementMap');
-      disp.setAttribute('in', 'wob');
-      disp.setAttribute('in2', 'map');
-      disp.setAttribute('xChannelSelector', 'R');
-      disp.setAttribute('yChannelSelector', 'G');
-      disp.setAttribute('result', `d${idx}`);
-      const iso = document.createElementNS(SVG_NS, 'feColorMatrix');
-      iso.setAttribute('in', `d${idx}`);
-      iso.setAttribute('type', 'matrix');
-      iso.setAttribute('values', c.matrix);
-      iso.setAttribute('result', `c${idx}`);
-      filter.appendChild(disp);
-      filter.appendChild(iso);
-      return { el: disp, k: c.k };
-    });
-    const blendRG = document.createElementNS(SVG_NS, 'feBlend');
-    blendRG.setAttribute('in', 'c0');
-    blendRG.setAttribute('in2', 'c1');
-    blendRG.setAttribute('mode', 'screen');
-    blendRG.setAttribute('result', 'rg');
-    const blendB = document.createElementNS(SVG_NS, 'feBlend');
-    blendB.setAttribute('in', 'rg');
-    blendB.setAttribute('in2', 'c2');
-    blendB.setAttribute('mode', 'screen');
-    filter.appendChild(blendRG);
-    filter.appendChild(blendB);
+    // ── Filtro SVG (refração + aberração cromática + ondulação) ──
+    const { id, filter, feImage, noise, wobbleMap, displacements } = createLiquidFilter('daqui-liquid', 0.012, 0.02);
     if (supportsSvgBackdrop) svgDefs().appendChild(filter);
 
     const applyBackdrop = (blurExtra: number) => {
@@ -233,15 +82,7 @@ export function GlassBackdrop({ radius = 14 }: { radius?: number }) {
       const w = card.offsetWidth;
       const h = card.offsetHeight;
       if (!w || !h) return;
-      for (const node of [filter]) {
-        node.setAttribute('x', '0');
-        node.setAttribute('y', '0');
-        node.setAttribute('width', String(w));
-        node.setAttribute('height', String(h));
-      }
-      feImage.setAttribute('width', String(w));
-      feImage.setAttribute('height', String(h));
-      if (supportsSvgBackdrop) feImage.setAttribute('href', displacementMap(w, h, radius));
+      if (supportsSvgBackdrop) sizeLiquidFilter(filter, feImage, w, h, displacementMap(w, h, radius, LIQUID_GLASS_BEZEL, LIQUID_GLASS_MAGNIFY));
     };
     resize();
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
@@ -390,16 +231,18 @@ export function GlassBackdrop({ radius = 14 }: { radius?: number }) {
       if (!card.matches(':hover')) light.target = 0;
       kick();
     };
-    card.addEventListener('pointerenter', onEnter);
-    card.addEventListener('pointerleave', onLeave);
-    card.addEventListener('pointermove', onMove);
-    card.addEventListener('pointerdown', onDown);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
     const windowMove = (e: PointerEvent) => {
       if (pressed) onMove(e);
     };
-    window.addEventListener('pointermove', windowMove);
+    if (interactive) {
+      card.addEventListener('pointerenter', onEnter);
+      card.addEventListener('pointerleave', onLeave);
+      card.addEventListener('pointermove', onMove);
+      card.addEventListener('pointerdown', onDown);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+      window.addEventListener('pointermove', windowMove);
+    }
 
     render();
     kick();
@@ -419,8 +262,9 @@ export function GlassBackdrop({ radius = 14 }: { radius?: number }) {
       window.removeEventListener('pointermove', windowMove);
       card.style.removeProperty('scale');
       card.style.removeProperty('translate');
+      card.removeAttribute(GEL_CONTAINER_ATTR);
     };
-  }, [radius]);
+  }, [radius, interactive]);
 
   return (
     <View ref={ref} pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: radius, overflow: 'hidden' }]}>

@@ -1,4 +1,5 @@
-import { DESKTOP_BREAKPOINT } from '../constants/config';
+import { DESKTOP_BREAKPOINT, HOVER_GLASS_FADE_MS } from '../constants/config';
+import './hoverGlass.web';
 
 // Estilos globais só-web para os campos de texto.
 //
@@ -223,6 +224,41 @@ if (typeof document !== 'undefined') {
           background-color: var(--hover-tint-active, rgba(120, 130, 145, 0.26));
         }
 
+        /* Liquid glass no hover (lib/hoverGlass.web.ts marca o elemento sob
+           o mouse com data-hover-glass="on"; "off" enquanto o aro apaga).
+           ::after (a película acima) ganha véu diagonal, contorno fino e o
+           backdrop-filter da lente (--hg-backdrop, só Chromium); ::before é
+           o aro de 1px com o fio de luz seguindo o cursor (--gx/--gy) e um
+           eco do lado oposto. */
+        div[data-hover-glass]::before {
+          content: '';
+          position: absolute;
+          inset: 0;
+          border-radius: inherit;
+          pointer-events: none;
+          box-sizing: border-box;
+          padding: 1px;
+          background:
+            radial-gradient(90px circle at var(--gx, 50%) var(--gy, 0%), var(--hover-glass-highlight), transparent 70%),
+            radial-gradient(80px circle at calc(100% - var(--gx, 50%)) calc(100% - var(--gy, 0%)), var(--hover-glass-echo), transparent 70%);
+          -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+          -webkit-mask-composite: xor;
+          mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+          opacity: 0;
+          transition: opacity ${HOVER_GLASS_FADE_MS}ms ease;
+        }
+        div[data-hover-glass="on"]::before {
+          opacity: 1;
+        }
+        div[data-hover-glass]::after {
+          transition: background-color .15s ease, box-shadow ${HOVER_GLASS_FADE_MS}ms ease;
+        }
+        div[data-hover-glass="on"]::after {
+          background-image: linear-gradient(155deg, var(--hover-glass-sheen), transparent 60%);
+          box-shadow: inset 0 0 0 1px var(--hover-glass-edge);
+          backdrop-filter: var(--hg-backdrop, none);
+          -webkit-backdrop-filter: var(--hg-backdrop, none);
+        }
         /* O calendário de segmentação já comunica todos os estados por cor.
            Remove inclusive o hover do overlay externo, que clarearia a box
            inteira por causa da regra global acima. */
