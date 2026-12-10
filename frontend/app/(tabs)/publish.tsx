@@ -13,7 +13,6 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { Calendar, LocaleConfig } from 'react-native-calendars';
 import * as ImagePicker from 'expo-image-picker';
@@ -400,10 +399,10 @@ export default function PublishScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         {/* Header */}
-        <LinearGradient colors={['#0D2918', '#15803D']} style={styles.header}>
+        <View style={styles.header}>
           <View style={styles.headerRow}>
             <TouchableOpacity style={styles.closeBtn} onPress={() => goBack('/(tabs)' as any)}>
-              <Ionicons name="close" size={22} color="#fff" />
+              <Ionicons name="close" size={22} color={Colors.text} />
             </TouchableOpacity>
             <Text style={styles.headerTitle}>{t('publish.title')}</Text>
             {isWide ? (
@@ -417,7 +416,7 @@ export default function PublishScreen() {
                 activeOpacity={0.85}
               >
                 {publishing ? (
-                  <ActivityIndicator color={Colors.primaryDark} size="small" />
+                  <ActivityIndicator color="#fff" size="small" />
                 ) : (
                   <Text style={[styles.publishBtnText, !canPublish && styles.publishBtnTextDisabled]}>
                     {publishCooldown > 0 ? t('rateLimit.cooldownButton') : t('publish.publish')}
@@ -426,7 +425,7 @@ export default function PublishScreen() {
               </TouchableOpacity>
             )}
           </View>
-        </LinearGradient>
+        </View>
 
         <ScrollView style={styles.flex} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           {/* Author preview */}
@@ -948,6 +947,9 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   column: { flex: 1, backgroundColor: Colors.background },
   header: {
+    backgroundColor: Colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.borderLight,
     paddingHorizontal: 16,
     // Padding vertical simétrico: centraliza os botões da barra superior
     // (como acontece na barra inferior no mobile).
@@ -962,30 +964,30 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 11,
-    backgroundColor: 'rgba(255,255,255,0.15)',
+    backgroundColor: Colors.background,
     alignItems: 'center',
     justifyContent: 'center',
   },
   headerTitle: {
     fontSize: 17,
     fontWeight: '700',
-    color: '#fff',
+    color: Colors.text,
   },
   publishBtn: {
-    backgroundColor: '#fff',
+    backgroundColor: Colors.primary,
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: 10,
   },
   publishBtnDisabled: {
-    backgroundColor: 'rgba(255,255,255,0.25)',
+    backgroundColor: Colors.borderLight,
   },
   publishBtnText: {
     fontSize: 14,
     fontWeight: '700',
-    color: Colors.primaryDark,
+    color: '#fff',
   },
-  publishBtnTextDisabled: { color: 'rgba(255,255,255,0.5)' },
+  publishBtnTextDisabled: { color: Colors.textTertiary },
   headerSpacer: { width: 38, height: 38 },
   bottomPublishBtn: {
     // No desktop o botão fica compacto e alinhado à direita, não ocupando a
