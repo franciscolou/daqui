@@ -52,8 +52,7 @@ class UserMe(UserPublic):
     notify_comments: bool = True
     notify_messages: bool = True
     notify_neighborhood_alerts: bool = True
-    # "Incluir redondezas": inclui bairros vizinhos no feed e torna o usuário
-    # elegível a avisos de post importante desses bairros (ver User.include_nearby).
+    # "Incluir redondezas": inclui bairros vizinhos no feed (ver User.include_nearby).
     include_nearby: bool = False
     # Cargo de staff (app de moderação). None = residente comum.
     staff_role: StaffRole | None = None

@@ -28,6 +28,15 @@ def resolve_neighborhood(
     return geo.resolve_neighborhood(payload.latitude, payload.longitude, db, on_miss=charge_rate_limit)
 
 
+def record_presence(
+    payload: ResolveNeighborhoodRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    charge_rate_limit: Callable[[], None] = rate_limit_on_demand("geo"),
+) -> NeighborhoodResolution:
+    return geo.record_presence(payload.latitude, payload.longitude, current_user, db, on_miss=charge_rate_limit)
+
+
 def nearby_neighborhoods(payload: NearbyNeighborhoodsRequest) -> list[NearbyNeighborhood]:
     # Público: usado no cadastro para escolher um bairro vizinho.
     return geo.nearby_neighborhoods(payload.latitude, payload.longitude)

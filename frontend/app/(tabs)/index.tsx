@@ -119,7 +119,7 @@ export default function FeedScreen() {
     setLocLoading(true);
     try {
       const coords = await getDeviceCoords();
-      const res = await api.resolveNeighborhood(coords.latitude, coords.longitude);
+      const res = await api.reportPresence(coords.latitude, coords.longitude);
       setPertoCoords(coords);
       setPertoNeighborhood(res.neighborhood);
     } catch (e) {
@@ -291,7 +291,7 @@ export default function FeedScreen() {
       setLocLoading(true);
       try {
         const coords = await getDeviceCoords();
-        const res = await api.resolveNeighborhood(coords.latitude, coords.longitude);
+        const res = await api.reportPresence(coords.latitude, coords.longitude);
         if (cancelled) return;
 
         setPertoCoords(coords);

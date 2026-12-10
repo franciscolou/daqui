@@ -7,9 +7,13 @@ UPLOAD_DIR = Path(__file__).resolve().parent.parent.parent / "uploads"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 # Posts (ver services/post.py)
-# Post importante notifica todo o bairro (e redondezas) na hora — limite pra
-# não virar spam de notificação (ver contagem em create_post/get_important_quota).
+# Post importante notifica na hora os moradores do bairro e quem está nele
+# agora — limite pra não virar spam de notificação (ver contagem em
+# create_post/get_important_quota).
 MAX_IMPORTANT_POSTS_PER_MONTH = 2
+# Por quanto tempo a última localização vista (User.current_neighborhood_at)
+# ainda conta como "está no bairro" pro aviso de post importante.
+IMPORTANT_POST_PRESENCE_WINDOW_HOURS = 3
 # A partir do 4º curtidor (total > este limite), as notificações de curtida
 # de um mesmo post mesclam numa só, estilo Instagram (menos poluição na aba
 # de novidades). Abaixo disso cada curtida ainda gera sua própria notificação.

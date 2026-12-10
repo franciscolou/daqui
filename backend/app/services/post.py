@@ -21,6 +21,7 @@ from app.core.config import (
     FEED_PERSONALIZATION_MAX_BOOST,
     FEED_POPULARITY_BOOST_WEIGHT,
     FEED_RECENCY_HALF_LIFE_HOURS,
+    IMPORTANT_POST_PRESENCE_WINDOW_HOURS,
     LIKE_MERGE_THRESHOLD,
     MAP_BOUNDS_LIMIT,
     MAP_SEARCH_LIMIT,
@@ -653,30 +654,17 @@ def create_post(db: Session, user: User, payload: PostCreate, base_url: str) -> 
         db, user, f"{post.title or ''} {post.content or ''}", post.id, post.content or post.title or ""
     )
 
-    # Aviso do bairro: só post marcado como importante notifica todos os
-    # vizinhos do bairro — e também os moradores das redondezas que ligaram
-    # "Incluir redondezas". Categoria (aviso/segurança) não entra mais nisso:
-    # sem o flag, o post se comporta como qualquer outro.
+    # Aviso do bairro: só post marcado como importante notifica — todos os
+    # moradores do bairro e também quem está nele agora (GPS visto há pouco,
+    # ver User.current_neighborhood). Categoria (aviso/segurança) não entra
+    # nisso: sem o flag, o post se comporta como qualquer outro.
     if post.important:
         preview = (post.content or post.title or "")[:200]
-        recipients = {
-            n.id: n
-            for n in user_dao.get_neighbors(db, user.neighborhood, exclude_id=user.id, limit=10_000)
-        }
-        # Bairros vizinhos: usa a localização do post (endereço marcado) e, na
-        # falta, a do autor — mesmo fallback usado no feed (get_feed acima).
-        lat = post.latitude if post.latitude is not None else user.latitude
-        lon = post.longitude if post.longitude is not None else user.longitude
-        if lat is not None and lon is not None:
-            nearby_names = [
-                name
-                for name in geo.neighborhoods_around(lat, lon, db)
-                if name and name != user.neighborhood
-            ]
-            if nearby_names:
-                for n in user_dao.get_nearby_alert_subscribers(db, nearby_names, exclude_id=user.id):
-                    recipients.setdefault(n.id, n)
-        for neighbor in recipients.values():
+        present_since = datetime.now(timezone.utc) - timedelta(hours=IMPORTANT_POST_PRESENCE_WINDOW_HOURS)
+        recipients = user_dao.get_neighborhood_alert_recipients(
+            db, user.neighborhood, present_since, exclude_id=user.id
+        )
+        for neighbor in recipients:
             notification_service.notify(
                 db,
                 user_id=neighbor.id,

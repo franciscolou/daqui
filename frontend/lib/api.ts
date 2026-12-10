@@ -1411,6 +1411,31 @@ export const api = {
     return r.map((t) => ({ id: t.id, name: t.name, color: t.color, activeCount: t.active_count }));
   },
 
+  // Logado: mesmo resultado de `resolveNeighborhood`, mas grava o bairro como
+  // "onde o usuário está agora" — quem está de passagem também recebe o aviso
+  // de post importante daquele bairro. Só pra GPS do próprio dispositivo.
+  async reportPresence(latitude: number, longitude: number): Promise<NeighborhoodResolution> {
+    const r = await request<{
+      neighborhood: string;
+      city: string;
+      state: string;
+      display_name: string;
+      latitude: number;
+      longitude: number;
+    }>('/geo/presence', {
+      method: 'POST',
+      body: { latitude, longitude },
+    });
+    return {
+      neighborhood: r.neighborhood,
+      city: r.city,
+      state: r.state,
+      displayName: r.display_name,
+      latitude: r.latitude,
+      longitude: r.longitude,
+    };
+  },
+
   // Público: descobre o bairro a partir das coordenadas do dispositivo (no cadastro).
   async resolveNeighborhood(
     latitude: number,

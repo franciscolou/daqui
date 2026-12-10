@@ -60,6 +60,11 @@ class User(Base):
     # Coordenadas capturadas no cadastro (usadas p/ centralizar o mapa do bairro).
     latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Último bairro onde o GPS do dispositivo foi visto (POST /geo/presence, a
+    # cada abertura do feed) — quem está num bairro agora também recebe o aviso
+    # de post importante dele, mesmo sem morar lá (ver services/post.py::create_post).
+    current_neighborhood: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    current_neighborhood_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     badge: Mapped[UserBadge | None] = mapped_column(String(30))
     verified: Mapped[bool] = mapped_column(Boolean, default=False)
     # E-mail confirmado via código de 6 dígitos no cadastro (ver services/auth.py).
@@ -97,10 +102,8 @@ class User(Base):
     notify_comments: Mapped[bool] = mapped_column(Boolean, default=True)
     notify_messages: Mapped[bool] = mapped_column(Boolean, default=True)
     notify_neighborhood_alerts: Mapped[bool] = mapped_column(Boolean, default=True)
-    # "Incluir redondezas" (toggle do feed, ver LeftSidebar): quando ligado, o
-    # usuário também é elegível a receber o aviso de post importante de
-    # bairros vizinhos ao seu (ver services/post.py::create_post), além de já
-    # controlar se o feed inclui posts das redondezas.
+    # "Incluir redondezas" (toggle do feed, ver LeftSidebar): controla se o
+    # feed inclui posts dos bairros vizinhos.
     include_nearby: Mapped[bool] = mapped_column(Boolean, default=False)
 
     @property

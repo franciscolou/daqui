@@ -1,5 +1,6 @@
 import threading
 from collections.abc import Callable
+from datetime import datetime, timezone
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
@@ -8,6 +9,7 @@ from app.core import geocoding
 from app.core.geocoding import GeoResult
 from app.daos import geo_cache as geo_cache_dao
 from app.models.geo_cache import GeoCacheKind
+from app.models.user import User
 from app.schemas.geo import GeocodeResult, NearbyNeighborhood, NeighborhoodResolution
 
 
@@ -82,6 +84,23 @@ def resolve_neighborhood(
         longitude=result["longitude"],
     )
     _cache_put(db, GeoCacheKind.REVERSE, cache_key, resolution.model_dump(), provider=result["provider"])
+    return resolution
+
+
+def record_presence(
+    latitude: float,
+    longitude: float,
+    user: User,
+    db: Session,
+    on_miss: Callable[[], None] | None = None,
+) -> NeighborhoodResolution:
+    """Resolve o bairro onde o dispositivo do usuário está agora e grava como
+    presença dele (User.current_neighborhood) — é o que faz quem está de
+    passagem receber o aviso de post importante daquele bairro."""
+    resolution = resolve_neighborhood(latitude, longitude, db, on_miss=on_miss)
+    user.current_neighborhood = resolution.neighborhood
+    user.current_neighborhood_at = datetime.now(timezone.utc)
+    db.commit()
     return resolution
 
 
