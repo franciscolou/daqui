@@ -953,6 +953,7 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
   var orbitLast = 0;
   var oblique = false;      // inclinado por nós (não pelo usuário)
   var resetting = false;    // voltando pro ortogonal — segura a roda até acabar
+  var resetTimer = null;
   var orbitTarget = null;   // nonce do flyTo em órbita ainda chegando
   function orbitTick(now) {
     if (orbitLast) map.setBearing(map.getBearing() + ((now - orbitLast) / 1000) * ${MAP_ORBIT_DEGREES_PER_SECOND});
@@ -971,6 +972,18 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
     orbitFrame = null;
     sendBounds();
   }
+  // Confere que chegou reto: se algo cortou a volta no meio (resto de
+  // inércia da roda, um voo anterior ainda terminando), refaz até chegar —
+  // só então devolve o zoom da roda.
+  function finishReset() {
+    if (map.getPitch() > 0.5 || Math.abs(map.getBearing()) > 0.5) {
+      map.easeTo({ pitch: 0, bearing: 0, duration: 250, essential: true });
+      resetTimer = setTimeout(finishReset, 330);
+      return;
+    }
+    resetting = false;
+    map.scrollZoom.enable();
+  }
   function resetOrbit() {
     stopOrbit();
     if (!oblique) return;
@@ -978,9 +991,17 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
     resetting = true;
     // No próximo quadro: chamado de dentro do evento de roda, o próprio
     // gerenciador de gestos do MapLibre cancelaria a animação na hora.
+    // Segura a roda pelo tempo da animação (não até o próximo 'moveend': com
+    // a roda girando sem parar, um moveend qualquer liberava cedo e o zoom da
+    // rolada seguinte interrompia a volta no meio, deixando o mapa inclinado).
+    // O zoom da roda fica desligado nesse meio-tempo: mesmo com
+    // preventDefault no evento, o zoom com inércia do MapLibre ainda mexia na
+    // câmera e cortava o fim da volta.
+    map.scrollZoom.disable();
     requestAnimationFrame(function () {
       map.easeTo({ pitch: 0, bearing: 0, duration: ${MAP_ORBIT_RESET_MS}, essential: true });
-      map.once('moveend', function () { resetting = false; });
+      clearTimeout(resetTimer);
+      resetTimer = setTimeout(finishReset, ${MAP_ORBIT_RESET_MS} + 80);
     });
   }
   if (CFG.interactive) {
@@ -1003,6 +1024,8 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
     hidePinPopup();
     stopOrbit();
     resetting = false;
+    clearTimeout(resetTimer);
+    map.scrollZoom.enable();
     var camera = {
       center: [target.longitude, target.latitude],
       zoom: Math.max(map.getZoom(), target.zoom || 16),
