@@ -104,7 +104,7 @@ export default function MobileMenu({
               { paddingTop: insets.top, transform: [{ translateX: slideX }] },
             ]}
           >
-            <GlassBackdrop radius={0} />
+            <GlassBackdrop radius={0} interactive={false} />
             <ScrollView showsVerticalScrollIndicator={false}>
               <LeftSidebar
                 inDrawer

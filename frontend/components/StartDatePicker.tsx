@@ -106,8 +106,8 @@ export default function StartDatePicker({ value, onChange }: Props) {
 
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
         <Pressable nativeID="ad-calendar-no-hover" style={styles.overlay} onPress={() => setOpen(false)}>
-          <Pressable style={[styles.modalCard, glassSurface(Colors, 16)]} onPress={() => {}}>
-            <GlassBackdrop radius={16} />
+          <Pressable style={[styles.modalCard, glassSurface(Colors, 16)]} onPress={() => {}} tabIndex={-1}>
+            <GlassBackdrop radius={16} interactive={false} />
             <View style={styles.modalHeader}>
               <View>
                 <Text style={styles.modalTitle}>{t('location.startDate.label')}</Text>

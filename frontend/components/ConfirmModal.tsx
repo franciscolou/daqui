@@ -37,7 +37,7 @@ export default function ConfirmModal({
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.overlay} onPress={loading ? undefined : onClose} tabIndex={-1}>
         <Pressable style={[styles.card, glassSurface(Colors, 16)]} onPress={() => {}} tabIndex={-1}>
-          <GlassBackdrop radius={16} />
+          <GlassBackdrop radius={16} interactive={false} />
           <Text style={styles.title}>{title}</Text>
           {!!message && <Text style={styles.message}>{message}</Text>}
           <View style={styles.actions}>

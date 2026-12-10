@@ -50,7 +50,7 @@ export default function ExternalLinkModal({
     <Modal visible={!!url} transparent animationType="fade" onRequestClose={close}>
       <Pressable style={styles.overlay} onPress={close} tabIndex={-1}>
         <Pressable style={[styles.card, glassSurface(Colors, 18)]} onPress={() => {}} tabIndex={-1}>
-          <GlassBackdrop radius={18} />
+          <GlassBackdrop radius={18} interactive={false} />
           <View style={styles.iconWrap}>
             <Ionicons name="warning-outline" size={28} color={Colors.warning} />
           </View>

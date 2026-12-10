@@ -66,7 +66,7 @@ export default function LikersModal({
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.overlay} onPress={onClose} tabIndex={-1}>
         <Pressable style={[styles.card, glassSurface(Colors, 20)]} onPress={() => {}} tabIndex={-1}>
-          <GlassBackdrop radius={20} />
+          <GlassBackdrop radius={20} interactive={false} />
           <View style={styles.header}>
             <Text style={styles.headerTitle}>{t('likers.title')}</Text>
             <TouchableOpacity style={styles.closeBtn} onPress={onClose} hitSlop={8}>

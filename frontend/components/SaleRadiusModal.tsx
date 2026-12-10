@@ -43,7 +43,7 @@ export default function SaleRadiusModal({
       <View style={styles.overlay}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} tabIndex={-1} />
         <View style={[styles.card, glassSurface(Colors, 20)]}>
-          <GlassBackdrop radius={20} />
+          <GlassBackdrop radius={20} interactive={false} />
           <View style={styles.header}>
             <Ionicons name="navigate-circle-outline" size={20} color={Colors.primary} />
             <Text style={styles.title}>{t('feed.saleRadius.title')}</Text>

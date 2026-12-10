@@ -87,7 +87,7 @@ export default function ReportModal({ visible, onClose, targetType, targetId }: 
     <Modal visible={visible} transparent animationType="fade" onRequestClose={close}>
       <Pressable style={styles.overlay} onPress={close} tabIndex={-1}>
         <Pressable style={[styles.card, glassSurface(Colors, 20)]} onPress={() => {}} tabIndex={-1}>
-          <GlassBackdrop radius={20} />
+          <GlassBackdrop radius={20} interactive={false} />
           <View style={styles.header}>
             <Text style={styles.headerTitle}>{t(`report.titles.${targetType}`)}</Text>
             <TouchableOpacity onPress={close} hitSlop={8}>

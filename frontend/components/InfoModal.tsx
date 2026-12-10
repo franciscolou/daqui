@@ -41,7 +41,7 @@ export default function InfoModal({
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.overlay}>
         <View style={[styles.card, glassSurface(Colors, 20)]}>
-          <GlassBackdrop radius={20} />
+          <GlassBackdrop radius={20} interactive={false} />
           <View style={[styles.iconBox, { backgroundColor: color + '18' }]}>
             <Ionicons name={VARIANT_ICON[variant]} size={26} color={color} />
           </View>

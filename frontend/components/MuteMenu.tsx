@@ -44,7 +44,7 @@ export default function MuteMenu({ visible, onClose, status, subject, onMute, on
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.overlay} onPress={onClose} tabIndex={-1}>
         <Pressable style={[styles.card, glassSurface(Colors, 16)]} onPress={() => {}} tabIndex={-1}>
-          <GlassBackdrop radius={16} />
+          <GlassBackdrop radius={16} interactive={false} />
           <View style={styles.header}>
             <Ionicons
               name={status.isMuted ? 'notifications-off' : 'notifications-outline'}
