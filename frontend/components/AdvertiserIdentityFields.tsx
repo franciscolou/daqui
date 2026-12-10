@@ -1,10 +1,11 @@
-import { View, Text, StyleSheet, TextInput, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, TextInput } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette } from '../constants/Colors';
 import { useTheme, useThemedStyles } from '../lib/theme';
 import { AdvertiserType } from '../lib/adsApi';
 import { maskDocument, isValidDocument, onlyDigits } from '../lib/brDocuments';
 import { useT } from '../lib/i18n';
+import { GlassSegmented } from './GlassSegmented';
 
 // Bloco "quem está anunciando": alterna entre Pessoa Física (CPF) e Pessoa
 // Jurídica (CNPJ). O rótulo do nome e a máscara/validação do documento mudam
@@ -43,22 +44,24 @@ export default function AdvertiserIdentityFields({
 
   return (
     <View style={styles.wrap}>
-      <View style={styles.segment}>
-        {OPTIONS.map((o) => {
-          const active = o.key === type;
-          return (
-            <TouchableOpacity
-              key={o.key}
-              style={[styles.segmentBtn, active && styles.segmentBtnActive]}
-              activeOpacity={0.85}
-              onPress={() => switchType(o.key)}
-            >
+      <GlassSegmented
+        value={type}
+        onChange={switchType}
+        radius={9}
+        inset={4}
+        trackStyle={styles.segment}
+        optionStyle={styles.segmentBtn}
+        thumbStyle={styles.segmentBtnActive}
+        items={OPTIONS.map((o) => ({
+          key: o.key,
+          render: (active) => (
+            <>
               <Ionicons name={o.icon} size={16} color={active ? '#fff' : Colors.textSecondary} />
               <Text style={[styles.segmentText, active && styles.segmentTextActive]}>{t(`ads.identity.${o.key}`)}</Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
+            </>
+          ),
+        }))}
+      />
 
       <TextInput
         style={styles.input}

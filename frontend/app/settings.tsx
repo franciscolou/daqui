@@ -1,18 +1,4 @@
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  TextInput,
-  Switch,
-  Image,
-  ActivityIndicator,
-  useWindowDimensions,
-  Platform,
-  Modal,
-  Pressable,
-} from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Image, ActivityIndicator, useWindowDimensions, Platform, Modal, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -29,6 +15,7 @@ import { getItem, setItem } from '../lib/storage';
 import { MapMode, useTheme, useThemedStyles, useThemeMode } from '../lib/theme';
 import { formatExactDateTime } from '../lib/time';
 import { getScreenMemory, setScreenMemory, useScreenMemory } from '../lib/screenMemory';
+import { GlassSwitch } from '../components/GlassSwitch';
 import LeftSidebar from '../components/LeftSidebar';
 import MobileMenu from '../components/MobileMenu';
 import { CONTENT_MAX_W } from '../components/WideLayout';
@@ -1406,11 +1393,10 @@ function ToggleRow({
         <Text style={styles.settingLabel}>{label}</Text>
         {desc && <Text style={styles.settingDesc}>{desc}</Text>}
       </View>
-      <Switch
+      <GlassSwitch
         value={isOn}
         onValueChange={onValueChange ?? setInternal}
         trackColor={{ false: Colors.border, true: Colors.primary }}
-        thumbColor="#fff"
       />
     </View>
   );

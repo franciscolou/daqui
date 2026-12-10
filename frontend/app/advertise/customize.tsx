@@ -1,7 +1,4 @@
-import {
-  View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, Switch, Modal, Pressable,
-  useWindowDimensions, ViewProps,
-} from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, Modal, Pressable, useWindowDimensions, ViewProps } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Slider from '@react-native-community/slider';
@@ -19,6 +16,7 @@ import {
 import { useTheme, useThemedStyles } from '../../lib/theme';
 import { goBack } from '../../lib/navigation';
 import { adsApi, AdFormat, AdObjective, GeoScope, PriceFactor } from '../../lib/adsApi';
+import { GlassSwitch } from '../../components/GlassSwitch';
 import NeighborhoodPicker from '../../components/NeighborhoodPicker';
 import CityPicker from '../../components/CityPicker';
 import InfoTooltip from '../../components/InfoTooltip';
@@ -822,7 +820,7 @@ export default function CustomizeScreen() {
 
             <View style={styles.citywideRow}>
               <LabelWithInfo text={t('ads.customize.includeNearby')} info={t('ads.customize.info.includeNearby')} />
-              <Switch value={includeNearby} onValueChange={setIncludeNearby} />
+              <GlassSwitch value={includeNearby} onValueChange={setIncludeNearby} />
             </View>
 
             <AdAdvancedSelectors

@@ -1,4 +1,4 @@
-import { View, Text, StyleSheet, TouchableOpacity, Pressable, Image, Switch, useWindowDimensions } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Pressable, Image, useWindowDimensions } from 'react-native';
 import { useState } from 'react';
 import Animated, {
   useSharedValue, useAnimatedStyle, withTiming, Easing,
@@ -6,6 +6,7 @@ import Animated, {
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import DaquiMark from './DaquiMark';
+import { GlassSwitch } from './GlassSwitch';
 import { router, usePathname } from 'expo-router';
 import { Palette } from '../constants/Colors';
 import { BRAND_FONT } from '../constants/BrandFont';
@@ -297,11 +298,10 @@ export default function LeftSidebar({
               <View style={[styles.navItem, styles.nearbyRow]}>
                 <Ionicons name="git-network-outline" size={17} color={Colors.textSecondary} />
                 <Text style={styles.navLabel}>{t('nav.includeNearby')}</Text>
-                <Switch
+                <GlassSwitch
                   value={!!includeNearby}
                   onValueChange={onIncludeNearbyChange}
                   trackColor={{ false: Colors.border, true: Colors.primary }}
-                  thumbColor="#fff"
                 />
               </View>
             )}
@@ -377,11 +377,10 @@ export default function LeftSidebar({
       <View style={[styles.navItem, styles.themeRow]}>
         <Ionicons name={mode === 'dark' ? 'moon' : 'moon-outline'} size={17} color={Colors.textSecondary} />
         <Text style={styles.navLabel}>{t('nav.darkMode')}</Text>
-        <Switch
+        <GlassSwitch
           value={mode === 'dark'}
           onValueChange={toggle}
           trackColor={{ false: Colors.border, true: Colors.primary }}
-          thumbColor="#fff"
         />
       </View>
 

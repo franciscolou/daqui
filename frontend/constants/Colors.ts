@@ -87,6 +87,10 @@ export const lightColors = {
     hoverEcho: 'rgba(255,255,255,0.55)',
     hoverEdge: 'rgba(15,23,42,0.07)',
     hoverSheen: 'rgba(255,255,255,0.32)',
+    // Lente do polegar dos switches líquidos (lib/liquidSlider.web.ts): quase
+    // transparente — o que dá o vidro é a refração, um véu forte lavaria o
+    // rótulo ampliado embaixo.
+    lensTint: 'rgba(255,255,255,0.12)',
   },
 
   shadow: {
@@ -137,6 +141,7 @@ export const darkColors: typeof lightColors = {
     hoverEcho: 'rgba(255,255,255,0.12)',
     hoverEdge: 'rgba(255,255,255,0.06)',
     hoverSheen: 'rgba(255,255,255,0.06)',
+    lensTint: 'rgba(255,255,255,0.05)',
   },
 
   shadow: {

@@ -259,6 +259,16 @@ if (typeof document !== 'undefined') {
           backdrop-filter: var(--hg-backdrop, none);
           -webkit-backdrop-filter: var(--hg-backdrop, none);
         }
+        /* Arrastando o polegar de um switch líquido (lib/liquidSlider.web.ts):
+           o hover/pressionado da opção onde o arrasto começou viraria uma
+           "segunda pílula" parada atrás da lente. */
+        div[data-slider-dragging] div[tabindex="0"]::after,
+        div[data-slider-dragging] div[tabindex="0"]::before,
+        div[data-slider-dragging][tabindex="0"]::after,
+        div[data-slider-dragging][tabindex="0"]::before {
+          opacity: 0;
+        }
+
         /* O calendário de segmentação já comunica todos os estados por cor.
            Remove inclusive o hover do overlay externo, que clarearia a box
            inteira por causa da regra global acima. */

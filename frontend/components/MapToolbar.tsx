@@ -3,6 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Palette } from '../constants/Colors';
 import { useT } from '../lib/i18n';
 import { useTheme, useThemedStyles } from '../lib/theme';
+import { GlassSegmented } from './GlassSegmented';
 
 export type MapMode = 'all' | 'events';
 
@@ -33,25 +34,26 @@ export function MapModeSwitch({
     { key: 'events', label: t('map.mode.events'), icon: 'calendar-outline' },
   ];
   return (
-    <View style={[styles.switch, stretch && styles.switchStretch]} accessibilityRole="tablist">
-      {items.map((item) => {
-        const active = mode === item.key;
+    <GlassSegmented
+      value={mode}
+      onChange={onChange}
+      radius={9}
+      trackStyle={[styles.switch, stretch && styles.switchStretch]}
+      optionStyle={[styles.option, stretch && styles.optionStretch]}
+      thumbStyle={styles.optionActive}
+      items={items.map((item) => {
         const accent = item.key === 'events' ? Colors.category.evento : Colors.primaryDark;
-        return (
-          <TouchableOpacity
-            key={item.key}
-            style={[styles.option, stretch && styles.optionStretch, active && styles.optionActive]}
-            onPress={() => onChange(item.key)}
-            activeOpacity={0.85}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: active }}
-          >
-            <Ionicons name={item.icon as any} size={15} color={active ? accent : Colors.textTertiary} />
-            <Text style={[styles.optionText, active && { color: accent }]}>{item.label}</Text>
-          </TouchableOpacity>
-        );
+        return {
+          key: item.key,
+          render: (active) => (
+            <>
+              <Ionicons name={item.icon as any} size={15} color={active ? accent : Colors.textTertiary} />
+              <Text style={[styles.optionText, active && { color: accent }]}>{item.label}</Text>
+            </>
+          ),
+        };
       })}
-    </View>
+    />
   );
 }
 
@@ -81,26 +83,27 @@ export function MapScopeSwitch({
     { key: 'viewport', label: t('map.scope.viewport'), icon: 'scan-outline' },
   ];
   return (
-    <View style={[styles.switch, stretch ? styles.switchStretch : styles.switchStart]} accessibilityRole="radiogroup" accessibilityLabel={t('map.scope.label')}>
-      {items.map((item) => {
-        const active = scope === item.key;
-        return (
-          <TouchableOpacity
-            key={item.key}
-            style={[styles.option, stretch && styles.optionStretch, styles.optionCompact, active && styles.optionActive]}
-            onPress={() => onChange(item.key)}
-            activeOpacity={0.85}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: active }}
-          >
+    <GlassSegmented
+      value={scope}
+      onChange={onChange}
+      radius={9}
+      accessibilityRole="radiogroup"
+      accessibilityLabel={t('map.scope.label')}
+      trackStyle={[styles.switch, stretch ? styles.switchStretch : styles.switchStart]}
+      optionStyle={[styles.option, stretch && styles.optionStretch, styles.optionCompact]}
+      thumbStyle={styles.optionActive}
+      items={items.map((item) => ({
+        key: item.key,
+        render: (active) => (
+          <>
             <Ionicons name={item.icon as any} size={14} color={active ? accent : Colors.textTertiary} />
             <Text style={[styles.optionText, styles.optionTextCompact, active && { color: accent }]} numberOfLines={1}>
               {item.label}
             </Text>
-          </TouchableOpacity>
-        );
-      })}
-    </View>
+          </>
+        ),
+      }))}
+    />
   );
 }
 

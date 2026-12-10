@@ -117,6 +117,28 @@ export const HOVER_GLASS_PRESS_MAX_SCALE = 1.06;
 export const HOVER_GLASS_DRAG_MAX_PX = 3;
 // Saída do hover (fade do aro/reflexo), ms.
 export const HOVER_GLASS_FADE_MS = 220;
+// Switches líquidos (lib/liquidSlider.web.ts — GlassSegmented e
+// GlassSwitch): o polegar desliza numa mola própria (um pouco de overshoot) e,
+// enquanto anda ou está pressionado, "levanta" como lente de vidro POR CIMA
+// das opções — cresce, refrata/amplia o que passa embaixo e estica com a
+// velocidade; parado, volta a ser a pílula sólida.
+export const LIQUID_SLIDER_SPRING_STIFFNESS = 420;
+export const LIQUID_SLIDER_SPRING_DAMPING = 26;
+// Lente com o polegar levantado: amplia por igual o que passa embaixo
+// (fração — 0.1 ≈ 1,11×) e dobra um pouco (px) numa faixa estreita da borda.
+export const LIQUID_SLIDER_MAGNIFY = 0.1;
+export const LIQUID_SLIDER_EDGE_REFRACTION = 3;
+export const LIQUID_SLIDER_BEZEL = 5;
+// Ondulação (px, só na borda da lente) ao levantar.
+export const LIQUID_SLIDER_WOBBLE = 3;
+// Estica no eixo do movimento até este tanto (px; afina metade disso no
+// outro eixo), atingido nesta velocidade (px/s).
+export const LIQUID_SLIDER_STRETCH_PX = 10;
+export const LIQUID_SLIDER_STRETCH_SPEED = 900;
+// Arrastar: começa depois deste tanto (px — abaixo disso é clique) e passa
+// das pontas no máx. este tanto, elástico.
+export const LIQUID_SLIDER_DRAG_THRESHOLD_PX = 4;
+export const LIQUID_SLIDER_OVERDRAG_PX = 6;
 
 // ── Feed ──────────────────────────────────────────────────────────────
 export const FEED_PAGE_SIZE = 20;
