@@ -29,6 +29,7 @@ import ResidentBadge from './ResidentBadge';
 import SharedCommentPreview from './SharedCommentPreview';
 import SharedPostPreview from './SharedPostPreview';
 import SharedAdPreview from './SharedAdPreview';
+import { LikeHeart } from './LikeHeart';
 
 interface PostCardProps {
   post: Post;
@@ -256,11 +257,7 @@ export default function PostCard({ post, onPress, onDeleted }: PostCardProps) {
         {/* Actions */}
         <View style={styles.actions}>
           <TouchableOpacity style={styles.actionBtn} onPress={toggleLike}>
-            <Ionicons
-              name={liked ? 'heart' : 'heart-outline'}
-              size={18}
-              color={liked ? Colors.error : Colors.textTertiary}
-            />
+            <LikeHeart liked={liked} size={18} />
             <Text style={[styles.actionCount, liked && { color: Colors.error }]}>
               {likesCount}
             </Text>

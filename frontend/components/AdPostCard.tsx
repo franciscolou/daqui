@@ -12,6 +12,7 @@ import VerifiedBadge from './VerifiedBadge';
 import ActionMenu from './ActionMenu';
 import ReportModal from './ReportModal';
 import { useT } from '../lib/i18n';
+import { LikeHeart } from './LikeHeart';
 
 // Card de anúncio no feed — mesmo formato visual de um PostCard, mas com
 // dados de uma campanha (não um Post real). "Twitter-like": tocar no corpo
@@ -174,11 +175,7 @@ export default function AdPostCard({
 
       <View style={styles.actions}>
         <TouchableOpacity style={styles.actionBtn} onPress={toggleLike}>
-          <Ionicons
-            name={liked ? 'heart' : 'heart-outline'}
-            size={18}
-            color={liked ? Colors.error : Colors.textTertiary}
-          />
+          <LikeHeart liked={liked} size={18} />
           <Text style={[styles.actionCount, liked && { color: Colors.error }]}>{likesCount}</Text>
         </TouchableOpacity>
 

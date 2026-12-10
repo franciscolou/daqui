@@ -32,6 +32,7 @@ import ReportModal from '../../components/ReportModal';
 import VerifiedBadge from '../../components/VerifiedBadge';
 import VideoPlayer from '../../components/VideoPlayer';
 import { PostDetailSkeleton } from '../../components/Skeleton';
+import { LikeHeart } from '../../components/LikeHeart';
 
 export default function AdDetailScreen() {
   const { t } = useT();
@@ -284,11 +285,7 @@ export default function AdDetailScreen() {
 
         <View style={styles.actions}>
           <TouchableOpacity style={styles.actionBtn} onPress={toggleLike} hitSlop={8}>
-            <Ionicons
-              name={liked ? 'heart' : 'heart-outline'}
-              size={20}
-              color={liked ? Colors.error : Colors.textTertiary}
-            />
+            <LikeHeart liked={liked} size={20} />
             <Text style={[styles.actionCount, liked && { color: Colors.error }]}>{likesCount}</Text>
           </TouchableOpacity>
           <View style={styles.actionBtn}>

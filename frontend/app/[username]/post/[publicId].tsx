@@ -53,6 +53,7 @@ import MentionInput from '../../../components/MentionInput';
 import MentionText from '../../../components/MentionText';
 import LikersModal from '../../../components/LikersModal';
 import { PostDetailSkeleton } from '../../../components/Skeleton';
+import { LikeHeart } from '../../../components/LikeHeart';
 
 // react-native-web repassa onMouseEnter/onMouseLeave pro elemento, mas os
 // tipos de View (focados no nativo) não os declaram (mesmo padrão de HoverTime.tsx).
@@ -535,11 +536,7 @@ export default function PostDetailScreen() {
                 onPress={() => toggleCommentLike(comment)}
                 hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
               >
-                <Ionicons
-                  name={comment.liked ? 'heart' : 'heart-outline'}
-                  size={15}
-                  color={comment.liked ? Colors.error : Colors.textTertiary}
-                />
+                <LikeHeart liked={comment.liked} size={15} />
                 {comment.likesCount > 0 && (
                   <Text style={[styles.commentActionText, comment.liked && { color: Colors.error }]}>
                     {comment.likesCount}
@@ -718,11 +715,7 @@ export default function PostDetailScreen() {
         <View style={styles.actions}>
           <View style={styles.likeGroup}>
             <TouchableOpacity style={styles.likeIconBtn} onPress={toggleLike} hitSlop={8}>
-              <Ionicons
-                name={liked ? 'heart' : 'heart-outline'}
-                size={20}
-                color={liked ? Colors.error : Colors.textTertiary}
-              />
+              <LikeHeart liked={liked} size={20} />
             </TouchableOpacity>
             {isPostAuthor ? (
               <HoverableView

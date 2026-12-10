@@ -140,6 +140,11 @@ export const LIQUID_SLIDER_STRETCH_SPEED = 900;
 export const LIQUID_SLIDER_DRAG_THRESHOLD_PX = 4;
 export const LIQUID_SLIDER_OVERDRAG_PX = 6;
 
+// ── Curtir (components/LikeHeart.tsx) ────────────────────────────────
+// Ao curtir, o coração dá uma volta em profundidade (eixo vertical, como uma
+// moeda) com um leve "pulo" e só no fim fica vermelho.
+export const LIKE_SPIN_MS = 560;
+
 // ── Feed ──────────────────────────────────────────────────────────────
 export const FEED_PAGE_SIZE = 20;
 
