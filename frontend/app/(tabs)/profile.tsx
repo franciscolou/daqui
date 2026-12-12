@@ -9,7 +9,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { Palette } from '../../constants/Colors';
 import { DESKTOP_BREAKPOINT as WIDE } from '../../constants/config';
-import { Post, postListKey } from '../../data/mock';
+import { Post, PostCategory, postListKey } from '../../data/mock';
 import { api } from '../../lib/api';
 import { Ad, adsApi } from '../../lib/adsApi';
 import { useAuth } from '../../lib/auth';
@@ -20,6 +20,7 @@ import FeedLayout from '../../components/FeedLayout';
 import PostCard from '../../components/PostCard';
 import AdPostCard from '../../components/AdPostCard';
 import ProfileHeader from '../../components/ProfileHeader';
+import ProfileCategoryFilter, { effectiveProfileCategory } from '../../components/ProfileCategoryFilter';
 import MobileMenu from '../../components/MobileMenu';
 import { useRegisterScrollToTop } from '../../lib/scrollToTop';
 import { useT } from '../../lib/i18n';
@@ -39,6 +40,7 @@ export default function ProfileScreen() {
   // deixam de ser impulsionadas e "assentam" na timeline como post normal.
   const [linkedAds, setLinkedAds] = useState<Ad[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [category, setCategory] = useState<PostCategory | null>(null);
   const scrollRef = useRef<ScrollView>(null);
 
   useRegisterScrollToTop('profile', () => {
@@ -58,17 +60,26 @@ export default function ProfileScreen() {
   }, []);
 
   const timelineItems = useMemo(() => {
-    const items: { key: string; date: string; searchText: string; node: React.ReactNode }[] = [
+    const items: {
+      key: string;
+      date: string;
+      searchText: string;
+      category: PostCategory | null;
+      node: React.ReactNode;
+    }[] = [
       ...myPosts.map((post) => ({
         key: postListKey(post),
         date: post.createdAt,
         searchText: [post.title, post.content, post.location, post.category].filter(Boolean).join(' '),
+        category: post.category,
         node: <PostCard key={postListKey(post)} post={post} onDeleted={handlePostDeleted} />,
       })),
       ...linkedAds.map((ad) => ({
         key: `ad-${ad.id}`,
         date: ad.createdAt ?? '',
         searchText: [ad.title, ad.content].filter(Boolean).join(' '),
+        // Anúncio assentado não tem categoria: só aparece em "Todos".
+        category: null,
         node: (
           <AdPostCard
             key={`ad-${ad.id}`}
@@ -83,11 +94,16 @@ export default function ProfileScreen() {
     return items.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }, [myPosts, linkedAds, user?.id, handlePostDeleted]);
 
+  const activeCategory = effectiveProfileCategory(myPosts, category);
+
   const visibleTimelineItems = useMemo(() => {
     const query = normalizeSearch(searchQuery);
-    if (!query) return timelineItems;
-    return timelineItems.filter((item) => normalizeSearch(item.searchText).includes(query));
-  }, [timelineItems, searchQuery]);
+    return timelineItems.filter(
+      (item) =>
+        (!activeCategory || item.category === activeCategory) &&
+        (!query || normalizeSearch(item.searchText).includes(query)),
+    );
+  }, [timelineItems, searchQuery, activeCategory]);
 
   if (!user) return null;
 
@@ -112,15 +128,16 @@ export default function ProfileScreen() {
       {/* My posts — timeline */}
       <View style={styles.timelineSection}>
         <Text style={styles.timelineTitle}>{t('profile.myPosts')}</Text>
+        <ProfileCategoryFilter posts={myPosts} selected={activeCategory} onChange={setCategory} />
         {visibleTimelineItems.length === 0 ? (
           <View style={styles.noPosts}>
             <Ionicons
-              name={searchQuery ? 'search-outline' : 'document-text-outline'}
+              name={searchQuery || activeCategory ? 'search-outline' : 'document-text-outline'}
               size={32}
               color={Colors.textTertiary}
             />
             <Text style={styles.noPostsText}>
-              {searchQuery ? t('profile.noSearchResults') : t('profile.noOwnPosts')}
+              {searchQuery || activeCategory ? t('profile.noSearchResults') : t('profile.noOwnPosts')}
             </Text>
           </View>
         ) : (
