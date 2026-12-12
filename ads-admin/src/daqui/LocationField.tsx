@@ -49,7 +49,7 @@ export function LocationField({
           status={value ? 'valid' : 'idle'}
           placeholder="Buscar endereço ou local..."
           emptyHint="Nenhum endereço encontrado."
-          validHint="Local do pin confirmado"
+          validHint="Local da marcação confirmado"
         />
       </View>
 

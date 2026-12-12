@@ -28,7 +28,7 @@ import { unzoom } from '../../lib/webZoom';
 
 const FORMATS: { key: AdFormat; label: string; desc: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { key: 'post', label: 'Post no feed', desc: 'Card no meio do feed do bairro, como um post comum.', icon: 'newspaper-outline' },
-  { key: 'map', label: 'Pin no mapa', desc: 'Marca seu ponto no mapa do bairro. Precisa de um endereço.', icon: 'location-outline' },
+  { key: 'map', label: 'Marcação no mapa', desc: 'Marca seu ponto no mapa do bairro. Precisa de um endereço.', icon: 'location-outline' },
   { key: 'conversation', label: 'Conversa', desc: 'Linha na aba Mensagens, abre um link ao tocar.', icon: 'chatbubbles-outline' },
   { key: 'notification', label: 'Novidades', desc: 'Item na aba de notificações.', icon: 'notifications-outline' },
   { key: 'search_poster', label: 'Poster de busca', desc: 'Aparece na Busca antes do usuário pesquisar algo.', icon: 'search-outline' },

@@ -78,7 +78,7 @@ PLANS = [
     dict(
         name="No Mapa",
         slug="local-no-mapa",
-        description="Só o pin no mapa do bairro, por 10 dias — o jeito mais barato de quem tem endereço fixo aparecer pra quem está por perto.",
+        description="Só a marcação no mapa do bairro, por 10 dias — o jeito mais barato de quem tem endereço fixo aparecer pra quem está por perto.",
         price_cents=_plan_price([AdFormat.MAP], 10, GeoScope.NEIGHBORHOOD, max_neighborhoods=1),
         duration_days=10,
         formats=[AdFormat.MAP],
@@ -90,7 +90,7 @@ PLANS = [
     dict(
         name="Vizinhança",
         slug="local-vizinhanca",
-        description="Apareça para quem passa todo dia perto do seu comércio — post no feed com pin no mapa do seu bairro.",
+        description="Apareça para quem passa todo dia perto do seu comércio — post no feed com marcação no mapa do seu bairro.",
         price_cents=_plan_price([AdFormat.POST, AdFormat.MAP], 7, GeoScope.NEIGHBORHOOD, max_neighborhoods=1),
         duration_days=7,
         formats=[AdFormat.POST, AdFormat.MAP],
@@ -102,7 +102,7 @@ PLANS = [
     dict(
         name="Bairro Plus",
         slug="local-bairro-plus",
-        description="Post, pin no mapa e notificação na aba Novidades, por 15 dias, em até 3 bairros — o equilíbrio ideal de alcance e preço.",
+        description="Post, marcação no mapa e notificação na aba Novidades, por 15 dias, em até 3 bairros — o equilíbrio ideal de alcance e preço.",
         price_cents=_plan_price(
             [AdFormat.POST, AdFormat.MAP, AdFormat.NOTIFICATION],
             15,
@@ -120,7 +120,7 @@ PLANS = [
     dict(
         name="Comércio Premium",
         slug="local-comercio-premium",
-        description="Post, pin no mapa, conversa e notificação por 30 dias em até 5 bairros — para quem quer virar a referência da região.",
+        description="Post, marcação no mapa, conversa e notificação por 30 dias em até 5 bairros — para quem quer virar a referência da região.",
         price_cents=_plan_price(
             [AdFormat.POST, AdFormat.MAP, AdFormat.CONVERSATION, AdFormat.NOTIFICATION],
             30,
@@ -138,7 +138,7 @@ PLANS = [
     dict(
         name="Evento Local",
         slug="evento-local",
-        description="Encha seu evento de gente do bairro — post com pin no mapa por 5 dias, direto na reta final da divulgação.",
+        description="Encha seu evento de gente do bairro — post com marcação no mapa por 5 dias, direto na reta final da divulgação.",
         price_cents=_plan_price([AdFormat.POST, AdFormat.MAP], 5, GeoScope.NEIGHBORHOOD, max_neighborhoods=2),
         duration_days=5,
         formats=[AdFormat.POST, AdFormat.MAP],
@@ -150,7 +150,7 @@ PLANS = [
     dict(
         name="Evento Regional",
         slug="evento-regional",
-        description="Post, pin no mapa, novidades e poster de busca por 10 dias em até 5 bairros — máxima visibilidade na semana do evento.",
+        description="Post, marcação no mapa, novidades e poster de busca por 10 dias em até 5 bairros — máxima visibilidade na semana do evento.",
         price_cents=_plan_price(
             [AdFormat.POST, AdFormat.MAP, AdFormat.NOTIFICATION, AdFormat.SEARCH_POSTER],
             10,
@@ -184,7 +184,7 @@ PLANS = [
     dict(
         name="Expansão",
         slug="empresa-expansao",
-        description="Post, pin no mapa, novidades e poster de busca por 30 dias, cidade toda — construa presença de marca na sua cidade inteira.",
+        description="Post, marcação no mapa, novidades e poster de busca por 30 dias, cidade toda — construa presença de marca na sua cidade inteira.",
         price_cents=_plan_price(
             [AdFormat.POST, AdFormat.MAP, AdFormat.NOTIFICATION, AdFormat.SEARCH_POSTER],
             30,

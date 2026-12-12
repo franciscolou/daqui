@@ -2,7 +2,7 @@
 
 export const FORMAT_LABEL: Record<string, string> = {
   post: 'Post no feed',
-  map: 'Pin no mapa',
+  map: 'Marcação no mapa',
   conversation: 'Conversa (Mensagens)',
   notification: 'Novidades',
   search_poster: 'Poster de busca',

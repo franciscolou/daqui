@@ -71,7 +71,7 @@ WEEKDAY_LABELS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
 
 FORMAT_LABELS = {
     AdFormat.POST: "Post no feed",
-    AdFormat.MAP: "Pin no mapa",
+    AdFormat.MAP: "Marcação no mapa",
     AdFormat.CONVERSATION: "Conversa (Mensagens)",
     AdFormat.NOTIFICATION: "Novidades",
     AdFormat.SEARCH_POSTER: "Poster de busca",

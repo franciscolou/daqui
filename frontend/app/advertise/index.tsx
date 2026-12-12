@@ -21,7 +21,7 @@ const CONTENT_MAX = 1180;
 
 const FORMAT_LABEL: Record<AdFormat, string> = {
   post: 'Post no feed',
-  map: 'Pin no mapa',
+  map: 'Marcação no mapa',
   conversation: 'Conversa',
   notification: 'Novidades',
   search_poster: 'Busca',

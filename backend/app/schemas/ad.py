@@ -383,7 +383,7 @@ def _check_map_has_pin(formats: list[AdFormat], creatives: list[CreativeIn]) -> 
     if AdFormat.MAP in formats and not any(
         c.latitude is not None and c.longitude is not None for c in creatives
     ):
-        raise ValueError("Marque o local do pin para anunciar no mapa")
+        raise ValueError("Marque o local da marcação para anunciar no mapa")
 
 
 class CheckoutRequest(CampaignCreateBase, CreativeFieldsMixin):
