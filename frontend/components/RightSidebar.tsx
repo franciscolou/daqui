@@ -26,6 +26,9 @@ export default function RightSidebar() {
   // "Configure seu bairro"): não dá pra mostrar mapa/cidade de verdade, então
   // deixamos isso explícito em vez de cair num centro/cidade "genéricos".
   const hasNeighborhood = !!user?.neighborhood;
+  // Conta empresarial sem bairro de atuação: o feed é "perto de mim", então
+  // não há bairro pra configurar nem vizinhos pra destacar.
+  const nearMeOnly = user?.accountType === 'business' && !hasNeighborhood;
   const goConfigureNeighborhood = () =>
     router.navigate({ pathname: '/(tabs)', params: { view: 'meu' } } as any);
 
@@ -38,7 +41,7 @@ export default function RightSidebar() {
   return (
     <View style={styles.sidebar}>
       {/* Neighborhood card */}
-      <View style={styles.card}>
+      {!nearMeOnly && <View style={styles.card}>
         <Pressable
           style={styles.mapPlaceholder}
           onPress={hasNeighborhood ? () => router.navigate('/(tabs)/map' as any) : goConfigureNeighborhood}
@@ -107,10 +110,10 @@ export default function RightSidebar() {
             </>
           )}
         </View>
-      </View>
+      </View>}
 
       {/* Popular neighbors — sugeridos por engajamento */}
-      <View style={styles.card}>
+      {!nearMeOnly && <View style={styles.card}>
         <View style={styles.sectionHeader}>
           <View style={styles.sectionTitleRow}>
             <Ionicons name="trending-up" size={15} color={Colors.primary} />
@@ -136,7 +139,7 @@ export default function RightSidebar() {
             </TouchableOpacity>
           ))}
         </View>
-      </View>
+      </View>}
 
       {/* Important alert — post importante com mais interações */}
       {importantPost && (

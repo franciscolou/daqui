@@ -25,6 +25,7 @@ import { useRateLimitCooldown } from '../../lib/rateLimit';
 import { api, ApiError, ImportantQuota } from '../../lib/api';
 import { invalidateMapPins } from '../../lib/mapPinsCache';
 import { useAuth } from '../../lib/auth';
+import { getDeviceCoords } from '../../lib/location';
 import { useTheme, useThemedStyles } from '../../lib/theme';
 import WideLayout from '../../components/WideLayout';
 import LocationPickerModal from '../../components/LocationPickerModal';
@@ -123,6 +124,28 @@ export default function PublishScreen() {
     api.getImportantQuota().then(setImportantQuota).catch(() => {});
   }, []);
   const importantQuotaExhausted = !!importantQuota && importantQuota.remaining <= 0;
+
+  // Conta empresarial sem bairro de atuação: o post vai pro bairro do local
+  // marcado nele ou, sem local, pro bairro onde o aparelho está agora (o
+  // mesmo "perto de mim" do feed — só usado como destino, não fica gravado).
+  const needsTarget = user?.accountType === 'business' && !user?.neighborhood;
+  const [targetNeighborhood, setTargetNeighborhood] = useState<string | null>(null);
+  const [targetStatus, setTargetStatus] = useState<'idle' | 'locating' | 'error'>(
+    needsTarget ? 'locating' : 'idle',
+  );
+  useEffect(() => {
+    if (!needsTarget) return;
+    let cancelled = false;
+    getDeviceCoords()
+      .then((c) => api.reportPresence(c.latitude, c.longitude))
+      .then((res) => {
+        if (cancelled) return;
+        setTargetNeighborhood(res.neighborhood);
+        setTargetStatus('idle');
+      })
+      .catch(() => { if (!cancelled) setTargetStatus('error'); });
+    return () => { cancelled = true; };
+  }, [needsTarget]);
 
   // Campos específicos por categoria
   const [location, setLocationRaw] = useState('');
@@ -239,9 +262,10 @@ export default function PublishScreen() {
   // Bloqueado por limite de posts (429 do backend): botão fica em "Aguarde" até liberar.
   const publishCooldown = useRateLimitCooldown('posts.create');
 
+  const targetOk = !needsTarget || !!locationCoords || !!targetNeighborhood;
   const canPublish =
     !!selectedCategory && titleValid && contentValid && categoryValid &&
-    locationOk && !media.some((m) => m.uploading) && !publishing && publishCooldown === 0;
+    locationOk && targetOk && !media.some((m) => m.uploading) && !publishing && publishCooldown === 0;
 
   // Mensagem explicando por que o botão está desabilitado (ajuda o usuário).
   const disabledReason = (() => {
@@ -268,6 +292,7 @@ export default function PublishScreen() {
       return t('publish.validation.poll');
     if (!contentValid) return t('publish.validation.message');
     if (!locationOk) return t('publish.validation.location');
+    if (!targetOk) return t('publish.validation.businessTarget');
     return null;
   })();
 
@@ -357,6 +382,30 @@ export default function PublishScreen() {
     }
   };
 
+  const resetForm = () => {
+    setSelectedCategory(null);
+    setTitle('');
+    setContent('');
+    setIsImportant(false);
+    setPublishing(false);
+    setError(null);
+    setLocationRaw('');
+    setLocationStatus('idle');
+    setLocationCoords(null);
+    setPlaceName('');
+    setEventDates([]);
+    setAllDay(true);
+    setEventTime('');
+    setEventEndTime('');
+    setEventTypes([]);
+    setPrice('');
+    setPriceNegotiable(false);
+    setProductName('');
+    setSaleVisibility('neighborhood');
+    setMedia([]);
+    setPollDraft(emptyPollDraft());
+  };
+
   const handlePublish = async () => {
     if (!canPublish || !selectedCategory) return;
     setError(null);
@@ -372,6 +421,7 @@ export default function PublishScreen() {
         important: isImportant,
         latitude: locationCoords?.latitude,
         longitude: locationCoords?.longitude,
+        targetNeighborhood: needsTarget && !locationCoords ? targetNeighborhood ?? undefined : undefined,
         eventTypes: selectedCategory === 'evento' ? eventTypes : undefined,
         poll:
           selectedCategory === 'enquete'
@@ -384,6 +434,10 @@ export default function PublishScreen() {
       });
       invalidateMapPins();
       trackClick('publish_post');
+      // A aba continua montada: sem zerar, o próximo "Novo post" abria com o
+      // botão preso no spinner (e o rascunho anterior).
+      resetForm();
+      if (isImportant) api.getImportantQuota().then(setImportantQuota).catch(() => {});
       router.replace('/(tabs)');
     } catch (e) {
       setError(e instanceof ApiError ? e.message : t('publish.errors.publish'));
@@ -434,8 +488,18 @@ export default function PublishScreen() {
             <View>
               <Text style={styles.authorName}>{user?.name}</Text>
               <View style={styles.authorMeta}>
-                <Ionicons name="location-outline" size={12} color={Colors.primary} />
-                <Text style={styles.authorNeighborhood}>{user?.neighborhood}</Text>
+                <Ionicons name={needsTarget ? 'navigate-outline' : 'location-outline'} size={12} color={Colors.primary} />
+                <Text style={styles.authorNeighborhood}>
+                  {!needsTarget
+                    ? user?.neighborhood
+                    : locationCoords
+                    ? t('publish.business.targetPin')
+                    : targetNeighborhood
+                    ? t('publish.business.target', { neighborhood: targetNeighborhood })
+                    : targetStatus === 'locating'
+                    ? t('publish.business.locating')
+                    : t('publish.business.noTarget')}
+                </Text>
               </View>
             </View>
           </View>

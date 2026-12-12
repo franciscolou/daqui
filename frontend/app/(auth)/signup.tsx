@@ -39,6 +39,7 @@ export default function SignupScreen() {
   const {
     step, setStep, name, setName, username, setUsername, email, setEmail, password, setPassword,
     showPassword, setShowPassword, usernameCheck, emailCheck, submitting, error,
+    accountType, setAccountType, cnpj, setCnpj, cnpjCheck,
     code, onCodeChange, resending, resent,
     createAccount, handleVerify, handleResend,
   } = useSignupFlow();
@@ -127,7 +128,60 @@ export default function SignupScreen() {
             {step === 0 && (
               <>
                 <View style={styles.inputGroup}>
-                  <Text style={styles.label}>{t('auth.signup.fullName')}</Text>
+                  <Text style={styles.label}>{t('auth.signup.accountType')}</Text>
+                  <View style={styles.accountTypeRow}>
+                    {(['personal', 'business'] as const).map((type) => {
+                      const active = accountType === type;
+                      return (
+                        <TouchableOpacity
+                          key={type}
+                          style={[styles.accountTypeBtn, active && styles.accountTypeBtnActive]}
+                          onPress={() => setAccountType(type)}
+                          activeOpacity={0.8}
+                        >
+                          <Ionicons
+                            name={type === 'personal' ? 'person-outline' : 'storefront-outline'}
+                            size={16}
+                            color={active ? Colors.primary : Colors.textTertiary}
+                          />
+                          <Text style={[styles.accountTypeText, active && styles.accountTypeTextActive]}>
+                            {t(type === 'personal' ? 'auth.signup.personal' : 'auth.signup.business')}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                  {accountType === 'business' && (
+                    <Text style={styles.accountTypeHint}>{t('auth.signup.businessHint')}</Text>
+                  )}
+                </View>
+                {accountType === 'business' && (
+                  <View style={styles.inputGroup}>
+                    <Text style={styles.label}>{t('auth.signup.cnpj')}</Text>
+                    <View style={styles.inputWrapper}>
+                      <Ionicons name="business-outline" size={18} color={Colors.textTertiary} style={styles.inputIcon} />
+                      <TextInput
+                        style={styles.input}
+                        placeholder="00.000.000/0000-00"
+                        placeholderTextColor={Colors.textTertiary}
+                        value={cnpj}
+                        onChangeText={setCnpj}
+                        keyboardType="number-pad"
+                        maxLength={18}
+                        onKeyPress={submitOnEnter(createAccount)}
+                        onSubmitEditing={createAccount}
+                      />
+                      <AvailabilityIcon state={cnpjCheck} />
+                    </View>
+                    {cnpjCheck.status === 'error' && !!cnpjCheck.error && (
+                      <Text style={styles.fieldError}>{cnpjCheck.error}</Text>
+                    )}
+                  </View>
+                )}
+                <View style={styles.inputGroup}>
+                  <Text style={styles.label}>
+                    {t(accountType === 'business' ? 'auth.signup.businessName' : 'auth.signup.fullName')}
+                  </Text>
                   <View style={styles.inputWrapper}>
                     <Ionicons name="person-outline" size={18} color={Colors.textTertiary} style={styles.inputIcon} />
                     <TextInput
@@ -199,7 +253,7 @@ export default function SignupScreen() {
                       onKeyPress={submitOnEnter(createAccount)}
                       onSubmitEditing={createAccount}
                     />
-                    <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeBtn}>
+                    <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeBtn} id="password-eye-no-hover-signup">
                       <Ionicons
                         name={showPassword ? 'eye-off-outline' : 'eye-outline'}
                         size={18}
@@ -457,6 +511,23 @@ const styles = StyleSheet.create({
     padding: 28,
   },
   inputGroup: { marginBottom: 16 },
+  accountTypeRow: { flexDirection: 'row', gap: 8 },
+  accountTypeBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 42,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
+    backgroundColor: Colors.background,
+  },
+  accountTypeBtnActive: { borderColor: Colors.primary, backgroundColor: Colors.primaryLight },
+  accountTypeText: { fontSize: 14, fontWeight: '600', color: Colors.textSecondary },
+  accountTypeTextActive: { color: Colors.primary },
+  accountTypeHint: { fontSize: 12, color: Colors.textTertiary, marginTop: 7, lineHeight: 17 },
   label: {
     fontSize: 13,
     fontWeight: '600',

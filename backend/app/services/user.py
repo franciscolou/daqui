@@ -28,36 +28,48 @@ from app.schemas.user import (
     UserUpdate,
 )
 from app.services import audit_log as audit_log_service
+from app.services import block as block_service
 from app.services import comment as comment_service
 from app.services import group as group_service
 from app.services import post as post_service
 
 
-def public_view(viewer: User, target: User) -> UserPublic:
+def public_view(viewer: User, target: User, *, is_blocked: bool = False) -> UserPublic:
     """Serializa um usuário. Qualquer usuário pode ver o perfil completo de
-    qualquer bairro — o isolamento fica só no feed. Se o alvo desativou
-    "Mostrar localização aproximada" e quem vê não é ele mesmo, o bairro
-    não é exposto."""
+    qualquer bairro — o isolamento fica só no feed. A localização privada
+    (coordenadas; bairro de quem o ocultou; tudo de conta empresarial) já sai
+    filtrada do próprio UserPublic — só o dono do perfil a vê."""
     view = UserPublic.model_validate(target)
-    if viewer.id != target.id and not target.show_location:
-        view.neighborhood = ""
+    if viewer.id == target.id:
+        view.neighborhood = target.neighborhood
+        view.city, view.state = target.city, target.state
+        view.latitude, view.longitude = target.latitude, target.longitude
+    view.is_blocked = is_blocked
     return view
 
 
 def get_neighbors(db: Session, user: User) -> list[User]:
-    return user_dao.get_neighbors(db, user.neighborhood, exclude_id=user.id)
+    # Sem bairro (conta nova, conta empresarial sem bairro de atuação): "" casaria
+    # com todo mundo que também não tem bairro.
+    if not user.neighborhood:
+        return []
+    hidden = block_service.hidden_ids(db, user)
+    return [u for u in user_dao.get_neighbors(db, user.neighborhood, exclude_id=user.id) if u.id not in hidden]
 
 
 def get_popular(db: Session, user: User) -> list[User]:
     # Restrito ao bairro do usuário (widget "Vizinhos em destaque").
-    return user_dao.get_popular(db, neighborhood=user.neighborhood, exclude_id=user.id)
+    if not user.neighborhood:
+        return []
+    hidden = block_service.hidden_ids(db, user)
+    return [u for u in user_dao.get_popular(db, neighborhood=user.neighborhood, exclude_id=user.id) if u.id not in hidden]
 
 
 def get_by_id(db: Session, viewer: User, user_id: int) -> UserPublic:
     user = user_dao.get_by_id(db, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="Usuário não encontrado")
-    return public_view(viewer, user)
+    return public_view(viewer, user, is_blocked=block_service.has_blocked(db, viewer, user.id))
 
 
 def get_by_username(db: Session, viewer: User, username: str) -> UserPublic:
@@ -65,7 +77,19 @@ def get_by_username(db: Session, viewer: User, username: str) -> UserPublic:
     user = user_dao.get_by_username(db, (username or "").strip().lower())
     if not user:
         raise HTTPException(status_code=404, detail="Usuário não encontrado")
-    return public_view(viewer, user)
+    return public_view(viewer, user, is_blocked=block_service.has_blocked(db, viewer, user.id))
+
+
+def block_user(db: Session, viewer: User, user_id: int) -> None:
+    block_service.block(db, viewer, user_id)
+
+
+def unblock_user(db: Session, viewer: User, user_id: int) -> None:
+    block_service.unblock(db, viewer, user_id)
+
+
+def list_blocked(db: Session, viewer: User) -> list[UserPublic]:
+    return [public_view(viewer, u, is_blocked=True) for u in block_service.list_blocked(db, viewer)]
 
 
 def check_username(db: Session, user: User, username: str) -> UsernameAvailability:
@@ -97,6 +121,10 @@ def community_stats(db: Session) -> CommunityStats:
 
 def update_me(db: Session, user: User, payload: UserUpdate) -> User:
     data = payload.model_dump(exclude_none=True)
+    # Conta empresarial: "Morador" e localização no perfil não se aplicam.
+    if user.is_business:
+        data.pop("show_location", None)
+        data.pop("hide_resident_badge", None)
 
     new_username = data.get("username")
     renamed_from = None
@@ -132,12 +160,14 @@ def update_cover(db: Session, user: User, base_url: str, data_url: str) -> User:
 
 # ── Moderação ─────────────────────────────────────────────────────────
 def _admin_out(u: User) -> UserAdminOut:
-    base = UserPublic.model_validate(u)
+    # Moderação vê a localização completa (UserPublic.model_validate a filtraria).
+    base = UserAdminOut.model_validate(u)
     return UserAdminOut(
-        **base.model_dump(),
+        **base.model_dump(exclude={"is_suspended", "suspended_until", "suspension_reason", "cnpj"}),
         is_suspended=u.is_currently_suspended,
         suspended_until=u.suspended_until,
         suspension_reason=u.suspension_reason or None,
+        cnpj=u.cnpj,
     )
 
 
@@ -212,6 +242,7 @@ def _anonymize(db: Session, target: User, reason: str) -> None:
             "email": f"deleted-{target.id}-{secrets.token_hex(8)}@deleted.invalid",
             "hashed_password": hash_password(secrets.token_urlsafe(32)),
             "google_id": None,
+            "cnpj": None,
             "bio": "",
             "avatar_url": None,
             "cover_url": None,

@@ -11,6 +11,7 @@ import { router } from 'expo-router';
 import InfoModal from '../components/InfoModal';
 import { api, loadToken, setForceLogoutHandler, setToken, GoogleAuthResult, LoginResult } from './api';
 import { disableAnalytics, enableAnalytics } from './analytics';
+import { disablePresence, enablePresence } from './presence';
 import { resetPostImpressions } from './postImpressions';
 import { registerPushToken, unregisterPushToken } from './push';
 import { User } from '../data/mock';
@@ -32,6 +33,8 @@ interface AuthState {
     username: string;
     email: string;
     password: string;
+    accountType?: 'personal' | 'business';
+    cnpj?: string;
   }) => Promise<string>;
   verifyEmailCode: (ticket: string, code: string) => Promise<void>;
   resendVerification: (ticket: string) => Promise<string>;
@@ -116,6 +119,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       username: string;
       email: string;
       password: string;
+      accountType?: 'personal' | 'business';
+      cnpj?: string;
     }) => {
       return api.signup(payload);
     },
@@ -161,6 +166,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (user) {
       registerPushToken();
       enableAnalytics();
+      // Conta empresarial não tem presença ("quem está no bairro agora"):
+      // o backend nem grava, então o ciclo periódico seria geocodificação à toa.
+      if (user.accountType === 'business') disablePresence();
+      else enablePresence();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
@@ -168,6 +177,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(async () => {
     await unregisterPushToken();
     disableAnalytics();
+    disablePresence();
     resetPostImpressions();
     try {
       await api.logout();

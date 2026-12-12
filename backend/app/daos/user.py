@@ -4,7 +4,7 @@ from sqlalchemy import and_, desc, or_
 from sqlalchemy.orm import Session
 
 from app.core.text import fold, sql_fold
-from app.models.user import StaffRole, User, UserBadge
+from app.models.user import AccountType, StaffRole, User, UserBadge
 
 
 def get_by_id(db: Session, user_id: int) -> User | None:
@@ -13,6 +13,10 @@ def get_by_id(db: Session, user_id: int) -> User | None:
 
 def get_by_email(db: Session, email: str) -> User | None:
     return db.query(User).filter(User.email == email).first()
+
+
+def get_by_cnpj(db: Session, cnpj: str) -> User | None:
+    return db.query(User).filter(User.cnpj == cnpj).first()
 
 
 def get_by_username(db: Session, username: str) -> User | None:
@@ -41,6 +45,11 @@ def create(
     google_id: str | None = None,
     avatar_url: str | None = None,
     has_password: bool = True,
+    account_type: AccountType = AccountType.PERSONAL,
+    cnpj: str | None = None,
+    badge: UserBadge | None = None,
+    show_location: bool = True,
+    hide_resident_badge: bool = False,
 ) -> User:
     user = User(
         username=username,
@@ -52,7 +61,11 @@ def create(
         state=state,
         latitude=latitude,
         longitude=longitude,
-        badge=UserBadge.LEADER if staff_role else UserBadge.RESIDENT,
+        badge=badge or (UserBadge.LEADER if staff_role else UserBadge.RESIDENT),
+        account_type=account_type,
+        cnpj=cnpj,
+        show_location=show_location,
+        hide_resident_badge=hide_resident_badge,
         verified=verified,
         staff_role=staff_role,
         email_verified=email_verified,
@@ -85,7 +98,11 @@ def update(db: Session, user: User, data: dict) -> User:
 
 
 def count_by_neighborhood(db: Session, neighborhood: str) -> int:
-    return db.query(User).filter(User.neighborhood == neighborhood).count()
+    return (
+        db.query(User)
+        .filter(User.neighborhood == neighborhood, User.account_type == AccountType.PERSONAL)
+        .count()
+    )
 
 
 def get_neighbors(
@@ -97,6 +114,10 @@ def get_neighbors(
             User.neighborhood == neighborhood,
             User.id != exclude_id,
             User.searchable.is_(True),
+            # Listar alguém como "vizinho" revela onde mora — fica de fora quem
+            # ocultou a localização e conta empresarial (bairro de atuação).
+            User.show_location.is_(True),
+            User.account_type == AccountType.PERSONAL,
         )
         .limit(limit)
         .all()
@@ -166,6 +187,8 @@ def get_popular(
             User.neighborhood == neighborhood,
             User.id != exclude_id,
             User.searchable.is_(True),
+            User.show_location.is_(True),
+            User.account_type == AccountType.PERSONAL,
         )
         .order_by(desc(User.posts_count + User.comments_count), desc(User.verified))
         .limit(limit)

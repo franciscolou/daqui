@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api, ApiError } from './api';
+import { isValidCnpj, maskDocument, onlyDigits } from './brDocuments';
 import { useAuth } from './auth';
 import { useT } from './i18n';
 import { useAvailability, AvailabilityState } from './useAvailability';
@@ -20,6 +21,13 @@ export function useSignupFlow() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  // Conta empresarial (marca): exige CNPJ e não pede bairro de moradia.
+  const [accountType, setAccountType] = useState<'personal' | 'business'>('personal');
+  const [cnpj, setCnpjRaw] = useState('');
+  const setCnpj = (v: string) => setCnpjRaw(maskDocument('company', v));
+  const cnpjCheck = useAvailability(cnpj, api.checkSignupCnpj, {
+    ready: (v) => onlyDigits(v).length === 14 && isValidCnpj(v),
+  });
   const usernameCheck = useAvailability(username, api.checkSignupUsername, {
     ready: (v) => v.length >= 3,
   });
@@ -55,6 +63,21 @@ export function useSignupFlow() {
       setError(emailCheck.error ?? translate('auth.flowErrors.invalidEmail'));
       return;
     }
+    const business = accountType === 'business';
+    if (business) {
+      if (!isValidCnpj(cnpj)) {
+        setError(translate('auth.flowErrors.invalidCnpj'));
+        return;
+      }
+      if (cnpjCheck.status === 'checking') {
+        setError(translate('auth.flowErrors.checkingAvailability'));
+        return;
+      }
+      if (cnpjCheck.status === 'error') {
+        setError(cnpjCheck.error ?? translate('auth.flowErrors.invalidCnpj'));
+        return;
+      }
+    }
     setSubmitting(true);
     try {
       const newTicket = await signup({
@@ -62,6 +85,8 @@ export function useSignupFlow() {
         username: username.trim(),
         email: email.trim(),
         password,
+        accountType,
+        ...(business ? { cnpj: onlyDigits(cnpj) } : {}),
       });
       setTicket(newTicket);
       setCode('');
@@ -116,7 +141,8 @@ export function useSignupFlow() {
     step, setStep, goToPreviousStep,
     name, setName, username, setUsername, email, setEmail, password, setPassword,
     showPassword, setShowPassword,
-    usernameCheck, emailCheck,
+    accountType, setAccountType, cnpj, setCnpj,
+    usernameCheck, emailCheck, cnpjCheck,
     submitting, error,
     ticket, code, onCodeChange,
     resending, resent,

@@ -18,6 +18,7 @@ import { useRealtime } from '../lib/realtime';
 import { useScrollToTop } from '../lib/scrollToTop';
 import { useTheme, useThemedStyles, useThemeMode } from '../lib/theme';
 import RateModal from './RateModal';
+import ConfirmModal from './ConfirmModal';
 
 interface Props {
   activeCategory?: string;
@@ -56,6 +57,7 @@ const PEOPLE_ITEMS: {
 }[] = [
   { key: 'neighbors', labelKey: 'nav.neighbors', icon: 'people-outline', route: '/neighbors' },
   { key: 'groups', labelKey: 'nav.groups', icon: 'grid-outline', route: '/groups' },
+  { key: 'neighborhoods', labelKey: 'nav.neighborhoods', icon: 'map-outline', route: '/neighborhoods' },
 ];
 
 const APP_ITEMS: {
@@ -164,9 +166,19 @@ export default function LeftSidebar({
     onNavigate?.();
   };
 
+  // "Sair" pede confirmação antes (ConfirmModal) — um clique perdido na
+  // sidebar não derruba a sessão.
+  const [confirmLogout, setConfirmLogout] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const handleLogout = async () => {
+    setLoggingOut(true);
+    try {
+      await logout();
+    } finally {
+      setLoggingOut(false);
+      setConfirmLogout(false);
+    }
     onNavigate?.();
-    await logout();
     router.replace('/(auth)/welcome');
   };
 
@@ -189,8 +201,15 @@ export default function LeftSidebar({
         <View style={styles.userInfo}>
           <Text style={styles.userName} numberOfLines={1}>{user?.name?.split(' ')[0]}</Text>
           <View style={styles.userNeighborhood}>
-            <Ionicons name="location-outline" size={11} color={Colors.primary} />
-            <Text style={styles.userNeighborhoodText}>{user?.neighborhood}</Text>
+            {/* Conta empresarial não mostra bairro (nem o de atuação) como se fosse moradia. */}
+            <Ionicons
+              name={user?.accountType === 'business' ? 'storefront-outline' : 'location-outline'}
+              size={11}
+              color={Colors.primary}
+            />
+            <Text style={styles.userNeighborhoodText}>
+              {user?.accountType === 'business' ? t('profile.businessAccount') : user?.neighborhood}
+            </Text>
           </View>
         </View>
       </Pressable>
@@ -389,11 +408,21 @@ export default function LeftSidebar({
       {/* Logout */}
       <Pressable
         style={({ hovered }) => [styles.navItem, hovered && styles.logoutHover]}
-        onPress={handleLogout}
+        onPress={() => setConfirmLogout(true)}
       >
         <Ionicons name="log-out-outline" size={17} color={Colors.error} />
         <Text style={[styles.navLabel, styles.logoutLabel]}>{t('nav.logout')}</Text>
       </Pressable>
+      <ConfirmModal
+        visible={confirmLogout}
+        title={t('nav.logoutConfirm.title')}
+        message={t('nav.logoutConfirm.message')}
+        confirmLabel={t('nav.logoutConfirm.confirm')}
+        destructive
+        loading={loggingOut}
+        onConfirm={handleLogout}
+        onClose={() => setConfirmLogout(false)}
+      />
 
       {/* Footer */}
       <View style={styles.footer}>

@@ -7,7 +7,7 @@ from fastapi import HTTPException, status
 from jose import JWTError
 from sqlalchemy.orm import Session
 
-from app.core import google_oauth, totp
+from app.core import br_documents, google_oauth, totp
 from app.core import username as username_lib
 from app.core.config import settings
 from app.core.deps import suspension_message
@@ -30,7 +30,7 @@ from app.daos import ad as ad_dao
 from app.daos import session as session_dao
 from app.daos import user as user_dao
 from app.models.notification import NotificationType
-from app.models.user import User
+from app.models.user import AccountType, User, UserBadge
 from app.schemas.auth import (
     AvailabilityResponse,
     ChangePasswordRequest,
@@ -55,6 +55,8 @@ from app.services import notification as notification_service
 
 _USERNAME_TAKEN = "Este nome de usuário já está em uso."
 _EMAIL_TAKEN = "Este e-mail já está cadastrado."
+_CNPJ_INVALID = "CNPJ inválido."
+_CNPJ_TAKEN = "Já existe uma conta empresarial com este CNPJ."
 _MIN_PASSWORD_LEN = 6
 _VERIFICATION_CODE_MINUTES = 10
 _VERIFICATION_TICKET_INVALID = "Sessão de verificação expirada. Volte e informe seu e-mail e senha novamente."
@@ -91,6 +93,19 @@ def check_email(db: Session, value: str) -> AvailabilityResponse:
     if user_dao.get_by_email(db, raw):
         return AvailabilityResponse(available=False, error=_EMAIL_TAKEN)
     return AvailabilityResponse(available=True)
+
+
+def _cnpj_error(db: Session, value: str) -> str | None:
+    if not br_documents.is_valid_cnpj(value):
+        return _CNPJ_INVALID
+    if user_dao.get_by_cnpj(db, br_documents.normalize(value)):
+        return _CNPJ_TAKEN
+    return None
+
+
+def check_cnpj(db: Session, value: str) -> AvailabilityResponse:
+    error = _cnpj_error(db, value)
+    return AvailabilityResponse(available=error is None, error=error)
 
 
 def _send_verification_code(db: Session, user: User) -> str:
@@ -142,17 +157,35 @@ def signup(
     if user_dao.get_by_username(db, uname):
         raise HTTPException(status_code=400, detail=_USERNAME_TAKEN)
 
+    # Conta empresarial: CNPJ válido e único, selo "Empresa" e nada de
+    # localização no cadastro — o bairro de atuação é opcional e escolhido
+    # depois (Configurações), sem ele o feed é "perto de mim".
+    business = payload.account_type == AccountType.BUSINESS
+    extra = {}
+    if business:
+        error = _cnpj_error(db, payload.cnpj or "")
+        if error:
+            raise HTTPException(status_code=400, detail=error)
+        extra = {
+            "account_type": AccountType.BUSINESS,
+            "cnpj": br_documents.normalize(payload.cnpj),
+            "badge": UserBadge.BUSINESS,
+            "show_location": False,
+            "hide_resident_badge": True,
+        }
+
     user = user_dao.create(
         db,
         username=uname,
         name=payload.name,
         email=payload.email,
         hashed_password=hash_password(payload.password),
-        neighborhood=payload.neighborhood,
-        city=payload.city,
-        state=payload.state,
-        latitude=payload.latitude,
-        longitude=payload.longitude,
+        neighborhood="" if business else payload.neighborhood,
+        city="" if business else payload.city,
+        state="" if business else payload.state,
+        latitude=None if business else payload.latitude,
+        longitude=None if business else payload.longitude,
+        **extra,
     )
     _send_welcome_notification(db, user)
     ticket = _send_verification_code(db, user)

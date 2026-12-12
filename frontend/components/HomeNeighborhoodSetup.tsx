@@ -26,7 +26,14 @@ const formatDistance = (meters: number) =>
  * usuário aceitar ou escolher um bairro nas redondezas (diferente do cadastro,
  * aqui a escolha manual é permitida — é o bairro onde o usuário diz morar).
  */
-export default function HomeNeighborhoodSetup({ onConfigured }: { onConfigured?: () => void }) {
+export default function HomeNeighborhoodSetup({
+  onConfigured,
+  business = false,
+}: {
+  onConfigured?: () => void;
+  // Conta empresarial: o bairro escolhido é o de atuação, não moradia (só muda o texto).
+  business?: boolean;
+}) {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
   const { t } = useT();
@@ -124,9 +131,9 @@ export default function HomeNeighborhoodSetup({ onConfigured }: { onConfigured?:
 
   return (
     <View style={styles.wrap}>
-      <Text style={styles.title}>{t('location.homeSetup.title')}</Text>
+      <Text style={styles.title}>{t(business ? 'location.homeSetup.businessTitle' : 'location.homeSetup.title')}</Text>
       <Text style={styles.subtitle}>
-        {t('location.homeSetup.subtitle')}
+        {t(business ? 'location.homeSetup.businessSubtitle' : 'location.homeSetup.subtitle')}
       </Text>
 
       <View style={styles.geoArea}>

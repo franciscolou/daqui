@@ -68,6 +68,11 @@ def check_email(email: str, db: Session = Depends(get_db)) -> AvailabilityRespon
     return auth.check_email(db, email)
 
 
+def check_cnpj(cnpj: str, db: Session = Depends(get_db)) -> AvailabilityResponse:
+    # Público: checagem em tempo real no cadastro de conta empresarial.
+    return auth.check_cnpj(db, cnpj)
+
+
 def community_stats(db: Session = Depends(get_db)) -> CommunityStats:
     # Público: vitrine da tela de boas-vindas (pré-login).
     return user_service.community_stats(db)

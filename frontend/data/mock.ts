@@ -40,6 +40,10 @@ export interface User {
   city?: string;
   state?: string;
   badge?: 'resident' | 'leader' | 'business';
+  // Conta empresarial (marca): CNPJ, nunca "Morador", sem localização pública;
+  // `neighborhood` vira o bairro de atuação opcional (vazio = feed "perto de mim").
+  accountType?: 'personal' | 'business';
+  cnpj?: string;              // só dígitos; só em /auth/me de conta empresarial
   verified: boolean;
   joinedAt: string;
   postsCount: number;
@@ -47,6 +51,7 @@ export interface User {
   latitude?: number;          // coordenadas do usuário (só /auth/me e vizinhos do bairro)
   longitude?: number;
   locked?: boolean;           // perfil de outro bairro: só nome, @username, foto e nº de posts
+  isBlocked?: boolean;        // quem vê bloqueou este usuário (ver api.blockUser)
   twoFactorEnabled?: boolean; // só presente em /auth/me (conta do próprio usuário)
   hasPassword?: boolean;      // false = conta via Google que nunca definiu senha própria; só em /auth/me
   hasAdCampaigns?: boolean;   // já contratou anúncio com este e-mail ("Meus anúncios" na sidebar); só em /auth/me
@@ -77,6 +82,8 @@ export interface EventTypeRef {
   color: string; // "#RRGGBB", sorteada pelo backend na criação do tipo
 }
 
+export type AttendanceStatus = 'interested' | 'going';
+
 export interface Post {
   id: string;
   // Identificador de URL (estilo Twitter, opaco) — usado em /post/{username}/status/{publicId}
@@ -94,6 +101,10 @@ export interface Post {
   sharesCount: number;
   // Pessoas distintas que viram o post (ver lib/postImpressions.ts).
   impressionsCount?: number;
+  // Presença em evento: "Vou" (going) e "Quero ir" (interested).
+  goingCount?: number;
+  interestedCount?: number;
+  myAttendance?: AttendanceStatus | null;
   neighborhood: string;
   distance: string;
   latitude?: number;          // coordenadas do local do post (quando validado no bairro)

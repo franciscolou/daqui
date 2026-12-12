@@ -21,6 +21,7 @@ import { Palette } from '../../constants/Colors';
 import { useTheme, useThemeMode, useThemedStyles } from '../../lib/theme';
 import { useT } from '../../lib/i18n';
 import { CATEGORIES, PostCategory, Post, postListKey } from '../../data/mock';
+import { rememberPresence } from '../../lib/presence';
 import { api } from '../../lib/api';
 import { adsApi, Ad } from '../../lib/adsApi';
 import { useAdImpressionTracking } from '../../lib/useAdImpression';
@@ -104,7 +105,11 @@ export default function FeedScreen() {
   const [locError, setLocError] = useState<string | null>(null);
   const [initialViewLoading, setInitialViewLoading] = useState(true);
 
-  const nearbyActive = viewMode === 'meu' ? nearbyMeu : nearbyPerto;
+  // Conta empresarial sem bairro de atuação: um feed só, "perto de mim" com
+  // as redondezas sempre incluídas (o backend força o mesmo) — sem abas nem
+  // o toggle de redondezas.
+  const nearMeOnly = user?.accountType === 'business' && !user?.neighborhood;
+  const nearbyActive = nearMeOnly || (viewMode === 'meu' ? nearbyMeu : nearbyPerto);
 
   // Animação de slide ao alternar as abas. Aplicada só ao conteúdo (posts),
   // não ao header/abas — ver uso em `renderItem` do FlatList.
@@ -120,6 +125,7 @@ export default function FeedScreen() {
     try {
       const coords = await getDeviceCoords();
       const res = await api.reportPresence(coords.latitude, coords.longitude);
+      rememberPresence(coords);
       setPertoCoords(coords);
       setPertoNeighborhood(res.neighborhood);
     } catch (e) {
@@ -164,13 +170,13 @@ export default function FeedScreen() {
         neighborhood: pertoNeighborhood,
         latitude: pertoCoords.latitude,
         longitude: pertoCoords.longitude,
-        includeNearby: nearbyPerto,
+        includeNearby: nearMeOnly || nearbyPerto,
         page: pageNum,
         pageSize: FEED_PAGE_SIZE,
         ...saleParams,
       };
     },
-    [viewMode, nearbyMeu, nearbyPerto, pertoCoords, pertoNeighborhood, user, activeCategory, saleRadiusKm],
+    [viewMode, nearbyMeu, nearbyPerto, nearMeOnly, pertoCoords, pertoNeighborhood, user, activeCategory, saleRadiusKm],
   );
 
   const [page, setPage] = useState(1);
@@ -280,7 +286,7 @@ export default function FeedScreen() {
     let cancelled = false;
 
     (async () => {
-      if (requestedView === 'meu') {
+      if (requestedView === 'meu' && !nearMeOnly) {
         setViewMode('meu');
         indicator.set(0);
         setInitialViewLoading(false);
@@ -292,6 +298,7 @@ export default function FeedScreen() {
       try {
         const coords = await getDeviceCoords();
         const res = await api.reportPresence(coords.latitude, coords.longitude);
+        rememberPresence(coords);
         if (cancelled) return;
 
         setPertoCoords(coords);
@@ -376,10 +383,13 @@ export default function FeedScreen() {
   useFocusEffect(
     useCallback(() => {
       if (requestedView === 'meu') {
-        switchView('meu');
+        if (!nearMeOnly) switchView('meu');
         router.setParams({ view: undefined });
+      } else if (nearMeOnly && viewMode === 'meu') {
+        // Conta empresarial acabou de remover o bairro de atuação (Configurações).
+        switchView('perto');
       }
-    }, [requestedView, switchView]),
+    }, [requestedView, switchView, nearMeOnly, viewMode]),
   );
 
   const onIncludeNearbyChange = useCallback(
@@ -567,7 +577,7 @@ export default function FeedScreen() {
       </View>
       <View style={styles.composeDivider} />
 
-      {viewTabsBlock}
+      {!nearMeOnly && viewTabsBlock}
 
       {/* Category filter tabs */}
       {!isWide && (
@@ -827,7 +837,7 @@ export default function FeedScreen() {
               importantOnly={importantOnly}
               onImportantChange={setImportantOnly}
               includeNearby={nearbyActive}
-              onIncludeNearbyChange={onIncludeNearbyChange}
+              onIncludeNearbyChange={nearMeOnly ? undefined : onIncludeNearbyChange}
               saleRadiusKm={saleRadiusKm}
               onOpenSaleRadius={() => setSaleRadiusModalOpen(true)}
             />
@@ -856,7 +866,7 @@ export default function FeedScreen() {
               importantOnly={importantOnly}
               onImportantChange={setImportantOnly}
               includeNearby={nearbyActive}
-              onIncludeNearbyChange={onIncludeNearbyChange}
+              onIncludeNearbyChange={nearMeOnly ? undefined : onIncludeNearbyChange}
               saleRadiusKm={saleRadiusKm}
               onOpenSaleRadius={() => setSaleRadiusModalOpen(true)}
             />

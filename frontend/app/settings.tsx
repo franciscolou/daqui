@@ -8,6 +8,7 @@ import QRCode from 'react-native-qrcode-svg';
 import { Palette } from '../constants/Colors';
 import { DESKTOP_BREAKPOINT as WIDE } from '../constants/config';
 import { api, ApiError, UserSession } from '../lib/api';
+import { User } from '../data/mock';
 import { useAuth } from '../lib/auth';
 import { LanguagePreference, SUPPORTED_LANGUAGES, useLanguage, useT } from '../lib/i18n';
 import { registerPushToken, unregisterPushToken } from '../lib/push';
@@ -19,6 +20,9 @@ import { GlassSwitch } from '../components/GlassSwitch';
 import LeftSidebar from '../components/LeftSidebar';
 import MobileMenu from '../components/MobileMenu';
 import { CONTENT_MAX_W } from '../components/WideLayout';
+import BlockUserModal from '../components/BlockUserModal';
+import HomeNeighborhoodSetup from '../components/HomeNeighborhoodSetup';
+import { maskDocument } from '../lib/brDocuments';
 
 // Larguras fixas das colunas (mesmo modelo do FeedLayout, centralizado).
 const LEFT_W = 220;
@@ -39,11 +43,15 @@ export default function SettingsScreen() {
   const { width } = useWindowDimensions();
   const isWide = width >= WIDE;
   const { t } = useT();
+  const { user } = useAuth();
+  const isBusiness = user?.accountType === 'business';
   const TOPICS: Topic[] = [
     { key: 'edit-profile', label: t('settings.sections.editProfile.title'),           desc: t('settings.sections.editProfile.description'),            icon: 'person-outline' },
     { key: 'privacy',   label: t('settings.sections.privacy.title'), desc: t('settings.sections.privacy.description'), icon: 'lock-closed-outline' },
     { key: 'notifications',  label: t('settings.sections.notifications.title'),            desc: t('settings.sections.notifications.description'),           icon: 'notifications-outline' },
-    { key: 'address',      label: t('settings.sections.addresses.title'),            desc: t('settings.sections.addresses.description'),           icon: 'location-outline' },
+    isBusiness
+      ? { key: 'address', label: t('settings.sections.business.title'), desc: t('settings.sections.business.description'), icon: 'storefront-outline' }
+      : { key: 'address',      label: t('settings.sections.addresses.title'),            desc: t('settings.sections.addresses.description'),           icon: 'location-outline' },
     { key: 'appearance',     label: t('settings.sections.appearance.title'),               desc: t('settings.sections.appearance.description'),                  icon: 'color-palette-outline' },
   ];
   const styles = useThemedStyles(makeStyles);
@@ -430,10 +438,14 @@ function PrivacyPanel() {
     api.updateProfile(payload).then(() => refresh()).catch(() => revert());
   };
 
+  // Conta empresarial nunca expõe localização nem é "Morador" — os dois
+  // toggles abaixo não se aplicam (o backend também os ignora).
+  const isBusiness = user?.accountType === 'business';
+
   return (
     <View style={styles.panelGroup}>
       <SectionTitle>{t('settings.privacy.visibility')}</SectionTitle>
-      <ToggleRow
+      {!isBusiness && <ToggleRow
         label={t('settings.privacy.showLocation')}
         desc={t('settings.privacy.showLocationDesc')}
         value={showLocation}
@@ -441,7 +453,7 @@ function PrivacyPanel() {
           setShowLocation(v);
           savePref({ show_location: v }, () => setShowLocation(!v));
         }}
-      />
+      />}
       <ToggleRow
         label={t('settings.privacy.searchable')}
         desc={t('settings.privacy.searchableDesc')}
@@ -451,7 +463,7 @@ function PrivacyPanel() {
           savePref({ searchable: v }, () => setSearchable(!v));
         }}
       />
-      <ToggleRow
+      {!isBusiness && <ToggleRow
         label={t('settings.privacy.hideBadge')}
         desc={t('settings.privacy.hideBadgeDesc')}
         value={hideResidentBadge}
@@ -459,15 +471,64 @@ function PrivacyPanel() {
           setHideResidentBadge(v);
           savePref({ hide_resident_badge: v }, () => setHideResidentBadge(!v));
         }}
-      />
+      />}
 
       <SectionTitle>{t('settings.privacy.security')}</SectionTitle>
       <TwoFactorSection />
       <ChangePasswordSection />
       <ConnectedDevicesSection />
 
+      <SectionTitle>{t('block.settingsTitle')}</SectionTitle>
+      <BlockedUsersSection />
+
       <SectionTitle>{t('settings.deleteAccount.section')}</SectionTitle>
       <DeleteAccountSection />
+    </View>
+  );
+}
+
+/** Quem o usuário bloqueou, com "Desbloquear" (exigência das lojas: o
+ *  bloqueio tem que ser reversível por um lugar fixo, não só pelo perfil). */
+function BlockedUsersSection() {
+  const { t } = useT();
+  const styles = useThemedStyles(makeStyles);
+  const Colors = useTheme();
+  const [users, setUsers] = useState<User[] | null>(null);
+  const [target, setTarget] = useState<User | null>(null);
+
+  useEffect(() => {
+    api.getBlockedUsers().then(setUsers).catch(() => setUsers([]));
+  }, []);
+
+  return (
+    <View>
+      <Text style={[styles.settingDesc, { marginBottom: 6 }]}>{t('block.settingsDesc')}</Text>
+      {users === null ? (
+        <ActivityIndicator color={Colors.primary} style={{ marginVertical: 12 }} />
+      ) : users.length === 0 ? (
+        <Text style={[styles.settingDesc, { paddingVertical: 12 }]}>{t('block.settingsEmpty')}</Text>
+      ) : (
+        users.map((u) => (
+          <View key={u.id} style={styles.settingRow}>
+            <Image source={{ uri: u.avatar }} style={styles.blockedAvatar} />
+            <View style={styles.settingText}>
+              <Text style={styles.settingLabel} numberOfLines={1}>{u.name}</Text>
+              <Text style={styles.settingDesc} numberOfLines={1}>@{u.username}</Text>
+            </View>
+            <TouchableOpacity style={styles.blockedBtn} onPress={() => setTarget(u)} activeOpacity={0.7}>
+              <Text style={styles.blockedBtnText}>{t('block.unblock')}</Text>
+            </TouchableOpacity>
+          </View>
+        ))
+      )}
+      <BlockUserModal
+        user={target}
+        visible={!!target}
+        onClose={() => setTarget(null)}
+        onChange={(isBlocked) => {
+          if (!isBlocked && target) setUsers((list) => (list ?? []).filter((u) => u.id !== target.id));
+        }}
+      />
     </View>
   );
 }
@@ -1173,6 +1234,108 @@ function NotificationsPanel() {
 }
 
 function AddressPanel() {
+  const { user } = useAuth();
+  if (user?.accountType === 'business') return <BusinessAccountPanel />;
+  return <HomeAddressPanel />;
+}
+
+/**
+ * Conta empresarial: CNPJ (só leitura) e o bairro de atuação opcional — sem
+ * ele, o feed é um só, "perto de mim" (ver nearMeOnly em (tabs)/index.tsx).
+ * Nunca é moradia: não aparece no perfil nem conta como morador.
+ */
+function BusinessAccountPanel() {
+  const { t } = useT();
+  const styles = useThemedStyles(makeStyles);
+  const Colors = useTheme();
+  const { user, refresh } = useAuth();
+  const [choosing, setChoosing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const neighborhood = user?.neighborhood?.trim();
+
+  const clearNeighborhood = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.updateProfile({ neighborhood: '', city: '', state: '' });
+      await refresh();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : t('settings.business.error'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <View style={styles.panelGroup}>
+      <SectionTitle>{t('settings.business.cnpj')}</SectionTitle>
+      <View style={styles.settingRow}>
+        <Ionicons name="business-outline" size={20} color={Colors.textSecondary} />
+        <View style={styles.settingText}>
+          <Text style={styles.settingLabel}>{user?.cnpj ? maskDocument('company', user.cnpj) : '—'}</Text>
+          <Text style={styles.settingDesc}>{t('settings.business.cnpjDesc')}</Text>
+        </View>
+      </View>
+
+      <View style={{ height: 20 }} />
+      <SectionTitle>{t('settings.business.area')}</SectionTitle>
+      {choosing ? (
+        <>
+          <HomeNeighborhoodSetup business onConfigured={() => setChoosing(false)} />
+          <TouchableOpacity style={[styles.secondaryBtn, { alignSelf: 'center', marginTop: 12 }]} onPress={() => setChoosing(false)}>
+            <Text style={styles.secondaryBtnText}>{t('common.cancel')}</Text>
+          </TouchableOpacity>
+        </>
+      ) : (
+        <>
+          <View style={styles.neighborhoodHero}>
+            <View style={styles.neighborhoodPin}>
+              <Ionicons name={neighborhood ? 'storefront' : 'navigate'} size={28} color="#fff" />
+            </View>
+            <Text style={styles.neighborhoodHeroLabel}>{t('settings.business.areaCurrent')}</Text>
+            <Text style={styles.neighborhoodHeroName} numberOfLines={2}>
+              {neighborhood || t('settings.business.areaNone')}
+            </Text>
+            <View style={styles.neighborhoodPrivacy}>
+              <Ionicons name="shield-checkmark-outline" size={16} color={Colors.primary} />
+              <Text style={styles.neighborhoodPrivacyText}>
+                {neighborhood ? t('settings.business.areaDesc') : t('settings.business.areaNoneDesc')}
+              </Text>
+            </View>
+          </View>
+          {error && <Text style={[styles.feedback, styles.feedbackErr]}>{error}</Text>}
+          <TouchableOpacity
+            style={styles.changeNeighborhoodAction}
+            activeOpacity={0.82}
+            onPress={() => setChoosing(true)}
+            disabled={busy}
+          >
+            <Ionicons name={neighborhood ? 'swap-horizontal-outline' : 'add-circle-outline'} size={20} color="#fff" />
+            <Text style={styles.changeNeighborhoodActionText}>
+              {neighborhood ? t('settings.business.areaChange') : t('settings.business.areaChoose')}
+            </Text>
+          </TouchableOpacity>
+          {!!neighborhood && (
+            <TouchableOpacity
+              style={[styles.secondaryBtn, { alignSelf: 'center', marginTop: 10 }]}
+              activeOpacity={0.8}
+              onPress={clearNeighborhood}
+              disabled={busy}
+            >
+              {busy
+                ? <ActivityIndicator color={Colors.primary} />
+                : <Ionicons name="navigate-outline" size={16} color={Colors.text} />}
+              <Text style={styles.secondaryBtnText}>{t('settings.business.areaRemove')}</Text>
+            </TouchableOpacity>
+          )}
+        </>
+      )}
+    </View>
+  );
+}
+
+function HomeAddressPanel() {
   const { t } = useT();
   const styles = useThemedStyles(makeStyles);
   const Colors = useTheme();
@@ -1360,7 +1523,7 @@ function Field({
           secureTextEntry={secureToggle ? !visible : props.secureTextEntry}
         />
         {secureToggle && (
-          <TouchableOpacity onPress={() => setVisible((v) => !v)} style={styles.eyeBtn} hitSlop={8}>
+          <TouchableOpacity onPress={() => setVisible((v) => !v)} style={styles.eyeBtn} hitSlop={8} id="password-eye-no-hover-settings">
             <Ionicons name={visible ? 'eye-off-outline' : 'eye-outline'} size={18} color={Colors.textTertiary} />
           </TouchableOpacity>
         )}
@@ -1707,6 +1870,15 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     borderBottomColor: Colors.borderLight,
   },
   settingText: { flex: 1, minWidth: 0 },
+  blockedAvatar: { width: 36, height: 36, borderRadius: 12, backgroundColor: Colors.border },
+  blockedBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  blockedBtnText: { fontSize: 13, fontWeight: '700', color: Colors.text },
   settingLabel: { fontSize: 15, fontWeight: '500', color: Colors.text },
   settingDesc: { fontSize: 13, color: Colors.textTertiary, marginTop: 2 },
   languageOption: {

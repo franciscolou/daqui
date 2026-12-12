@@ -50,7 +50,12 @@ export default function ProfileHeader({
     onSearchChange?.(query);
   };
 
-  const location = user.locked
+  // Conta empresarial nunca mostra localização (nem pro dono: o bairro dela
+  // é só de atuação, ver Configurações → Conta empresarial).
+  const isBusiness = user.accountType === 'business';
+  const location = isBusiness
+    ? t('profile.businessAccount')
+    : user.locked
     ? t('profile.otherNeighborhoodNeighbor')
     : [user.neighborhood, [user.city, user.state].filter(Boolean).join(' - ')]
         .filter(Boolean)
@@ -120,14 +125,16 @@ export default function ProfileHeader({
         {!user.locked && !!user.bio && <Text style={styles.bio}>{user.bio}</Text>}
 
         <View style={styles.metaRow}>
-          <View style={styles.metaItem}>
-            <Ionicons
-              name={user.locked ? 'lock-closed' : 'location'}
-              size={13}
-              color={Colors.textSecondary}
-            />
-            <Text style={styles.metaText}>{location}</Text>
-          </View>
+          {!!location && (
+            <View style={styles.metaItem}>
+              <Ionicons
+                name={isBusiness ? 'storefront-outline' : user.locked ? 'lock-closed' : 'location'}
+                size={13}
+                color={Colors.textSecondary}
+              />
+              <Text style={styles.metaText}>{location}</Text>
+            </View>
+          )}
           {!user.locked && !!user.joinedAt && (
             <View style={styles.metaItem}>
               <Ionicons name="calendar-outline" size={13} color={Colors.textSecondary} />

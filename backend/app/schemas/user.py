@@ -1,11 +1,11 @@
 from datetime import datetime
 
-from pydantic import BaseModel, EmailStr, field_validator
+from pydantic import BaseModel, EmailStr, field_validator, model_validator
 
 # Regra única de username (compartilhada com o cadastro).
 from app.core.username import USERNAME_RE
 from app.core.username import validate as _validate_username
-from app.models.user import StaffRole, UserBadge
+from app.models.user import AccountType, StaffRole, UserBadge
 
 __all__ = ["USERNAME_RE"]  # re-exportado para quem importa daqui
 
@@ -21,6 +21,7 @@ class UserPublic(BaseModel):
     city: str | None = None
     state: str | None = None
     badge: UserBadge | None
+    account_type: AccountType = AccountType.PERSONAL
     verified: bool
     posts_count: int
     interactions_count: int
@@ -29,12 +30,36 @@ class UserPublic(BaseModel):
     longitude: float | None = None
     # True quando o perfil é de outro bairro: só nome, @username, foto e nº de posts.
     locked: bool = False
+    # True quando quem vê bloqueou este usuário (ver services/block.py).
+    is_blocked: bool = False
 
     model_config = {"from_attributes": True}
+
+    @model_validator(mode="before")
+    @classmethod
+    def _hide_private_location(cls, data):
+        """UserPublic é o autor de post/comentário/mensagem/membro de grupo —
+        visto por outras pessoas. Nunca leva as coordenadas do cadastro, e
+        nada de localização de quem desativou "Mostrar localização
+        aproximada" ou de conta empresarial. Só vale montando direto do ORM
+        como UserPublic; UserMe/UserAdminOut (o próprio usuário e a
+        moderação) veem tudo."""
+        if cls is not UserPublic or isinstance(data, dict) or not hasattr(data, "account_type"):
+            return data
+        out = {name: getattr(data, name) for name in cls.model_fields if hasattr(data, name)}
+        out["latitude"] = out["longitude"] = None
+        is_business = data.account_type == AccountType.BUSINESS
+        if is_business or not data.show_location:
+            out["neighborhood"] = ""
+        if is_business:
+            out["city"] = out["state"] = None
+        return out
 
 
 class UserMe(UserPublic):
     email: EmailStr
+    # Só dígitos; só conta empresarial tem (a UI reaplica a máscara).
+    cnpj: str | None = None
     # Lido de User.two_factor_enabled (property → totp_enabled).
     two_factor_enabled: bool = False
     # False = conta criada via Google que nunca definiu senha própria — ver
@@ -69,6 +94,7 @@ class UserAdminOut(UserPublic):
     is_suspended: bool
     suspended_until: datetime | None = None
     suspension_reason: str | None = None
+    cnpj: str | None = None
 
 
 class UserSuspendIn(BaseModel):

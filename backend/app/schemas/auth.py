@@ -2,12 +2,17 @@ from typing import Optional
 
 from pydantic import BaseModel, EmailStr
 
+from app.models.user import AccountType
+
 
 class SignupRequest(BaseModel):
     name: str
     username: str
     email: EmailStr
     password: str
+    # Conta empresarial exige CNPJ válido e único (ver services/auth.py::signup).
+    account_type: AccountType = AccountType.PERSONAL
+    cnpj: str | None = None
     neighborhood: str = ""
     city: str = "São Paulo"
     state: str = "SP"

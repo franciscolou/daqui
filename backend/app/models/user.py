@@ -13,6 +13,15 @@ class UserBadge(StrEnum):
     RESIDENT = "resident"
 
 
+class AccountType(StrEnum):
+    """Pessoal (morador) ou empresarial (marca). Conta empresarial nasce com
+    CNPJ, nunca é "Morador" e não expõe localização nenhuma — ver
+    services/user.py::public_view, services/geo.py::record_presence."""
+
+    PERSONAL = "personal"
+    BUSINESS = "business"
+
+
 class StaffRole(StrEnum):
     """Cargos de staff (app de moderação). None em `User.staff_role` = residente comum."""
 
@@ -65,7 +74,20 @@ class User(Base):
     # de post importante dele, mesmo sem morar lá (ver services/post.py::create_post).
     current_neighborhood: Mapped[str | None] = mapped_column(String(120), nullable=True)
     current_neighborhood_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Cidade/UF daquele mesmo bairro — sem isso um "Centro" visto em outra
+    # cidade contaria como presença no "Centro" daqui (painel de bairros).
+    # Nulo em presenças gravadas antes da coluna existir: lido como a cidade
+    # de cadastro (ver daos/neighborhood.py).
+    current_city: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    current_state: Mapped[str | None] = mapped_column(String(2), nullable=True)
     badge: Mapped[UserBadge | None] = mapped_column(String(30))
+    account_type: Mapped[AccountType] = mapped_column(
+        String(20), default=AccountType.PERSONAL, server_default=AccountType.PERSONAL, nullable=False
+    )
+    # Só dígitos (core/br_documents.py::normalize); obrigatório em conta
+    # empresarial, nulo nas pessoais. Em conta empresarial, `neighborhood` é o
+    # bairro de atuação opcional (vazio = feed "perto de mim"), nunca moradia.
+    cnpj: Mapped[str | None] = mapped_column(String(14), unique=True, index=True, nullable=True)
     verified: Mapped[bool] = mapped_column(Boolean, default=False)
     # E-mail confirmado via código de 6 dígitos no cadastro (ver services/auth.py).
     # Não confundir com `verified` acima (selo de perfil confiável).
@@ -110,6 +132,10 @@ class User(Base):
     def two_factor_enabled(self) -> bool:
         """Nome exposto na API para o estado da A2F (ver schema UserMe)."""
         return bool(self.totp_enabled)
+
+    @property
+    def is_business(self) -> bool:
+        return self.account_type == AccountType.BUSINESS
 
     @property
     def is_moderator(self) -> bool:
