@@ -8,7 +8,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router } from 'expo-router';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import type { ComponentProps } from 'react';
 import DaquiMark from '../../components/DaquiMark';
@@ -27,6 +27,7 @@ import { useAuth } from '../../lib/auth';
 import { useSignupFlow } from '../../lib/useSignupFlow';
 import { useLoginFlow } from '../../lib/useLoginFlow';
 import { useGoogleUsernameFlow } from '../../lib/useGoogleUsernameFlow';
+import { useForgotPasswordFlow, useResetPasswordFlow } from '../../lib/usePasswordResetFlow';
 import { api, CommunityStats } from '../../lib/api';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
@@ -133,7 +134,16 @@ function CtaButton({
 }
 
 // ─── Tipo de view ────────────────────────────────────────────────
-type Panel = 'welcome' | 'login' | 'signup' | 'googleUsername';
+type Panel = 'welcome' | 'login' | 'signup' | 'googleUsername' | 'forgotPassword' | 'resetPassword';
+
+// `?panel=` com que as rotas avulsas app/(auth)/forgot-password.tsx e
+// reset-password.tsx redirecionam pra cá no desktop — assim o link de
+// redefinição do e-mail abre direto no painel de vidro, no mesmo cenário do
+// login, e não num cartão solto.
+const PANEL_PARAMS: Record<string, Panel> = {
+  'forgot-password': 'forgotPassword',
+  'reset-password': 'resetPassword',
+};
 
 // ════════════════════════════════════════════════════════════════
 export default function WelcomeScreen() {
@@ -178,6 +188,9 @@ export default function WelcomeScreen() {
   const [googleTicket, setGoogleTicket] = useState<string | undefined>(undefined);
   const [googleInitialName, setGoogleInitialName] = useState('');
   const googleUsernameFlow = useGoogleUsernameFlow(googleTicket, googleInitialName);
+  const params = useLocalSearchParams<{ panel?: string; token?: string }>();
+  const forgotFlow = useForgotPasswordFlow();
+  const resetFlow = useResetPasswordFlow(params.token);
   const handleGoogleToken = async (idToken: string) => {
     setGoogleError(null);
     try {
@@ -203,7 +216,16 @@ export default function WelcomeScreen() {
   }, []);
 
   // estado do painel esquerdo (só usado no desktop)
-  const [panel, setPanel] = useState<Panel>('welcome');
+  const paramPanel = (params.panel && PANEL_PARAMS[params.panel]) || null;
+  const [panel, setPanel] = useState<Panel>(paramPanel ?? 'welcome');
+  // A welcome pode já estar montada quando chega um redirect com outro
+  // ?panel= (ex.: Stack reaproveitando a tela): troca o painel na hora,
+  // como estado derivado durante o render, sem esperar um efeito.
+  const [seenParamPanel, setSeenParamPanel] = useState(paramPanel);
+  if (paramPanel !== seenParamPanel) {
+    setSeenParamPanel(paramPanel);
+    if (paramPanel) setPanel(paramPanel);
+  }
   // Espelha signupFlow.step só pra animação de slide (ver efeito abaixo);
   // quem manda no valor real do passo é o hook.
   const [signupStep, setSignupStep] = useState(0);
@@ -281,7 +303,7 @@ export default function WelcomeScreen() {
   // Roda em paralelo ao slide() horizontal existente (não o substitui —
   // são duas animações independentes na mesma transição: o CONTAINER muda
   // de forma enquanto o CONTEÚDO desliza dentro dele).
-  const boxExpand = useSharedValue(0);
+  const boxExpand = useSharedValue(panel === 'welcome' ? 0 : 1);
   useEffect(() => {
     boxExpand.value = withTiming(panel === 'welcome' ? 0 : 1, {
       duration: reducedMotion ? 0 : 560,
@@ -408,8 +430,18 @@ export default function WelcomeScreen() {
   };
   const goBack = () => {
     if (panel === 'signup' && signupFlow.step > 0) signupFlow.goToPreviousStep();
+    else if (panel === 'forgotPassword') slide('login', 0, 'bwd');
     else slide('welcome', 0, 'bwd');
   };
+  // "Esqueceu a senha?" do painel de login: reaproveita o e-mail já digitado
+  // e sempre reabre no formulário (não no "link enviado" de uma vez anterior).
+  const openForgotPassword = () => {
+    if (animBusy.current) return;
+    forgotFlow.reset();
+    if (!forgotFlow.email.trim() && loginFlow.email.trim()) forgotFlow.setEmail(loginFlow.email.trim());
+    goTo('forgotPassword');
+  };
+  const backToLogin = () => slide('login', 0, 'bwd');
 
   // O passo do cadastro é controlado pelo hook (signupFlow.step, única fonte
   // de verdade — a mesma usada por app/(auth)/signup.tsx); este efeito só
@@ -572,15 +604,21 @@ export default function WelcomeScreen() {
             onKeyPress={submitOnEnter(loginFlow.handleLogin)}
             onSubmitEditing={loginFlow.handleLogin}
           />
-          <TouchableOpacity onPress={() => loginFlow.setShowPassword(!loginFlow.showPassword)} style={styles.eyeBtn}>
+          <TouchableOpacity onPress={() => loginFlow.setShowPassword(!loginFlow.showPassword)} style={styles.eyeBtn} id="password-eye-no-hover-welcome-login">
             <Ionicons name={loginFlow.showPassword ? 'eye-off-outline' : 'eye-outline'} size={18} color={FORM_ICON} />
           </TouchableOpacity>
         </View>
       </View>
 
-      <TouchableOpacity style={styles.forgotBtn} onPress={() => router.push('/(auth)/forgot-password')}>
+      {/* Sem o realce global de hover (ver #welcome-forgot-password-no-hover
+          em lib/globalStyles.web.ts) — é um link de texto. */}
+      <Pressable
+        nativeID="welcome-forgot-password-no-hover"
+        style={({ pressed }) => [styles.forgotBtn, pressed && { opacity: 0.6 }]}
+        onPress={openForgotPassword}
+      >
         <Text style={styles.forgotText}>{t('auth.login.forgotPassword')}</Text>
-      </TouchableOpacity>
+      </Pressable>
 
       {loginFlow.error && (
         <View style={styles.authErrorBox}>
@@ -682,7 +720,50 @@ export default function WelcomeScreen() {
       {step === 0 && (
         <>
           <View style={[styles.inputGroup, isCompactDesktop && styles.inputGroupCompact]}>
-            <Text style={[styles.label, isCompactDesktop && styles.labelCompact]}>{t('auth.signup.fullName')}</Text>
+            <Text style={[styles.label, isCompactDesktop && styles.labelCompact]}>{t('auth.signup.accountType')}</Text>
+            <View style={styles.accountTypeRow}>
+              {(['personal', 'business'] as const).map((type) => {
+                const active = signupFlow.accountType === type;
+                return (
+                  <TouchableOpacity
+                    key={type}
+                    style={[styles.accountTypeBtn, active && styles.accountTypeBtnActive]}
+                    onPress={() => signupFlow.setAccountType(type)}
+                    activeOpacity={0.8}
+                  >
+                    <Ionicons
+                      name={type === 'personal' ? 'person-outline' : 'storefront-outline'}
+                      size={16}
+                      color={active ? FORM_ACCENT : FORM_ICON}
+                    />
+                    <Text style={[styles.accountTypeText, active && styles.accountTypeTextActive]}>
+                      {t(type === 'personal' ? 'auth.signup.personal' : 'auth.signup.business')}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            {signupFlow.accountType === 'business' && (
+              <Text style={styles.accountTypeHint}>{t('auth.signup.businessHint')}</Text>
+            )}
+          </View>
+          {signupFlow.accountType === 'business' && (
+            <View style={[styles.inputGroup, isCompactDesktop && styles.inputGroupCompact]}>
+              <Text style={[styles.label, isCompactDesktop && styles.labelCompact]}>{t('auth.signup.cnpj')}</Text>
+              <View style={[styles.inputWrapper, isCompactDesktop && styles.inputWrapperCompact]}>
+                <Ionicons name="business-outline" size={18} color={FORM_ICON} style={styles.inputIcon} />
+                <TextInput style={styles.input} placeholder="00.000.000/0000-00" placeholderTextColor={FORM_PLACEHOLDER} value={signupFlow.cnpj} onChangeText={signupFlow.setCnpj} keyboardType="number-pad" maxLength={18} onKeyPress={submitOnEnter(signupFlow.createAccount)} onSubmitEditing={signupFlow.createAccount} />
+                <AvailabilityIcon state={signupFlow.cnpjCheck} />
+              </View>
+              {signupFlow.cnpjCheck.status === 'error' && !!signupFlow.cnpjCheck.error && (
+                <Text style={styles.fieldError}>{signupFlow.cnpjCheck.error}</Text>
+              )}
+            </View>
+          )}
+          <View style={[styles.inputGroup, isCompactDesktop && styles.inputGroupCompact]}>
+            <Text style={[styles.label, isCompactDesktop && styles.labelCompact]}>
+              {t(signupFlow.accountType === 'business' ? 'auth.signup.businessName' : 'auth.signup.fullName')}
+            </Text>
             <View style={[styles.inputWrapper, isCompactDesktop && styles.inputWrapperCompact]}>
               <Ionicons name="person-outline" size={18} color={FORM_ICON} style={styles.inputIcon} />
               <TextInput style={styles.input} placeholder={t('auth.signup.fullNamePlaceholder')} placeholderTextColor={FORM_PLACEHOLDER} value={signupFlow.name} onChangeText={signupFlow.setName} autoCapitalize="words" onKeyPress={submitOnEnter(signupFlow.createAccount)} onSubmitEditing={signupFlow.createAccount} />
@@ -923,6 +1004,216 @@ export default function WelcomeScreen() {
     </ScrollView>
   );
 
+  // ── Painel esquerdo: esqueci a senha ─────────────────────────
+  // Versão desktop de app/(auth)/forgot-password.tsx (mesma lógica via
+  // useForgotPasswordFlow), no mesmo espaço/animação do login.
+  const renderForgotPassword = () => (
+    <ScrollView
+      style={styles.leftScroll}
+      contentContainerStyle={[styles.leftContent, styles.formContent]}
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
+    >
+      <TouchableOpacity style={styles.backBtn} onPress={goBack}>
+        <Ionicons name="chevron-back" size={18} color={FORM_TEXT} />
+      </TouchableOpacity>
+
+      <View style={styles.formHeader}>
+        <Text style={styles.formTitle}>{t('auth.forgotPassword.title')}</Text>
+        <Text style={styles.formSubtitle}>
+          {forgotFlow.sent ? t('auth.forgotPassword.subtitleSent') : t('auth.forgotPassword.subtitleIdle')}
+        </Text>
+      </View>
+
+      {forgotFlow.sent ? (
+        <View style={styles.successArea}>
+          <LinearGradient colors={Colors.gradient.primary} style={styles.successIcon}>
+            <Ionicons name="mail-open-outline" size={32} color="#fff" />
+          </LinearGradient>
+          <Text style={styles.successDesc}>
+            {t('auth.forgotPassword.sentDescPrefix')}
+            <Text style={{ fontWeight: '700', color: FORM_TEXT }}>{forgotFlow.email.trim()}</Text>
+            {t('auth.forgotPassword.sentDescSuffix')}
+          </Text>
+          <TouchableOpacity style={styles.switchLinkBtn} onPress={backToLogin}>
+            <Text style={styles.switchLink}>{t('auth.forgotPassword.backToLogin')}</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <>
+          <View style={styles.twoFaIntro}>
+            <Ionicons name="key-outline" size={20} color={FORM_ACCENT} />
+            <Text style={styles.twoFaText}>{t('auth.forgotPassword.intro')}</Text>
+          </View>
+
+          <View style={styles.inputGroup}>
+            <Text style={styles.label}>{t('auth.forgotPassword.email')}</Text>
+            <View style={styles.inputWrapper}>
+              <Ionicons name="mail-outline" size={18} color={FORM_ICON} style={styles.inputIcon} />
+              <TextInput
+                style={styles.input}
+                placeholder={t('auth.emailPlaceholder')}
+                placeholderTextColor={FORM_PLACEHOLDER}
+                value={forgotFlow.email}
+                onChangeText={forgotFlow.setEmail}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoFocus
+                onKeyPress={submitOnEnter(forgotFlow.handleSubmit)}
+                onSubmitEditing={forgotFlow.handleSubmit}
+              />
+            </View>
+          </View>
+
+          {forgotFlow.error && (
+            <View style={styles.authErrorBox}>
+              <Ionicons name="alert-circle" size={16} color={Colors.error} />
+              <Text style={styles.authErrorText}>{forgotFlow.error}</Text>
+            </View>
+          )}
+
+          <TouchableOpacity
+            style={[styles.btnPrimary, { marginTop: 8 }, forgotFlow.submitting && { opacity: 0.7 }]}
+            onPress={forgotFlow.handleSubmit}
+            activeOpacity={0.88}
+            disabled={forgotFlow.submitting}
+          >
+            {forgotFlow.submitting ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <>
+                <Text style={styles.btnPrimaryText}>{t('auth.forgotPassword.sendLink')}</Text>
+                <Ionicons name="arrow-forward" size={18} color="#fff" />
+              </>
+            )}
+          </TouchableOpacity>
+
+          <View style={styles.switchRow}>
+            <TouchableOpacity style={styles.switchLinkBtn} onPress={backToLogin}>
+              <Text style={styles.switchLink}>{t('auth.forgotPassword.backToLogin')}</Text>
+            </TouchableOpacity>
+          </View>
+        </>
+      )}
+    </ScrollView>
+  );
+
+  // ── Painel esquerdo: redefinir a senha (link do e-mail) ──────
+  // Versão desktop de app/(auth)/reset-password.tsx (useResetPasswordFlow);
+  // chega aqui pelo redirect com ?panel=reset-password&token=.
+  const renderResetPassword = () => (
+    <ScrollView
+      style={styles.leftScroll}
+      contentContainerStyle={[styles.leftContent, styles.formContent]}
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
+    >
+      <TouchableOpacity style={styles.backBtn} onPress={goBack}>
+        <Ionicons name="chevron-back" size={18} color={FORM_TEXT} />
+      </TouchableOpacity>
+
+      <View style={styles.formHeader}>
+        <Text style={styles.formTitle}>{t('auth.resetPassword.title')}</Text>
+        <Text style={styles.formSubtitle}>
+          {resetFlow.done ? t('auth.resetPassword.subtitleDone') : t('auth.resetPassword.subtitleIdle')}
+        </Text>
+      </View>
+
+      {!params.token ? (
+        <>
+          <View style={styles.authErrorBox}>
+            <Ionicons name="alert-circle" size={16} color={Colors.error} />
+            <Text style={styles.authErrorText}>{t('auth.resetPassword.invalidLink')}</Text>
+          </View>
+          <View style={styles.switchRow}>
+            <TouchableOpacity style={styles.switchLinkBtn} onPress={openForgotPassword}>
+              <Text style={styles.switchLink}>{t('auth.resetPassword.requestNewLink')}</Text>
+            </TouchableOpacity>
+          </View>
+        </>
+      ) : resetFlow.done ? (
+        <View style={styles.successArea}>
+          <LinearGradient colors={Colors.gradient.primary} style={styles.successIcon}>
+            <Ionicons name="checkmark" size={32} color="#fff" />
+          </LinearGradient>
+          <Text style={styles.successDesc}>{t('auth.resetPassword.doneDesc')}</Text>
+          <TouchableOpacity
+            style={[styles.btnPrimary, { alignSelf: 'stretch' }]}
+            onPress={() => goTo('login')}
+            activeOpacity={0.88}
+          >
+            <Text style={styles.btnPrimaryText}>{t('auth.resetPassword.goToLogin')}</Text>
+            <Ionicons name="arrow-forward" size={18} color="#fff" />
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <>
+          <View style={styles.inputGroup}>
+            <Text style={styles.label}>{t('auth.resetPassword.newPassword')}</Text>
+            <View style={styles.inputWrapper}>
+              <Ionicons name="lock-closed-outline" size={18} color={FORM_ICON} style={styles.inputIcon} />
+              <TextInput
+                style={styles.inputFlex}
+                placeholder={t('auth.resetPassword.newPasswordPlaceholder')}
+                placeholderTextColor={FORM_PLACEHOLDER}
+                value={resetFlow.password}
+                onChangeText={resetFlow.setPassword}
+                secureTextEntry={!resetFlow.showPassword}
+                autoFocus
+                onKeyPress={submitOnEnter(resetFlow.handleSubmit)}
+                onSubmitEditing={resetFlow.handleSubmit}
+              />
+              <TouchableOpacity onPress={() => resetFlow.setShowPassword(!resetFlow.showPassword)} style={styles.eyeBtn} id="password-eye-no-hover-welcome-reset">
+                <Ionicons name={resetFlow.showPassword ? 'eye-off-outline' : 'eye-outline'} size={18} color={FORM_ICON} />
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          <View style={styles.inputGroup}>
+            <Text style={styles.label}>{t('auth.resetPassword.confirmPassword')}</Text>
+            <View style={styles.inputWrapper}>
+              <Ionicons name="lock-closed-outline" size={18} color={FORM_ICON} style={styles.inputIcon} />
+              <TextInput
+                style={styles.inputFlex}
+                placeholder={t('auth.resetPassword.confirmPasswordPlaceholder')}
+                placeholderTextColor={FORM_PLACEHOLDER}
+                value={resetFlow.confirmPassword}
+                onChangeText={resetFlow.setConfirmPassword}
+                secureTextEntry={!resetFlow.showPassword}
+                onKeyPress={submitOnEnter(resetFlow.handleSubmit)}
+                onSubmitEditing={resetFlow.handleSubmit}
+              />
+            </View>
+          </View>
+
+          {resetFlow.error && (
+            <View style={styles.authErrorBox}>
+              <Ionicons name="alert-circle" size={16} color={Colors.error} />
+              <Text style={styles.authErrorText}>{resetFlow.error}</Text>
+            </View>
+          )}
+
+          <TouchableOpacity
+            style={[styles.btnPrimary, { marginTop: 8 }, resetFlow.submitting && { opacity: 0.7 }]}
+            onPress={resetFlow.handleSubmit}
+            activeOpacity={0.88}
+            disabled={resetFlow.submitting}
+          >
+            {resetFlow.submitting ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <>
+                <Text style={styles.btnPrimaryText}>{t('auth.resetPassword.resetPasswordAction')}</Text>
+                <Ionicons name="arrow-forward" size={18} color="#fff" />
+              </>
+            )}
+          </TouchableOpacity>
+        </>
+      )}
+    </ScrollView>
+  );
+
   // ── Painel direito: bairro abstrato vivo ─────────────────────
   // O gradiente de fundo agora é um layer único no root (ver return do
   // desktop abaixo), cobrindo os dois lados sem costura — antes cada
@@ -1016,6 +1307,16 @@ export default function WelcomeScreen() {
 
   // ── Mobile: composição compacta ───────────────────────────────
   if (!isWide) {
+    // Janela estreitou com o painel de senha aberto: no mobile esse fluxo
+    // são as rotas avulsas — leva pra elas sem perder o token do link.
+    if (panel === 'forgotPassword') return <Redirect href="/(auth)/forgot-password" />;
+    if (panel === 'resetPassword') {
+      return (
+        <Redirect
+          href={{ pathname: '/(auth)/reset-password', params: params.token ? { token: params.token } : {} }}
+        />
+      );
+    }
     return (
       <LinearGradient colors={['#041B10', '#0E3322', '#15803D']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.mobileRoot}>
         <ScrollView contentContainerStyle={styles.mobileContent} showsVerticalScrollIndicator={false}>
@@ -1118,6 +1419,8 @@ export default function WelcomeScreen() {
                 {exitPanel === 'login'          && renderLogin()}
                 {exitPanel === 'signup'         && renderSignup(exitStep)}
                 {exitPanel === 'googleUsername' && renderGoogleUsername()}
+                {exitPanel === 'forgotPassword' && renderForgotPassword()}
+                {exitPanel === 'resetPassword'  && renderResetPassword()}
               </KeyboardAvoidingView>
             </Animated.View>
           )}
@@ -1128,6 +1431,8 @@ export default function WelcomeScreen() {
               {panel === 'login'          && renderLogin()}
               {panel === 'signup'         && renderSignup()}
               {panel === 'googleUsername' && renderGoogleUsername()}
+              {panel === 'forgotPassword' && renderForgotPassword()}
+              {panel === 'resetPassword'  && renderResetPassword()}
             </KeyboardAvoidingView>
           </Animated.View>
           {/* Véu de transição — só aparece no estado "painel cheio", funde a
@@ -1263,6 +1568,12 @@ const styles = StyleSheet.create({
   inputWrapperCompact: { height: 46 },
   inputIcon: { marginRight: 9 },
   input: { flex: 1, fontSize: 15, color: FORM_TEXT },
+  accountTypeRow: { flexDirection: 'row', gap: 8 },
+  accountTypeBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 42, borderRadius: 12, borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.22)', backgroundColor: 'rgba(255,255,255,0.06)' },
+  accountTypeBtnActive: { borderColor: FORM_ACCENT, backgroundColor: 'rgba(74,222,128,0.12)' },
+  accountTypeText: { fontSize: 14, fontWeight: '600', color: FORM_TEXT_SECONDARY },
+  accountTypeTextActive: { color: FORM_TEXT },
+  accountTypeHint: { fontSize: 12, color: FORM_TEXT_TERTIARY, marginTop: 7, lineHeight: 17 },
   inputFlex: { flex: 1, fontSize: 15, color: FORM_TEXT },
   eyeBtn: { padding: 4 },
   forgotBtn: { alignSelf: 'flex-end', marginBottom: 20, marginTop: -4 },

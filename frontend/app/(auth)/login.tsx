@@ -3,6 +3,7 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
+  Pressable,
   TextInput,
   KeyboardAvoidingView,
   Platform,
@@ -203,7 +204,7 @@ export default function LoginScreen() {
                   onKeyPress={submitOnEnter(handleLogin)}
                   onSubmitEditing={handleLogin}
                 />
-                <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeBtn}>
+                <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeBtn} id="password-eye-no-hover-login">
                   <Ionicons
                     name={showPassword ? 'eye-off-outline' : 'eye-outline'}
                     size={18}
@@ -213,9 +214,15 @@ export default function LoginScreen() {
               </View>
             </View>
 
-            <TouchableOpacity style={styles.forgotBtn} onPress={() => router.push('/(auth)/forgot-password')}>
+            {/* Sem o realce global de hover (ver #login-forgot-password-no-hover
+                em lib/globalStyles.web.ts) — é um link de texto. */}
+            <Pressable
+              nativeID="login-forgot-password-no-hover"
+              style={({ pressed }) => [styles.forgotBtn, pressed && { opacity: 0.6 }]}
+              onPress={() => router.push('/(auth)/forgot-password')}
+            >
               <Text style={styles.forgotText}>{t('auth.login.forgotPassword')}</Text>
-            </TouchableOpacity>
+            </Pressable>
 
             {error && (
               <View style={styles.errorBox}>

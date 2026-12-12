@@ -11,42 +11,25 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
 import { Colors } from '../../constants/Colors';
-import { api, ApiError } from '../../lib/api';
+import { DESKTOP_BREAKPOINT } from '../../constants/config';
 import { useT } from '../../lib/i18n';
 import { submitOnEnter } from '../../lib/keyboard';
 import { goBack } from '../../lib/navigation';
+import { useForgotPasswordFlow } from '../../lib/usePasswordResetFlow';
 
 export default function ForgotPasswordScreen() {
   const { t } = useT();
   const { width } = useWindowDimensions();
   const isWide = width >= 768;
+  const { email, setEmail, submitting, error, sent, handleSubmit } = useForgotPasswordFlow();
 
-  const [email, setEmail] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState(false);
-
-  const handleSubmit = async () => {
-    if (submitting) return;
-    setError(null);
-    if (!email.trim()) {
-      setError(t('auth.forgotPassword.emailRequired'));
-      return;
-    }
-    setSubmitting(true);
-    try {
-      await api.forgotPassword(email.trim());
-      setSent(true);
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : t('auth.forgotPassword.genericError'));
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  // No desktop o fluxo vive no painel de vidro da welcome, junto do login.
+  if (width >= DESKTOP_BREAKPOINT) {
+    return <Redirect href={{ pathname: '/(auth)/welcome', params: { panel: 'forgot-password' } }} />;
+  }
 
   return (
     <KeyboardAvoidingView

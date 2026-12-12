@@ -11,13 +11,13 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
 import { Colors } from '../../constants/Colors';
-import { api, ApiError } from '../../lib/api';
+import { DESKTOP_BREAKPOINT } from '../../constants/config';
 import { useT } from '../../lib/i18n';
 import { submitOnEnter } from '../../lib/keyboard';
+import { useResetPasswordFlow } from '../../lib/usePasswordResetFlow';
 
 // Aberta a partir do link enviado por e-mail (?token=...), válido por 20min —
 // ver `FRONTEND_URL` em backend/app/core/config.py e `forgot_password` em
@@ -27,35 +27,19 @@ export default function ResetPasswordScreen() {
   const { width } = useWindowDimensions();
   const isWide = width >= 768;
   const { token } = useLocalSearchParams<{ token?: string }>();
+  const {
+    password, setPassword, confirmPassword, setConfirmPassword,
+    showPassword, setShowPassword, submitting, error, done, handleSubmit,
+  } = useResetPasswordFlow(token);
 
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
-
-  const handleSubmit = async () => {
-    if (submitting || !token) return;
-    setError(null);
-    if (password.length < 6) {
-      setError(t('auth.resetPassword.tooShort'));
-      return;
-    }
-    if (password !== confirmPassword) {
-      setError(t('auth.resetPassword.mismatch'));
-      return;
-    }
-    setSubmitting(true);
-    try {
-      await api.resetPassword(token, password);
-      setDone(true);
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : t('auth.resetPassword.genericError'));
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  // No desktop o fluxo vive no painel de vidro da welcome, junto do login.
+  if (width >= DESKTOP_BREAKPOINT) {
+    return (
+      <Redirect
+        href={{ pathname: '/(auth)/welcome', params: { panel: 'reset-password', ...(token ? { token } : {}) } }}
+      />
+    );
+  }
 
   return (
     <KeyboardAvoidingView
@@ -133,7 +117,7 @@ export default function ResetPasswordScreen() {
                       onKeyPress={submitOnEnter(handleSubmit)}
                       onSubmitEditing={handleSubmit}
                     />
-                    <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeBtn}>
+                    <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeBtn} id="password-eye-no-hover-reset">
                       <Ionicons
                         name={showPassword ? 'eye-off-outline' : 'eye-outline'}
                         size={18}
