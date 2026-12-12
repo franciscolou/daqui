@@ -67,9 +67,10 @@
     "allCategories": "Todas",
     "importantOnly": "Somente importantes",
     "includeNearby": "Incluir redondezas",
-    "peopleTitle": "Pessoas",
+    "peopleTitle": "Descobrir",
     "neighbors": "Vizinhos",
     "groups": "Grupos",
+    "neighborhoods": "Bairros",
     "aboutTitle": "Sobre",
     "rateApp": "Avaliar o Daqui",
     "help": "Ajuda e suporte",
@@ -80,6 +81,11 @@
     "appearanceTitle": "Aparência",
     "darkMode": "Modo escuro",
     "logout": "Sair",
+    "logoutConfirm": {
+      "title": "Sair da conta?",
+      "message": "Você vai precisar entrar de novo para usar o Daqui neste dispositivo.",
+      "confirm": "Sair"
+    },
     "privacy": "Privacidade",
     "footerVersion": "Daqui © 2026"
   },
@@ -165,13 +171,19 @@
       "welcomeTitle": "Bem-vindo ao Daqui! 🎉",
       "welcomeDesc": "Sua conta foi criada. Você já pode ver o que está rolando perto de você em \"Perto de mim\" — quando quiser, configure \"Meu bairro\" para participar da comunidade onde você mora.",
       "haveAccount": "Já tem conta? ",
-      "signIn": "Entrar"
+      "signIn": "Entrar",
+      "accountType": "Tipo de conta",
+      "personal": "Pessoal",
+      "business": "Empresa",
+      "businessHint": "Para marcas e negócios. Exige CNPJ e não mostra endereço nem selo de morador — você escolhe depois, se quiser, um bairro de atuação.",
+      "cnpj": "CNPJ",
+      "businessName": "Nome da empresa"
     },
     "forgotPassword": {
       "title": "Esqueceu a senha?",
       "subtitleSent": "Confira seu e-mail",
       "subtitleIdle": "Enviamos um link para você redefinir",
-      "intro": "Digite o e-mail da sua conta — vamos enviar um link para você escolher uma nova senha.",
+      "intro": "Digite o e-mail da sua conta. Nós enviaremos um link para você escolher uma nova senha.",
       "email": "E-mail",
       "sentDescPrefix": "Se ",
       "sentDescSuffix": " estiver cadastrado, enviamos um link de redefinição de senha. Ele vale por 20 minutos.",
@@ -222,7 +234,8 @@
       "checkingAvailability": "Aguarde a verificação do usuário e do e-mail.",
       "invalidUsername": "Escolha um nome de usuário válido e disponível.",
       "invalidEmail": "Informe um e-mail válido e disponível.",
-      "signupFailed": "Falha ao criar conta."
+      "signupFailed": "Falha ao criar conta.",
+      "invalidCnpj": "Informe um CNPJ válido."
     }
   },
   "attachments": {
@@ -287,7 +300,8 @@
     "edit": "Editar perfil",
     "sendMessage": "Enviar mensagem",
     "lockedTitle": "Perfil de outro bairro",
-    "lockedDesc": "No Daqui você se conecta com o seu bairro. O perfil completo e os posts deste vizinho só ficam visíveis para a comunidade dele, mas você ainda pode enviar uma mensagem."
+    "lockedDesc": "No Daqui você se conecta com o seu bairro. O perfil completo e os posts deste vizinho só ficam visíveis para a comunidade dele, mas você ainda pode enviar uma mensagem.",
+    "businessAccount": "Conta empresarial"
   },
   "messages": {
     "title": "Mensagens",
@@ -391,6 +405,84 @@
     "emptyTitle": "Nenhum vizinho por aqui",
     "emptyDesc": "Assim que outras pessoas do seu bairro entrarem, elas aparecem aqui."
   },
+  "neighborhoods": {
+    "title": "Bairros",
+    "yours": "Seu bairro",
+    "metric": {
+      "label": "Colorir o mapa por",
+      "posts": "Posts",
+      "events": "Eventos",
+      "people": "Agora"
+    },
+    "metricCount": {
+      "posts_one": "{{count}} post",
+      "posts_other": "{{count}} posts",
+      "events_one": "{{count}} evento",
+      "events_other": "{{count}} eventos",
+      "people_one": "{{count}} agora",
+      "people_other": "{{count}} agora"
+    },
+    "mapLoading": "Desenhando os limites dos bairros…",
+    "mapLoadingDesc": "Na primeira vez da sua cidade isso leva cerca de um minuto. As estatísticas abaixo já estão disponíveis.",
+    "mapUnavailable": "Limites indisponíveis no momento",
+    "mapUnavailableDesc": "Não conseguimos carregar o mapa dos bairros da sua cidade agora. As estatísticas abaixo continuam valendo.",
+    "legendLess": "Menos",
+    "legendMore": "Mais",
+    "stats": {
+      "presentNow_one": "pessoa no bairro agora",
+      "presentNow_other": "pessoas no bairro agora",
+      "postsTotal_one": "post no total",
+      "postsTotal_other": "posts no total",
+      "residents_one": "morador no Daqui",
+      "residents_other": "moradores no Daqui"
+    },
+    "noEvents": "Nenhum evento marcado por aqui.",
+    "allDay": "Dia todo",
+    "rankingTitle": "Todos os bairros",
+    "searchPlaceholder": "Buscar bairro",
+    "empty": "Nenhum bairro encontrado.",
+    "footnote": "Contagens do Daqui. \"Agora\" usa a última localização do app aberto, sem identificar ninguém. Bairros © colaboradores do OpenStreetMap. Municípios e distritos: IBGE.",
+    "agendaTitle": "Agenda",
+    "agendaHint": "Os eventos com mais confirmados",
+    "today": "Hoje",
+    "tomorrow": "Amanhã",
+    "agendaPrev": "Dias anteriores",
+    "agendaNext": "Próximos dias",
+    "agendaEmptyRange": "Nada marcado nestes dias.",
+    "agendaJumpNext": "Próximo evento: {{date}}",
+    "moreDays_one": "+{{count}} dia",
+    "moreDays_other": "+{{count}} dias",
+    "cityKind": "Município",
+    "cityRankingTitle": "Cidades no mapa",
+    "citySearchPlaceholder": "Buscar cidade",
+    "cityEmpty": "Nenhuma cidade com atividade neste trecho do mapa.",
+    "zoomInHint": "Aproxime o mapa para ver as cidades",
+    "cityLoading": "Desenhando os bairros de {{city}}",
+    "cityLoadingLabel": "carregando bairros…",
+    "cityHintReady": "Toque num bairro no mapa para ver a agenda dele.",
+    "cityHintPending": "Os bairros desta cidade estão sendo desenhados. Na primeira vez leva cerca de um minuto.",
+    "cityHintUnavailable": "Esta cidade não tem bairros nem distritos mapeados.",
+    "statsCity": {
+      "presentNow_one": "pessoa na cidade agora",
+      "presentNow_other": "pessoas na cidade agora"
+    },
+    "districtKind": "Distrito",
+    "districtsRankingTitle": "Todos os distritos",
+    "cityHintDistricts": "Esta cidade não tem bairros mapeados, então o mapa mostra os distritos oficiais. Toque num distrito para ver a agenda dele.",
+    "districtSearchPlaceholder": "Buscar distrito",
+    "districtsEmpty": "Nenhum distrito com atividade ainda.",
+    "placeSearchPlaceholder": "Buscar bairro, distrito, cidade ou estado",
+    "placeSearchEmpty": "Nada encontrado com esse nome.",
+    "placeSearchClear": "Limpar busca",
+    "placeKind": {
+      "state": "Estado",
+      "city": "Cidade",
+      "neighborhood": "Bairro",
+      "district": "Distrito",
+      "subdistrict": "Subdistrito"
+    },
+    "seeEvents": "Ver eventos em {{place}}"
+  },
   "forward": {
     "title": "Encaminhar",
     "commentError": "Não foi possível encaminhar o comentário.",
@@ -441,9 +533,11 @@
     "requestJoin": "Solicitar entrada",
     "requestSentCancel": "Solicitação enviada · toque para cancelar",
     "leave": "Sair do grupo",
-    "confirmLeave": "Toque de novo para sair",
+    "leaveConfirmTitle": "Sair do grupo?",
+    "leaveConfirmMessage": "Você deixa de receber as mensagens de \"{{name}}\". Para voltar, vai precisar entrar (ou pedir pra entrar) de novo.",
+    "deleteConfirmTitle": "Excluir o grupo?",
+    "deleteConfirmMessage": "\"{{name}}\" será excluído para todos os membros, junto com as mensagens. Não dá pra desfazer.",
     "delete": "Excluir grupo",
-    "confirmDelete": "Toque de novo para excluir",
     "removeMember": "Remover membro",
     "removeConfirmBefore": "Tem certeza que deseja remover",
     "removeConfirmAfter": " do grupo? Essa pessoa perderá o acesso à conversa.",
@@ -566,7 +660,14 @@
       "answered": "Respondido",
       "pending": "Pendente",
       "supportResponse": "Resposta do suporte",
-      "awaitingResponse": "Ainda sem resposta — o suporte foi avisado e vai te responder por aqui."
+      "awaitingResponse": "Ainda sem resposta — o suporte foi avisado e vai te responder por aqui.",
+      "type": "Tipo de chamado",
+      "typeGeneral": "Dúvida ou problema",
+      "typeAppeal": "Recurso",
+      "appealHint": "Use o recurso para pedir uma nova análise de um conteúdo removido ou de uma suspensão. Informe qual publicação ou comentário foi afetado e por que você discorda da decisão.",
+      "appealBadge": "Recurso",
+      "appealReversed": "Recurso aceito",
+      "appealUpheld": "Recurso negado"
     }
   },
   "mute": {
@@ -637,7 +738,7 @@
       "email": "E-mail",
       "phoneOptional": "Telefone (opcional)",
       "remember": "Lembrar meus dados para campanhas futuras",
-      "pinRequired": "Marque o local do pin acima para anunciar no mapa.",
+      "pinRequired": "Marque o local da marcação acima para anunciar no mapa.",
       "continue": "Continuar",
       "goToPayment": "Ir para o pagamento"
     },
@@ -690,7 +791,7 @@
     "landing": {
       "title": "Anuncie no Daqui",
       "heroTitle": "Foque no seu negócio, o resto a gente resolve.",
-      "heroSubtitle": "Apareça para quem mora perto: post no feed, pin no mapa, aviso em Novidades e recomendação nas Mensagens — tudo segmentado por bairro.",
+      "heroSubtitle": "Apareça para quem mora perto: post no feed, marcação no mapa, aviso em Novidades e recomendação nas Mensagens — tudo segmentado por bairro.",
       "bullets": {
         "0": "Alcance por bairro, sob seu controle",
         "1": "Controle cada detalhe",
@@ -735,11 +836,11 @@
       "plans": {
         "local-no-mapa": {
           "name": "No Mapa",
-          "description": "Só o pin no mapa do bairro por 10 dias — uma opção econômica para quem tem endereço fixo."
+          "description": "Só a marcação no mapa do bairro por 10 dias — uma opção econômica para quem tem endereço fixo."
         },
         "local-vizinhanca": {
           "name": "Vizinhança",
-          "description": "Post no feed e pin no mapa para aparecer a quem passa perto do seu comércio."
+          "description": "Post no feed e marcação no mapa para aparecer a quem passa perto do seu comércio."
         },
         "local-bairro-plus": {
           "name": "Bairro Plus",
@@ -751,7 +852,7 @@
         },
         "evento-local": {
           "name": "Evento Local",
-          "description": "Post e pin no mapa por 5 dias para divulgar seu evento no bairro."
+          "description": "Post e marcação no mapa por 5 dias para divulgar seu evento no bairro."
         },
         "evento-regional": {
           "name": "Evento Regional",
@@ -801,7 +902,7 @@
       "addMedia": "Adicionar foto ou vídeo",
       "addIcon": "Adicionar ícone (foto)",
       "ctaPlaceholder": "Texto do botão (opcional)",
-      "pinLocation": "Local do pin no mapa (obrigatório)",
+      "pinLocation": "Local da marcação no mapa (obrigatório)",
       "linkAccount": "Vincular à conta @{{username}}"
     },
     "advanced": {
@@ -911,7 +1012,7 @@
           "desc": "Card no meio do feed do bairro, como um post comum."
         },
         "map": {
-          "label": "Pin no mapa",
+          "label": "Marcação no mapa",
           "desc": "Marca seu ponto no mapa do bairro. Precisa de um endereço."
         },
         "conversation": {
@@ -929,7 +1030,7 @@
       },
       "comboApplied": "Combo aplicado{{discount}}",
       "comboOffer": "Leve os dois e economize {{percent}}%",
-      "pinNext": "No próximo passo você marca o endereço que vira o pin no mapa.",
+      "pinNext": "No próximo passo você marca o endereço que vira a marcação no mapa.",
       "duration": "Duração (dias)",
       "progressiveDiscount": "Desconto progressivo",
       "where": "Onde anunciar",
@@ -1022,7 +1123,8 @@
       "privacy": "Política de Privacidade"
     },
     "kicker": "DAQUI — REDE SOCIAL DE BAIRRO",
-    "updatedAt": "Última atualização em {{date}}"
+    "updatedAt": "Última atualização em {{date}}",
+    "loadError": "Não foi possível carregar o documento. Verifique sua conexão."
   },
   "postDetail": {
     "reply": "Responder",
@@ -1073,6 +1175,14 @@
       "expired": "Expirado",
       "sold": "Vendido",
       "found": "Encontrado"
+    },
+    "attendance": {
+      "interested": "Quero ir",
+      "going": "Vou",
+      "goingCount_one": "{{count}} confirmado",
+      "goingCount_other": "{{count}} confirmados",
+      "wentCount_one": "{{count}} foi",
+      "wentCount_other": "{{count}} foram"
     }
   },
   "poll": {
@@ -1140,7 +1250,8 @@
       "location": "Escolha um endereço da lista de sugestões (ou marque no mapa)",
       "eventType": "Escolha ao menos um tipo para o evento",
       "eventTime": "Use horários no formato HH:MM (ex.: 19:30)",
-      "eventStart": "Informe o horário de início para usar o de fim"
+      "eventStart": "Informe o horário de início para usar o de fim",
+      "businessTarget": "Ative a localização ou marque um local na publicação"
     },
     "errors": {
       "mediaPermission": "Permita o acesso às fotos para adicionar imagens ou vídeos.",
@@ -1193,6 +1304,12 @@
         "neighborhood": "Apenas no bairro",
         "public": "Visível para qualquer pessoa"
       }
+    },
+    "business": {
+      "target": "Para quem está em {{neighborhood}} e arredores",
+      "targetPin": "Para o bairro do local marcado",
+      "locating": "Descobrindo o bairro de destino…",
+      "noTarget": "Marque um local para definir quem vê"
     }
   },
   "settings": {
@@ -1217,6 +1334,10 @@
       "appearance": {
         "title": "Exibição",
         "description": "Tema e idioma"
+      },
+      "business": {
+        "title": "Conta empresarial",
+        "description": "CNPJ e bairro de atuação"
       }
     },
     "profile": {
@@ -1364,6 +1485,19 @@
       "auto": "Automático (idioma do dispositivo)",
       "pt": "Português",
       "en": "English"
+    },
+    "business": {
+      "cnpj": "CNPJ",
+      "cnpjDesc": "Para alterar o CNPJ, fale com o suporte (Ajuda → Meus chamados).",
+      "area": "Bairro de atuação",
+      "areaCurrent": "Seu feed mostra",
+      "areaNone": "Publicações perto de você",
+      "areaNoneDesc": "Sem bairro de atuação, o feed acompanha onde você está. Sua localização nunca é gravada nem exibida.",
+      "areaDesc": "Usado só para o seu feed e suas publicações — não aparece no perfil e não conta como morador.",
+      "areaChoose": "Escolher bairro de atuação",
+      "areaChange": "Trocar bairro de atuação",
+      "areaRemove": "Remover e ver publicações perto de mim",
+      "error": "Não foi possível salvar. Tente novamente."
     }
   },
   "location": {
@@ -1384,7 +1518,9 @@
       "nearbyLoading": "Buscando bairros vizinhos…",
       "nearbyTitle": "Bairros nas redondezas",
       "nearbyEmpty": "Não encontramos bairros vizinhos por aqui.",
-      "nearbyToggle": "Não é seu bairro? Informe-nos um bairro nas redondezas"
+      "nearbyToggle": "Não é seu bairro? Informe-nos um bairro nas redondezas",
+      "businessTitle": "Bairro de atuação",
+      "businessSubtitle": "Escolha o bairro onde sua empresa atua. Ele define o seu feed e nunca aparece no seu perfil."
     },
     "neighborhoodPicker": {
       "searching": "Buscando bairros...",
@@ -1433,7 +1569,7 @@
     },
     "pickerModal": {
       "headerTitle": "Selecionar local no mapa",
-      "hint": "Toque no mapa para marcar o local — você pode arrastar o pin depois",
+      "hint": "Toque no mapa para marcar o local — você pode arrastar a marcação depois",
       "resolving": "Identificando o endereço…",
       "outsideNeighborhood": "Esse ponto fica em {{neighborhood}}, fora do seu bairro ({{userNeighborhood}}).",
       "genericError": "Não foi possível identificar o endereço.",
@@ -1526,7 +1662,7 @@
       "eventsLabel": "Filtrar tipos de evento",
       "categoriesTitle": "Categorias no mapa",
       "showAll": "Mostrar todas",
-      "importantLegend": "Pins vermelhos são posts marcados como importantes",
+      "importantLegend": "Marcações vermelhas são posts marcados como importantes",
       "typesTitle": "Tipos de evento",
       "clear": "Limpar",
       "typesSearchPlaceholder": "Buscar tipo de evento",
@@ -1572,6 +1708,7 @@
       "openPost": "Abrir post"
     },
     "pinOpenPost": "Ver post completo →",
+    "darkMode": "Modo escuro do mapa",
     "fullscreen": {
       "enter": "Tela cheia",
       "exit": "Sair da tela cheia",
@@ -1582,7 +1719,9 @@
       "label": "Alcance da lista",
       "all": "Tudo",
       "viewport": "No recorte do mapa"
-    }
+    },
+    "placeChip": "Eventos em {{place}}",
+    "placeChipClear": "Remover destaque"
   },
   "rightSidebar": {
     "noLocation": "Sem localização",
@@ -1688,5 +1827,22 @@
         }
       }
     }
+  },
+  "block": {
+    "block": "Bloquear",
+    "unblock": "Desbloquear",
+    "menuBlock": "Bloquear @{{username}}",
+    "menuUnblock": "Desbloquear @{{username}}",
+    "confirmTitle": "Bloquear {{name}}?",
+    "confirmMessage": "Vocês deixam de ver os posts e comentários um do outro, não podem trocar mensagens e nenhum dos dois é notificado pelas ações do outro. {{name}} não recebe nenhum aviso. Dá pra desfazer quando quiser.",
+    "unblockConfirmTitle": "Desbloquear {{name}}?",
+    "unblockConfirmMessage": "Vocês voltam a ver o conteúdo um do outro e podem trocar mensagens de novo.",
+    "error": "Não foi possível concluir agora. Tente de novo.",
+    "profileTitle": "Você bloqueou este perfil",
+    "profileDesc": "Os posts de {{name}} não aparecem pra você, e vocês não podem trocar mensagens.",
+    "chatBanner": "Você bloqueou {{name}}. Desbloqueie para voltar a conversar.",
+    "settingsTitle": "Usuários bloqueados",
+    "settingsDesc": "Quem você bloqueou não vê seu conteúdo e não pode te mandar mensagens.",
+    "settingsEmpty": "Você não bloqueou ninguém."
   }
 }

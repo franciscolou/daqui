@@ -80,6 +80,7 @@ export default function RootLayout() {
                   <Stack.Screen name="groups/[publicId]/info" />
                   <Stack.Screen name="groups/[publicId]/media" />
                   <Stack.Screen name="neighbors/index" />
+                  <Stack.Screen name="neighborhoods/index" />
                   <Stack.Screen name="rate/index" />
                   <Stack.Screen name="help/index" />
                   <Stack.Screen name="forward/[postId]" />

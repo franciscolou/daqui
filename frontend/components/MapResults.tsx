@@ -241,6 +241,12 @@ export function MapPlaceDetail({
             {meters != null && <Text style={styles.factMuted}>{`  ${formatDistance(meters)}`}</Text>}
           </Text>
         </View>
+        {isEvent && !!post.goingCount && (
+          <View style={styles.fact}>
+            <Ionicons name="checkmark-circle-outline" size={15} color={Colors.category.evento} />
+            <Text style={styles.factText}>{t('post.attendance.goingCount', { count: post.goingCount })}</Text>
+          </View>
+        )}
       </View>
 
       {types.length > 0 && <EventTypeTagList types={types} />}

@@ -70,3 +70,25 @@ export async function getDeviceCoords(): Promise<Coords> {
     );
   });
 }
+
+/**
+ * Coordenadas do dispositivo SEM disparar o prompt do navegador: só se a
+ * permissão já está concedida (Permissions API). Senão — ou se falhar —, `null`.
+ */
+export async function getDeviceCoordsIfGranted(): Promise<Coords | null> {
+  try {
+    const geolocation = typeof navigator !== 'undefined' ? navigator.geolocation : undefined;
+    if (!geolocation || !navigator.permissions) return null;
+    const status = await navigator.permissions.query({ name: 'geolocation' as PermissionName });
+    if (status.state !== 'granted') return null;
+    return await new Promise<Coords | null>((resolve) => {
+      geolocation.getCurrentPosition(
+        (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+        () => resolve(null),
+        { enableHighAccuracy: false, timeout: 8000, maximumAge: 5 * 60_000 },
+      );
+    });
+  } catch {
+    return null;
+  }
+}

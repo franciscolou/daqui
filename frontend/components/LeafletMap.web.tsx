@@ -4,11 +4,17 @@ import {
   buildLeafletHtml,
   LeafletHtmlOptions,
   MapBounds,
+  MapCamera,
   MapFlyTo,
   MAP_MESSAGE_TYPE,
   SET_MARKERS_MESSAGE_TYPE,
   FLY_TO_MESSAGE_TYPE,
   SET_ORBIT_MESSAGE_TYPE,
+  SET_AREAS_MESSAGE_TYPE,
+  SELECT_AREA_MESSAGE_TYPE,
+  SET_HIGHLIGHT_MESSAGE_TYPE,
+  SET_APPEARANCE_MESSAGE_TYPE,
+  MapSelectArea,
 } from './leafletHtml';
 import { useT } from '../lib/i18n';
 import { useThemeMode } from '../lib/theme';
@@ -22,6 +28,8 @@ export interface LeafletMapProps extends LeafletHtmlOptions {
   // visível — ver (tabs)/map.tsx, que rebusca posts/anúncios por esse recorte
   // em vez de por bairro.
   onBoundsChange?: (bounds: MapBounds) => void;
+  // Câmera atual (centro, zoom, inclinação, giro, órbita) a cada parada.
+  onCameraChange?: (camera: MapCamera) => void;
   // Disparado ao tocar num símbolo de "pilha" (vários pins colidindo no
   // mesmo lugar, ver STACK_THRESHOLD em leafletHtml.ts) — vem com os ids dos
   // posts agrupados ali, pra tela listar embaixo do mapa em vez de abrir um
@@ -32,6 +40,10 @@ export interface LeafletMapProps extends LeafletHtmlOptions {
   // Enquanto true, um `flyTo` com `orbit` deixa a câmera inclinada girando
   // em volta do pin; ao virar false (seleção desfeita) volta ao ortogonal.
   orbiting?: boolean;
+  // Toque numa área (polígono de `areas`) — vem com o `id` dela.
+  onSelectArea?: (id: string) => void;
+  // Destaca uma área (e, com `fit`, enquadra ela) sem recriar o mapa.
+  selectArea?: MapSelectArea | null;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -41,9 +53,12 @@ export default function LeafletMap({
   onSelectMarker,
   onPick,
   onBoundsChange,
+  onCameraChange,
   onSelectStack,
   flyTo,
   orbiting,
+  onSelectArea,
+  selectArea,
   style,
   ...options
 }: LeafletMapProps) {
@@ -65,8 +80,24 @@ export default function LeafletMap({
     options.pickedLocation?.latitude,
     options.pickedLocation?.longitude,
     options.cardHint,
-    appearance,
+    options.mutedRoads,
+    options.pitch,
+    options.bearing,
+    options.orbit,
   ]);
+
+  // Tema claro/escuro: trocado dentro do mapa (daquiSetAppearance em
+  // leafletHtml.ts), sem recriar a página — por isso `appearance` não entra
+  // nas deps do html acima (o html só lê o tema atual quando é recriado por
+  // outro motivo).
+  const isFirstAppearance = useRef(true);
+  useEffect(() => {
+    if (isFirstAppearance.current) {
+      isFirstAppearance.current = false;
+      return;
+    }
+    iframeRef.current?.contentWindow?.postMessage({ type: SET_APPEARANCE_MESSAGE_TYPE, appearance }, '*');
+  }, [appearance]);
 
   // O documento de um iframe `srcDoc` tem URL "about:srcdoc" (origin "null")
   // — o worker do MapLibre usa essa URL ao se registrar e, com ela, nunca
@@ -82,7 +113,7 @@ export default function LeafletMap({
   }, [htmlBlobUrl]);
 
   useEffect(() => {
-    if (!onSelectMarker && !onPick && !onBoundsChange && !onSelectStack) return;
+    if (!onSelectMarker && !onPick && !onBoundsChange && !onCameraChange && !onSelectStack && !onSelectArea) return;
     const handler = (event: MessageEvent) => {
       // Cada mapa montado escuta o `window` inteiro — sem isso, um mapa
       // reagiria ao clique de pin de OUTRO mapa (ex.: um modal de local por
@@ -92,7 +123,9 @@ export default function LeafletMap({
         const data =
           typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
         if (data?.type !== MAP_MESSAGE_TYPE) return;
-        if (data.bounds) onBoundsChange?.(data.bounds);
+        if (data.areaId) onSelectArea?.(String(data.areaId));
+        else if (data.camera) onCameraChange?.(data.camera);
+        else if (data.bounds) onBoundsChange?.(data.bounds);
         else if (data.stackIds) onSelectStack?.(data.stackIds.map(String));
         else if (data.id) onSelectMarker?.(String(data.id), { fromCard: !!data.card });
         else if (data.latitude != null && data.longitude != null) {
@@ -104,7 +137,7 @@ export default function LeafletMap({
     };
     window.addEventListener('message', handler);
     return () => window.removeEventListener('message', handler);
-  }, [onSelectMarker, onPick, onBoundsChange, onSelectStack]);
+  }, [onSelectMarker, onPick, onBoundsChange, onCameraChange, onSelectStack, onSelectArea]);
 
   // Atualiza os pins sem recarregar o iframe (ver SET_MARKERS_MESSAGE_TYPE em
   // leafletHtml.ts) — necessário porque agora `markers` muda a cada pan/zoom
@@ -128,6 +161,36 @@ export default function LeafletMap({
     if (!flyTo) return;
     iframeRef.current?.contentWindow?.postMessage({ type: FLY_TO_MESSAGE_TYPE, target: flyTo }, '*');
   }, [flyTo]);
+
+  // Áreas: mesma ideia dos pins (ponte, sem recarregar o iframe). Compara
+  // por referência — quem passa `areas` memoiza (o payload pode ter
+  // centenas de KB, um JSON.stringify por render pesaria).
+  const isFirstAreas = useRef(true);
+  useEffect(() => {
+    if (isFirstAreas.current) {
+      isFirstAreas.current = false;
+      return;
+    }
+    iframeRef.current?.contentWindow?.postMessage({ type: SET_AREAS_MESSAGE_TYPE, areas: options.areas ?? [] }, '*');
+  }, [options.areas]);
+
+  // Destaque: mesma ponte (compara por referência — quem passa memoiza).
+  const isFirstHighlight = useRef(true);
+  useEffect(() => {
+    if (isFirstHighlight.current) {
+      isFirstHighlight.current = false;
+      return;
+    }
+    iframeRef.current?.contentWindow?.postMessage({ type: SET_HIGHLIGHT_MESSAGE_TYPE, highlight: options.highlight ?? null }, '*');
+  }, [options.highlight]);
+
+  useEffect(() => {
+    if (!selectArea) return;
+    iframeRef.current?.contentWindow?.postMessage(
+      { type: SELECT_AREA_MESSAGE_TYPE, id: selectArea.id, fit: !!selectArea.fit },
+      '*',
+    );
+  }, [selectArea]);
 
   const wasOrbiting = useRef(false);
   useEffect(() => {

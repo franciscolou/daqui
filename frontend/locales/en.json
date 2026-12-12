@@ -67,9 +67,10 @@
     "allCategories": "All",
     "importantOnly": "Important only",
     "includeNearby": "Include nearby areas",
-    "peopleTitle": "People",
+    "peopleTitle": "Discover",
     "neighbors": "Neighbors",
     "groups": "Groups",
+    "neighborhoods": "Neighborhoods",
     "aboutTitle": "About",
     "rateApp": "Rate Daqui",
     "help": "Help & support",
@@ -80,6 +81,11 @@
     "appearanceTitle": "Appearance",
     "darkMode": "Dark mode",
     "logout": "Log out",
+    "logoutConfirm": {
+      "title": "Log out?",
+      "message": "You will need to sign in again to use Daqui on this device.",
+      "confirm": "Log out"
+    },
     "privacy": "Privacy",
     "footerVersion": "Daqui © 2026"
   },
@@ -165,13 +171,19 @@
       "welcomeTitle": "Welcome to Daqui! 🎉",
       "welcomeDesc": "Your account was created. You can already see what's happening near you in \"Near me\" — whenever you like, set up \"My neighborhood\" to join the community where you live.",
       "haveAccount": "Already have an account? ",
-      "signIn": "Sign in"
+      "signIn": "Sign in",
+      "accountType": "Account type",
+      "personal": "Personal",
+      "business": "Business",
+      "businessHint": "For brands and businesses. Requires a CNPJ and never shows an address or resident badge — you can pick an operating neighborhood later, if you want.",
+      "cnpj": "CNPJ",
+      "businessName": "Business name"
     },
     "forgotPassword": {
       "title": "Forgot your password?",
       "subtitleSent": "Check your email",
       "subtitleIdle": "We'll send you a link to reset it",
-      "intro": "Enter your account's email — we'll send you a link to choose a new password.",
+      "intro": "Enter your account's email. We'll send you a link to choose a new password.",
       "email": "Email",
       "sentDescPrefix": "If ",
       "sentDescSuffix": " is registered, we've sent a password reset link. It's valid for 20 minutes.",
@@ -222,7 +234,8 @@
       "checkingAvailability": "Wait for the username and email check to finish.",
       "invalidUsername": "Choose a valid, available username.",
       "invalidEmail": "Enter a valid, available email.",
-      "signupFailed": "Couldn't create the account."
+      "signupFailed": "Couldn't create the account.",
+      "invalidCnpj": "Enter a valid CNPJ."
     }
   },
   "attachments": {
@@ -287,7 +300,8 @@
     "edit": "Edit profile",
     "sendMessage": "Send message",
     "lockedTitle": "Profile from another neighborhood",
-    "lockedDesc": "Daqui connects you with your neighborhood. This neighbor's full profile and posts are only visible to their community, but you can still send them a message."
+    "lockedDesc": "Daqui connects you with your neighborhood. This neighbor's full profile and posts are only visible to their community, but you can still send them a message.",
+    "businessAccount": "Business account"
   },
   "messages": {
     "title": "Messages",
@@ -391,6 +405,84 @@
     "emptyTitle": "No neighbors here",
     "emptyDesc": "When other people from your neighborhood join, they'll appear here."
   },
+  "neighborhoods": {
+    "title": "Neighborhoods",
+    "yours": "Your neighborhood",
+    "metric": {
+      "label": "Color the map by",
+      "posts": "Posts",
+      "events": "Events",
+      "people": "Now"
+    },
+    "metricCount": {
+      "posts_one": "{{count}} post",
+      "posts_other": "{{count}} posts",
+      "events_one": "{{count}} event",
+      "events_other": "{{count}} events",
+      "people_one": "{{count}} now",
+      "people_other": "{{count}} now"
+    },
+    "mapLoading": "Drawing neighborhood boundaries…",
+    "mapLoadingDesc": "The first time for your city this takes about a minute. The stats below are already available.",
+    "mapUnavailable": "Boundaries unavailable right now",
+    "mapUnavailableDesc": "We couldn't load your city's neighborhood map right now. The stats below still apply.",
+    "legendLess": "Less",
+    "legendMore": "More",
+    "stats": {
+      "presentNow_one": "person here now",
+      "presentNow_other": "people here now",
+      "postsTotal_one": "post in total",
+      "postsTotal_other": "posts in total",
+      "residents_one": "resident on Daqui",
+      "residents_other": "residents on Daqui"
+    },
+    "noEvents": "No events scheduled here.",
+    "allDay": "All day",
+    "rankingTitle": "All neighborhoods",
+    "searchPlaceholder": "Search neighborhood",
+    "empty": "No neighborhood found.",
+    "footnote": "Daqui counts. \"Now\" uses the app's last known location, without identifying anyone. Neighborhoods © OpenStreetMap contributors. Municipalities and districts: IBGE.",
+    "agendaTitle": "Agenda",
+    "agendaHint": "Events with the most people going",
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "agendaPrev": "Previous days",
+    "agendaNext": "Next days",
+    "agendaEmptyRange": "Nothing scheduled on these days.",
+    "agendaJumpNext": "Next event: {{date}}",
+    "moreDays_one": "+{{count}} day",
+    "moreDays_other": "+{{count}} days",
+    "cityKind": "Municipality",
+    "cityRankingTitle": "Cities on the map",
+    "citySearchPlaceholder": "Search city",
+    "cityEmpty": "No city with activity in this part of the map.",
+    "zoomInHint": "Zoom in to see cities",
+    "cityLoading": "Drawing {{city}}'s neighborhoods",
+    "cityLoadingLabel": "loading neighborhoods…",
+    "cityHintReady": "Tap a neighborhood on the map to see its agenda.",
+    "cityHintPending": "This city's neighborhoods are being drawn. The first time takes about a minute.",
+    "cityHintUnavailable": "This city has no mapped neighborhoods or districts.",
+    "statsCity": {
+      "presentNow_one": "person in the city now",
+      "presentNow_other": "people in the city now"
+    },
+    "districtKind": "District",
+    "districtsRankingTitle": "All districts",
+    "cityHintDistricts": "This city has no mapped neighborhoods, so the map shows its official districts. Tap a district to see its agenda.",
+    "districtSearchPlaceholder": "Search district",
+    "districtsEmpty": "No district with activity yet.",
+    "placeSearchPlaceholder": "Search neighborhood, district, city or state",
+    "placeSearchEmpty": "Nothing found with that name.",
+    "placeSearchClear": "Clear search",
+    "placeKind": {
+      "state": "State",
+      "city": "City",
+      "neighborhood": "Neighborhood",
+      "district": "District",
+      "subdistrict": "Subdistrict"
+    },
+    "seeEvents": "See events in {{place}}"
+  },
   "forward": {
     "title": "Forward",
     "commentError": "We couldn't forward the comment.",
@@ -441,9 +533,11 @@
     "requestJoin": "Request to join",
     "requestSentCancel": "Request sent · tap to cancel",
     "leave": "Leave group",
-    "confirmLeave": "Tap again to leave",
+    "leaveConfirmTitle": "Leave group?",
+    "leaveConfirmMessage": "You will stop receiving messages from \"{{name}}\". To come back, you will need to join (or ask to join) again.",
+    "deleteConfirmTitle": "Delete group?",
+    "deleteConfirmMessage": "\"{{name}}\" will be deleted for every member, along with its messages. This cannot be undone.",
     "delete": "Delete group",
-    "confirmDelete": "Tap again to delete",
     "removeMember": "Remove member",
     "removeConfirmBefore": "Are you sure you want to remove",
     "removeConfirmAfter": " from the group? This person will lose access to the conversation.",
@@ -566,7 +660,14 @@
       "answered": "Answered",
       "pending": "Pending",
       "supportResponse": "Support response",
-      "awaitingResponse": "No response yet — support has been notified and will reply here."
+      "awaitingResponse": "No response yet — support has been notified and will reply here.",
+      "type": "Ticket type",
+      "typeGeneral": "Question or issue",
+      "typeAppeal": "Appeal",
+      "appealHint": "Use an appeal to request a new review of removed content or a suspension. Tell us which post or comment was affected and why you disagree with the decision.",
+      "appealBadge": "Appeal",
+      "appealReversed": "Appeal accepted",
+      "appealUpheld": "Appeal denied"
     }
   },
   "mute": {
@@ -1023,352 +1124,7 @@
     },
     "kicker": "DAQUI — NEIGHBORHOOD SOCIAL NETWORK",
     "updatedAt": "Last updated {{date}}",
-    "content": {
-      "terms": {
-        "intro": "These Terms of Use govern access to and use of Daqui, a neighborhood social-network app and website. By creating an account or using Daqui, you agree to these rules. If you do not agree, do not use the service.",
-        "sections": {
-          "0": {
-            "title": "1. What Daqui is",
-            "blocks": {
-              "0": {
-                "text": "Daqui is a social network organized by neighborhood: a place for neighbors to share notices and recommendations, report lost and found items, organize events, and help each other. The feed, map, messages, and groups are associated with either your registered neighborhood (My neighborhood) or the neighborhood nearest your current location (Near me)."
-              },
-              "1": {
-                "text": "Daqui is free for residents. Advertisers may purchase advertising placements in the app; this commercial use is also governed by section 8 of these Terms."
-              }
-            }
-          },
-          "1": {
-            "title": "2. Who may use Daqui",
-            "blocks": {
-              "0": {
-                "text": "Daqui may be used by people aged 13 or older. Anyone under 18 must use the app with the knowledge and supervision of a legal guardian."
-              },
-              "1": {
-                "text": "When registering, you state that the information you provide, including your name, username, email, and neighborhood, is truthful and will be kept up to date."
-              }
-            }
-          },
-          "2": {
-            "title": "3. Your account",
-            "blocks": {
-              "0": {
-                "text": "You are responsible for keeping your password confidential and for all activity on your account. Notify support immediately if you suspect unauthorized access."
-              },
-              "1": {
-                "text": "In Settings, you can view and remotely revoke devices connected to your account under Connected devices."
-              },
-              "2": {
-                "text": "We may suspend or close accounts that violate these Terms. When applicable, moderation will provide the reason and duration."
-              }
-            }
-          },
-          "3": {
-            "title": "4. Neighborhood and location",
-            "blocks": {
-              "0": {
-                "text": "The neighborhood shown on your profile is the one in your registration. Location used by Near me and the map identifies the nearest neighborhood and positions notices and events. Your exact address is never shown to other users; only the neighborhood name is displayed."
-              },
-              "1": {
-                "text": "The Resident badge identifies someone who lives in the neighborhood of a post or comment, distinguishing residents from people viewing through Near me or Include nearby areas."
-              },
-              "2": {
-                "text": "My neighborhood must be where you actually live. You may hide the Resident badge under Privacy & security. By setting or changing your address, you confirm that this information is truthful. Claiming residence in a neighborhood where you do not live violates the app's organization and may result in suspension."
-              }
-            }
-          },
-          "4": {
-            "title": "5. Content you publish",
-            "blocks": {
-              "0": {
-                "text": "You retain ownership of what you publish, including posts, comments, polls, photos, and messages. By publishing in areas visible to others, you grant Daqui a non-exclusive license to host, display, and distribute that content within the app solely to operate the service."
-              },
-              "1": {
-                "text": "You are solely responsible for your content and confirm that you hold the necessary rights to it."
-              },
-              "2": {
-                "text": "You may not publish content that:"
-              },
-              "3": {
-                "items": {
-                  "0": "is illegal, discriminatory, defamatory, or incites violence or hatred;",
-                  "1": "constitutes a scam, fraud, or spam;",
-                  "2": "violates another person's privacy or image rights;",
-                  "3": "contains malware or attempts to compromise app security;",
-                  "4": "impersonates another person or organization."
-                }
-              },
-              "4": {
-                "text": "Content falling into any of these categories may be removed by Daqui's moderation team."
-              }
-            }
-          },
-          "5": {
-            "title": "6. Moderation and reports",
-            "blocks": {
-              "0": {
-                "text": "Any post, comment, or profile may be reported using the Report button. Moderation reviews the report and takes the action it considers appropriate."
-              },
-              "1": {
-                "text": "Daqui does not moderate transactions between neighbors. Sales, exchanges, and services are arranged directly between the parties. Daqui does not process payments, delivery, or guarantees and is not responsible for scams or misconduct in these transactions. Report the content or profile if this occurs."
-              }
-            }
-          },
-          "6": {
-            "title": "7. Groups and messages",
-            "blocks": {
-              "0": {
-                "text": "Groups may be public, approval-based, or closed. Group owners and administrators are responsible for moderating their group's messages and members under these Terms."
-              },
-              "1": {
-                "text": "Direct messages are not restricted by neighborhood. Forwarding a post to someone in another neighborhood is blocked when the post belongs to a neighborhood other than your own."
-              }
-            }
-          },
-          "7": {
-            "title": "8. Ads and sponsored content",
-            "blocks": {
-              "0": {
-                "text": "Daqui displays third-party ads in the feed, map, Messages, Updates, and Search, always marked as Ad or Sponsored. Ads are purchased through a separate service and payments are processed by an external provider, Stripe."
-              },
-              "1": {
-                "text": "Daqui is not responsible for products, services, or information promoted by advertisers. Any commercial relationship arising from an ad is solely between the user and advertiser."
-              }
-            }
-          },
-          "8": {
-            "title": "9. Notifications",
-            "blocks": {
-              "0": {
-                "text": "The app may send push notifications about relevant activity such as messages, mentions, likes, and updates. You can mute individual conversations and groups or disable device notifications in system settings."
-              }
-            }
-          },
-          "9": {
-            "title": "10. Intellectual property",
-            "blocks": {
-              "0": {
-                "text": "The Daqui name, logo, and app design belong to their owners. Nothing in these Terms transfers those rights to you."
-              }
-            }
-          },
-          "10": {
-            "title": "11. Disclaimers and limitation of liability",
-            "blocks": {
-              "0": {
-                "text": "Daqui is provided as is. We do not verify the accuracy of user content and do not guarantee uninterrupted service. To the fullest extent permitted by law, Daqui is not liable for indirect damages resulting from use of the app or interactions arranged between users outside the platform."
-              }
-            }
-          },
-          "11": {
-            "title": "12. Changes to these Terms",
-            "blocks": {
-              "0": {
-                "text": "We may update these Terms to reflect changes to the app or applicable law. Material changes will be communicated in the app. Continued use after an update constitutes acceptance of the revised Terms."
-              }
-            }
-          },
-          "12": {
-            "title": "13. Governing law",
-            "blocks": {
-              "0": {
-                "text": "These Terms are governed by Brazilian law. Courts in Rio de Janeiro, RJ, will have jurisdiction over disputes, without prejudice to the consumer's local jurisdiction when applicable."
-              }
-            }
-          },
-          "13": {
-            "title": "14. Contact",
-            "blocks": {
-              "0": {
-                "text": "Questions about these Terms may be sent to franciscogardenberg@gmail.com or through a ticket under Help & support in the app."
-              }
-            }
-          }
-        }
-      },
-      "privacy": {
-        "intro": "This Privacy Policy explains what data Daqui collects, why it is used, and your rights under Brazil's General Data Protection Law (LGPD, Law No. 13,709/2018).",
-        "sections": {
-          "0": {
-            "title": "1. Who controls your data",
-            "blocks": {
-              "0": {
-                "text": "The people responsible for Daqui are the controllers of data processed in the app. To exercise your rights or ask privacy questions, open a ticket under Help & support or contact franciscogardenberg@gmail.com."
-              }
-            }
-          },
-          "1": {
-            "title": "2. Data we collect",
-            "blocks": {
-              "0": {
-                "text": "Registration data:"
-              },
-              "1": {
-                "items": {
-                  "0": "Name;",
-                  "1": "Username;",
-                  "2": "Email;",
-                  "3": "Encrypted password;",
-                  "4": "Neighborhood."
-                }
-              },
-              "2": {
-                "text": "Profile data:"
-              },
-              "3": {
-                "items": {
-                  "0": "Photo;",
-                  "1": "Bio;",
-                  "2": "Other information you choose to add."
-                }
-              },
-              "4": {
-                "text": "Location data:"
-              },
-              "5": {
-                "items": {
-                  "0": "Device coordinates;",
-                  "1": "Used to identify the nearest neighborhood for Near me;",
-                  "2": "Used to position notices on the map;",
-                  "3": "Used to suggest nearby neighborhoods and never shown to other users as an exact address."
-                }
-              },
-              "6": {
-                "text": "Content you create:"
-              },
-              "7": {
-                "items": {
-                  "0": "Posts;",
-                  "1": "Comments;",
-                  "2": "Polls and votes;",
-                  "3": "Direct and group messages;",
-                  "4": "Reports and ratings you submit."
-                }
-              },
-              "8": {
-                "text": "Technical data:"
-              },
-              "9": {
-                "items": {
-                  "0": "Login sessions, including device, browser, IP address, and access date and time;",
-                  "1": "Device push-notification token;",
-                  "2": "Support records created when you open a ticket."
-                }
-              }
-            }
-          },
-          "2": {
-            "title": "3. How we use data",
-            "blocks": {
-              "0": {
-                "items": {
-                  "0": "Display the feed, map, and search based on your neighborhood;",
-                  "1": "Provide direct messages, groups, and mentions;",
-                  "2": "Send push notifications about activity relevant to you;",
-                  "3": "Moderate content and investigate reports, including audit records of moderation actions;",
-                  "4": "Protect account security, sessions, and detect unauthorized access;",
-                  "5": "Respond to support tickets;",
-                  "6": "Select the ads shown to you."
-                }
-              }
-            }
-          },
-          "3": {
-            "title": "4. Legal basis under the LGPD",
-            "blocks": {
-              "0": {
-                "text": "We process data to perform the app-use agreement, for Daqui's and the community's legitimate interests in moderation, security, and fraud prevention, and, where applicable, with your consent, such as when you authorize device location or push notifications."
-              }
-            }
-          },
-          "4": {
-            "title": "5. Who we share data with",
-            "blocks": {
-              "0": {
-                "text": "We do not sell personal data. We share data only as needed to operate the service:"
-              },
-              "1": {
-                "items": {
-                  "0": "Notification infrastructure providers, including Expo Push Service, to deliver device notifications;",
-                  "1": "Geocoding services, including OpenStreetMap and Nominatim, to convert coordinates into a neighborhood or address without identifying you to those services;",
-                  "2": "Stripe, only when you purchase an ad. Payment data does not pass through Daqui's servers;",
-                  "3": "Other users, only for information inherently public in the app, such as name, username, photo, neighborhood, posts, and visible comments. If you link your account to your own ad, the same public information also appears on the ad card."
-                }
-              }
-            }
-          },
-          "5": {
-            "title": "6. Retention and deletion",
-            "blocks": {
-              "0": {
-                "text": "We keep data while your account is active. You may request deletion of your account and data through Help & support. Our team processes requests within a reasonable period, except for records the law requires us to retain, such as security logs or legal obligations."
-              }
-            }
-          },
-          "6": {
-            "title": "7. Security",
-            "blocks": {
-              "0": {
-                "text": "Passwords are stored as bcrypt hashes, never as plain text. Access is protected by JWT session tokens, and connected devices can be revoked remotely in Settings. Moderation and administration accounts also use two-factor authentication."
-              }
-            }
-          },
-          "7": {
-            "title": "8. Your data-subject rights",
-            "blocks": {
-              "0": {
-                "text": "Under the LGPD, you may request at any time:"
-              },
-              "1": {
-                "items": {
-                  "0": "Confirmation that we process your data and access to it;",
-                  "1": "Correction of incomplete, inaccurate, or outdated data;",
-                  "2": "Deletion of your personal data;",
-                  "3": "Data portability to another provider;",
-                  "4": "Withdrawal of consent, including for location or notifications;",
-                  "5": "Information about who receives your data."
-                }
-              },
-              "2": {
-                "text": "To exercise these rights, use Help & support in the app or email franciscogardenberg@gmail.com."
-              }
-            }
-          },
-          "8": {
-            "title": "9. Cookies and local storage",
-            "blocks": {
-              "0": {
-                "text": "On the web, we use browser local storage only to keep you signed in and save app-experience preferences. We do not use third-party tracking cookies or cross-site behavioral advertising."
-              }
-            }
-          },
-          "9": {
-            "title": "10. Children and teenagers",
-            "blocks": {
-              "0": {
-                "text": "Daqui is not intended for children under 13 and does not knowingly collect children's data. Users aged 13 to 18 must use the app under the supervision of a legal guardian."
-              }
-            }
-          },
-          "10": {
-            "title": "11. Changes to this Policy",
-            "blocks": {
-              "0": {
-                "text": "We may update this Policy periodically. The latest update date is always shown at the top of this page, and material changes will be communicated in the app."
-              }
-            }
-          },
-          "11": {
-            "title": "12. Contact and data protection officer",
-            "blocks": {
-              "0": {
-                "text": "Privacy questions, data-subject requests, or complaints may be sent to franciscogardenberg@gmail.com."
-              }
-            }
-          }
-        }
-      }
-    }
+    "loadError": "Could not load the document. Check your connection."
   },
   "postDetail": {
     "reply": "Reply",
@@ -1419,6 +1175,14 @@
       "expired": "Expired",
       "sold": "Sold",
       "found": "Found"
+    },
+    "attendance": {
+      "interested": "Interested",
+      "going": "Going",
+      "goingCount_one": "{{count}} confirmed",
+      "goingCount_other": "{{count}} confirmed",
+      "wentCount_one": "{{count}} went",
+      "wentCount_other": "{{count}} went"
     }
   },
   "poll": {
@@ -1486,7 +1250,8 @@
       "location": "Choose an address from the suggestions (or select it on the map)",
       "eventType": "Pick at least one type for the event",
       "eventTime": "Use times in HH:MM format (e.g. 19:30)",
-      "eventStart": "Add a start time to use an end time"
+      "eventStart": "Add a start time to use an end time",
+      "businessTarget": "Turn on location or pin a place on the post"
     },
     "errors": {
       "mediaPermission": "Allow photo access to add images or videos.",
@@ -1539,6 +1304,12 @@
         "neighborhood": "Neighborhood only",
         "public": "Visible to anyone"
       }
+    },
+    "business": {
+      "target": "For people in and around {{neighborhood}}",
+      "targetPin": "For the neighborhood of the pinned place",
+      "locating": "Finding the target neighborhood…",
+      "noTarget": "Pin a place to choose who sees it"
     }
   },
   "settings": {
@@ -1563,6 +1334,10 @@
       "appearance": {
         "title": "Appearance",
         "description": "Theme and language"
+      },
+      "business": {
+        "title": "Business account",
+        "description": "CNPJ and operating neighborhood"
       }
     },
     "profile": {
@@ -1710,6 +1485,19 @@
       "auto": "Automatic (device language)",
       "pt": "Português",
       "en": "English"
+    },
+    "business": {
+      "cnpj": "CNPJ",
+      "cnpjDesc": "To change the CNPJ, contact support (Help → My tickets).",
+      "area": "Operating neighborhood",
+      "areaCurrent": "Your feed shows",
+      "areaNone": "Posts near you",
+      "areaNoneDesc": "Without an operating neighborhood, your feed follows where you are. Your location is never stored or shown.",
+      "areaDesc": "Only used for your feed and posts — it never shows on your profile and doesn't count as a resident.",
+      "areaChoose": "Choose operating neighborhood",
+      "areaChange": "Change operating neighborhood",
+      "areaRemove": "Remove and see posts near me",
+      "error": "Couldn't save. Please try again."
     }
   },
   "location": {
@@ -1730,7 +1518,9 @@
       "nearbyLoading": "Looking for nearby neighborhoods…",
       "nearbyTitle": "Nearby neighborhoods",
       "nearbyEmpty": "We couldn't find any nearby neighborhoods.",
-      "nearbyToggle": "Not your neighborhood? Tell us a nearby one"
+      "nearbyToggle": "Not your neighborhood? Tell us a nearby one",
+      "businessTitle": "Operating neighborhood",
+      "businessSubtitle": "Pick the neighborhood where your business operates. It sets your feed and never shows on your profile."
     },
     "neighborhoodPicker": {
       "searching": "Searching neighborhoods...",
@@ -1918,6 +1708,7 @@
       "openPost": "Open post"
     },
     "pinOpenPost": "See full post →",
+    "darkMode": "Dark map",
     "fullscreen": {
       "enter": "Full screen",
       "exit": "Exit full screen",
@@ -1928,7 +1719,9 @@
       "label": "List range",
       "all": "Everything",
       "viewport": "In map view"
-    }
+    },
+    "placeChip": "Events in {{place}}",
+    "placeChipClear": "Clear highlight"
   },
   "rightSidebar": {
     "noLocation": "No location",
@@ -2034,5 +1827,22 @@
         }
       }
     }
+  },
+  "block": {
+    "block": "Block",
+    "unblock": "Unblock",
+    "menuBlock": "Block @{{username}}",
+    "menuUnblock": "Unblock @{{username}}",
+    "confirmTitle": "Block {{name}}?",
+    "confirmMessage": "You will stop seeing each other's posts and comments, you can't message each other, and neither of you gets notified about the other's activity. {{name}} won't be told. You can undo this anytime.",
+    "unblockConfirmTitle": "Unblock {{name}}?",
+    "unblockConfirmMessage": "You will see each other's content again and can message each other.",
+    "error": "Couldn't complete this right now. Please try again.",
+    "profileTitle": "You blocked this profile",
+    "profileDesc": "Posts from {{name}} don't show up for you, and you can't message each other.",
+    "chatBanner": "You blocked {{name}}. Unblock them to keep chatting.",
+    "settingsTitle": "Blocked users",
+    "settingsDesc": "People you block can't see your content or message you.",
+    "settingsEmpty": "You haven't blocked anyone."
   }
 }

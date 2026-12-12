@@ -8,7 +8,6 @@ import {
   Linking,
   Platform,
   useWindowDimensions,
-  LayoutChangeEvent,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -20,10 +19,14 @@ import {
   CATEGORY_LIFESPAN_DAYS,
   DESKTOP_BREAKPOINT as WIDE,
   MAP_FOCUS_ZOOM,
+  MAP_PLACE_FIT_ASSUMED_SIZE,
   MAP_FULLSCREEN_SIDEBAR_WIDTH,
   MAP_HEIGHT_MOBILE,
   MAP_HEIGHT_WIDE,
+  MAP_FILTER_PANEL_MS,
   MAP_LIST_LIMIT,
+  MAP_LIST_SWAP_IN_MS,
+  MAP_LIST_SWAP_OUT_MS,
   MAP_WHEEL_SMOOTHING,
   SEARCH_DEBOUNCE_MS,
   MAP_NEIGHBORHOOD_CACHE_PRECISION,
@@ -33,6 +36,7 @@ import { MAP_CATEGORIES, Post, PostCategory } from '../../data/mock';
 import { api, EventTypeOption, MapPostsQuery, NeighborhoodStats } from '../../lib/api';
 import { adsApi, Ad } from '../../lib/adsApi';
 import { getMapPinsInBounds } from '../../lib/mapPinsCache';
+import { getMapPlaceFocus, MapPlaceFocus } from '../../lib/mapPlaceFocus';
 import { getOrCreateAdViewerId } from '../../lib/storage';
 import { useAuth } from '../../lib/auth';
 import { formatEventDay, formatEventTimeRange, nextEventDate } from '../../lib/events';
@@ -40,7 +44,8 @@ import { haversineMeters } from '../../lib/location';
 import { useRegisterScrollToTop } from '../../lib/scrollToTop';
 import { foldText } from '../../lib/text';
 import { useT } from '../../lib/i18n';
-import { useTheme, useThemedStyles } from '../../lib/theme';
+import { useTheme, useThemeMode, useThemedStyles } from '../../lib/theme';
+import { GlassSwitch } from '../../components/GlassSwitch';
 import LeafletMap from '../../components/LeafletMap';
 import FeedLayout from '../../components/FeedLayout';
 import MobileMenu from '../../components/MobileMenu';
@@ -55,6 +60,7 @@ import {
 } from '../../components/MapToolbar';
 import { EventTypeFilter, MapCategoryFilter } from '../../components/MapFilters';
 import { ExpandInPlace, MapPlaceDetail, MapResultRow, postPinColor } from '../../components/MapResults';
+import { Collapsible, FadeSwap } from '../../components/SmoothPresence';
 
 // Fallback quando o usuário não tem localização própria (sem "meu bairro" e
 // sem GPS resolvido) — o mapa não exige isso pra abrir. Centro aproximado de
@@ -72,12 +78,33 @@ const boundsCenter = (b: MapBounds): Coords => ({
   longitude: (b.west + b.east) / 2,
 });
 
+const bboxCenter = (b: [number, number, number, number]): Coords => ({
+  latitude: (b[1] + b[3]) / 2,
+  longitude: (b[0] + b[2]) / 2,
+});
+
+// Zoom (aproximado) que enquadra a caixa num mapa do tamanho típico desta
+// tela — só pra abrir a aba já no lugar; o `fitBounds` exato vem depois.
+function zoomForBbox(b: [number, number, number, number]): number {
+  const { width, height } = MAP_PLACE_FIT_ASSUMED_SIZE;
+  const lng = Math.max(b[2] - b[0], 1e-4);
+  const lat = Math.max(b[3] - b[1], 1e-4);
+  // Latitude: graus ~ graus de longitude nas latitudes do Brasil (Mercator
+  // estica pouco até ~30°S), com uma folga de 10%.
+  const z = Math.min(Math.log2((width * 360) / (512 * lng)), Math.log2((height * 360) / (512 * lat * 1.1)));
+  return Math.max(3, Math.min(16, z - 0.3));
+}
+
 export default function MapScreen() {
   const Colors = useTheme();
+  const { mode: appMode, mapMode, setMapMode } = useThemeMode();
+  const mapDark = (mapMode === 'system' ? appMode : mapMode) === 'dark';
   const styles = useThemedStyles(makeStyles);
   const { t } = useT();
   const { user } = useAuth();
-  const params = useLocalSearchParams<{ focus?: string; lat?: string; lng?: string }>();
+  // `place` + `mode=events`: "Ver eventos em X" do painel de bairros — o
+  // lugar (com o contorno) vem por lib/mapPlaceFocus.ts, a rota só traz o id.
+  const params = useLocalSearchParams<{ focus?: string; lat?: string; lng?: string; place?: string; mode?: string }>();
   const { width } = useWindowDimensions();
   const isWide = width >= WIDE;
   // Bloco de evento do balão do pin (local, dia, horário, tipos) — mesmas
@@ -96,6 +123,7 @@ export default function MapScreen() {
         allDay: !!p.allDay,
         moreDays: extra > 0 ? t('map.result.moreDays', { count: extra }) : undefined,
         types: p.eventTypes?.map((x) => ({ name: x.name, color: x.color })),
+        going: p.goingCount ? t('post.attendance.goingCount', { count: p.goingCount }) : undefined,
       };
     },
     [t, Colors],
@@ -123,18 +151,32 @@ export default function MapScreen() {
   // o enquadramento passa a ser o último que o usuário deixou (ver
   // toggleFullscreen) — e nunca muda com o pan em si, senão o mapa "puxaria"
   // de volta a cada novo lote de pins.
-  const [view, setView] = useState(() => ({
-    center: focusCoords ?? userCoords ?? DEFAULT_CENTER,
-    zoom: focusCoords ? MAP_FOCUS_ZOOM : 15,
-    focusId: params.focus as string | undefined,
-  }));
+  const [view, setView] = useState<{
+    center: { latitude: number; longitude: number };
+    zoom: number;
+    focusId?: string;
+    // Só ao trocar o tema do mapa (ver toggleMapDark): reabre inclinado/girando.
+    pitch?: number;
+    bearing?: number;
+    orbit?: boolean;
+  }>(() => {
+    // Abriu já com um lugar: começa enquadrado nele (o `flyTo` não chega a
+    // um mapa que ainda está carregando).
+    const place = getMapPlaceFocus(params.place);
+    if (place) return { center: bboxCenter(place.bbox), zoom: zoomForBbox(place.bbox) };
+    return {
+      center: focusCoords ?? userCoords ?? DEFAULT_CENTER,
+      zoom: focusCoords ? MAP_FOCUS_ZOOM : 15,
+      focusId: params.focus as string | undefined,
+    };
+  });
   // Usuário carregou depois do primeiro render (sessão restaurada): centra nele.
   const viewTouched = useRef(false);
   useEffect(() => {
-    if (!viewTouched.current && !focusCoords && userCoords) {
+    if (!viewTouched.current && !focusCoords && !params.place && userCoords) {
       setView((v) => ({ ...v, center: userCoords }));
     }
-  }, [focusCoords, userCoords]);
+  }, [focusCoords, userCoords, params.place]);
 
   const [bounds, setBounds] = useState<MapBounds | null>(null);
   const handleBoundsChange = useCallback((b: MapBounds) => setBounds(b), []);
@@ -148,7 +190,7 @@ export default function MapScreen() {
   }, []);
 
   // ── Modo, busca e filtros ──────────────────────────────────────────
-  const [mode, setMode] = useState<MapMode>('all');
+  const [mode, setMode] = useState<MapMode>(() => (getMapPlaceFocus(params.place) && params.mode === 'events' ? 'events' : 'all'));
   const accent = useMapAccent(mode);
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -157,8 +199,16 @@ export default function MapScreen() {
     return () => clearTimeout(timer);
   }, [query]);
   const [filterOpen, setFilterOpen] = useState(false);
+  // Conteúdo do painel de filtro: o do modo de quando ele estava aberto —
+  // trocar de modo fecha o painel, e ele encolhe com o filtro antigo dentro.
+  const [filterPanelMode, setFilterPanelMode] = useState<MapMode>(mode);
+  if (filterOpen && filterPanelMode !== mode) setFilterPanelMode(mode);
   // Alcance da lista: "Tudo" (global, mais perto primeiro) ou só o recorte visível.
-  const [scope, setScope] = useState<MapListScope>('all');
+  // Chegando de "Ver eventos em X" (painel de bairros), começa no recorte:
+  // a lista é a do lugar enquadrado, não a de perto do usuário.
+  const [scope, setScope] = useState<MapListScope>(() => (getMapPlaceFocus(params.place) ? 'viewport' : 'all'));
+  // Lugar vindo do painel de bairros (ver "Lugar vindo do painel" abaixo).
+  const [placeFocus, setPlaceFocus] = useState<MapPlaceFocus | null>(() => getMapPlaceFocus(params.place));
   const [hiddenCategories, setHiddenCategories] = useState<PostCategory[]>([]);
   const [typeFilter, setTypeFilter] = useState<EventTypeOption[]>([]);
 
@@ -222,7 +272,10 @@ export default function MapScreen() {
   // filtrados pelo termo.
   const globalList = scope === 'all' && !nothingSelected;
   const nearReady = !!bounds || !!userCoords;
-  const searchKey = `${debouncedQuery}|${JSON.stringify(filterQuery)}|${matchCategories.join(',')}|${nearReady}`;
+  // Com um lugar em foco, "mais perto" é a partir dele (o recorte ainda pode
+  // estar voando até lá quando a busca sai).
+  const placeAnchor = useMemo(() => (placeFocus ? bboxCenter(placeFocus.bbox) : null), [placeFocus]);
+  const searchKey = `${debouncedQuery}|${JSON.stringify(filterQuery)}|${matchCategories.join(',')}|${nearReady}|${placeFocus?.id ?? ''}`;
   const [searchState, setSearchState] = useState<{ key: string; posts: Post[] }>({ key: '', posts: [] });
   const boundsRef = useRef(bounds);
   useEffect(() => {
@@ -230,7 +283,7 @@ export default function MapScreen() {
   }, [bounds]);
   useEffect(() => {
     if (!globalList) return;
-    const near = boundsRef.current ? boundsCenter(boundsRef.current) : userCoords ?? undefined;
+    const near = placeAnchor ?? (boundsRef.current ? boundsCenter(boundsRef.current) : userCoords ?? undefined);
     if (!debouncedQuery && !near) return;
     let cancelled = false;
     api
@@ -240,7 +293,7 @@ export default function MapScreen() {
     return () => {
       cancelled = true;
     };
-  }, [searchKey, globalList, debouncedQuery, filterQuery, matchCategories, userCoords]);
+  }, [searchKey, globalList, debouncedQuery, filterQuery, matchCategories, userCoords, placeAnchor]);
   // Enquanto a lista nova não chega, mantém a anterior (com o indicador no
   // título) em vez de piscar vazia a cada tecla.
   const searching = globalList && (nearReady || !!debouncedQuery) && searchState.key !== searchKey;
@@ -432,6 +485,43 @@ export default function MapScreen() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // O que estava aberto encolhe de volta (animado) enquanto o novo se abre.
   const [closingId, setClosingId] = useState<string | null>(null);
+
+  // ── Lugar vindo do painel de bairros ("Ver eventos em X") ──────────
+  // Destacado no mapa até o usuário fechar o chip. A aba do mapa pode já
+  // estar montada (abas não desmontam): o parâmetro novo é tratado durante o
+  // render (estado derivado), sem efeito.
+  const [handledPlace, setHandledPlace] = useState(params.place);
+  if (params.place !== handledPlace) {
+    setHandledPlace(params.place);
+    const place = getMapPlaceFocus(params.place);
+    if (place) {
+      setPlaceFocus(place);
+      setFlyTo({ ...bboxCenter(place.bbox), bbox: place.bbox, nonce: -Number(place.id) });
+      setSelectedStackIds(null);
+      setSelectedId(null);
+      setClosingId(null);
+      setScope('viewport');
+      if (params.mode === 'events') {
+        setMode('events');
+        setFilterOpen(false);
+      }
+    }
+  }
+  const placeHighlight = useMemo(
+    () => (placeFocus ? { polygons: placeFocus.polygons, color: Colors.category.evento } : null),
+    [placeFocus, Colors],
+  );
+  const placeChip = placeFocus && (
+    <View style={styles.placeChipRow} pointerEvents="box-none">
+    <View style={styles.placeChip}>
+      <Ionicons name="calendar" size={14} color={Colors.category.evento} />
+      <Text style={styles.placeChipText} numberOfLines={1}>{t('map.placeChip', { place: placeFocus.name })}</Text>
+      <TouchableOpacity onPress={() => setPlaceFocus(null)} hitSlop={8} accessibilityLabel={t('map.placeChipClear')}>
+        <Ionicons name="close" size={16} color={Colors.textSecondary} />
+      </TouchableOpacity>
+    </View>
+    </View>
+  );
   const selectPost = (id: string | null) => {
     if (selectedId && selectedId !== id) setClosingId(selectedId);
     else if (id === closingId) setClosingId(null);
@@ -473,6 +563,10 @@ export default function MapScreen() {
       ? t(inView ? 'map.list.noEventsOfType' : 'map.list.noEventsOfTypeAnywhere')
       : t(inView ? 'map.list.noEvents' : 'map.list.noEventsAnywhere')
     : t(inView ? 'map.list.noPostsInView' : 'map.noLocatedPosts');
+  // "No recorte do mapa": a lista troca em fade quando o recorte traz outros
+  // posts (FadeSwap). A chave é o conjunto da lista — o post escolhido que
+  // entra nela sem ser resultado (tela cheia) não dispara troca.
+  const listSwapKey = `${listItems.slice(0, MAP_LIST_LIMIT).map((i) => i.post.id).join(',')}|${listItems.length ? '' : emptyText}`;
 
   // Ao escolher (pelo pin ou pela lista), rola a barra lateral até o item
   // expandido — o pin pode ser de um item bem lá embaixo.
@@ -500,6 +594,25 @@ export default function MapScreen() {
     if (fullscreen) setSelectedId(null);
     setClosingId(null);
   };
+
+  // O tema do mapa troca dentro dele (LeafletMap manda pro iframe, sem
+  // remontar — câmera, pins e órbita ficam). Grava a mesma preferência de
+  // Configurações → Aparência → Tema do mapa.
+  const toggleMapDark = (dark: boolean) => setMapMode(dark ? 'dark' : 'light');
+  const darkSwitch = (
+    <View style={styles.mapThemeFab}>
+      <GlassSwitch
+        size="sm"
+        value={mapDark}
+        onValueChange={toggleMapDark}
+        icon={{
+          on: <Ionicons name="moon" size={11} color="#FFFFFF" />,
+          off: <Ionicons name="moon-outline" size={11} color={Colors.textSecondary} />,
+        }}
+        accessibilityLabel={t('map.darkMode')}
+      />
+    </View>
+  );
 
   // Esc sai da tela cheia (web).
   useEffect(() => {
@@ -542,8 +655,9 @@ export default function MapScreen() {
   // O painel de filtro abre abaixo da busca, que costuma estar no pé da tela
   // (o mapa ocupa o topo) — rola até a busca pra ele aparecer. Celular:
   // sempre. Desktop: só se menos da metade dele estiver à vista. Mede o
-  // painel no onLayout dele (só existe depois de abrir).
+  // painel quando ele começa a abrir (Collapsible já mede a altura final).
   const toolbarY = useRef(0);
+  const filterPanelTop = useRef(0);
   const scrollY = useRef(0);
   const viewportH = useRef(0);
   const revealPending = useRef(false);
@@ -552,11 +666,10 @@ export default function MapScreen() {
     setFilterOpen(opening);
     revealPending.current = opening && !isFullscreen;
   };
-  const onFilterPanelLayout = (e: LayoutChangeEvent) => {
+  const onFilterPanelOpening = (height: number) => {
     if (!revealPending.current) return;
     revealPending.current = false;
-    const { y, height } = e.nativeEvent.layout;
-    const top = toolbarY.current + y;
+    const top = toolbarY.current + filterPanelTop.current;
     const visible =
       Math.min(top + height, scrollY.current + viewportH.current) - Math.max(top, scrollY.current);
     if (isWide && height > 0 && visible / height >= 0.5) return;
@@ -613,6 +726,12 @@ export default function MapScreen() {
   // ── Blocos compartilhados entre as duas visões ─────────────────────
   const toolbar = (
     <View style={styles.toolbar}>
+      <View
+        style={styles.toolbarMain}
+        onLayout={(e) => {
+          filterPanelTop.current = e.nativeEvent.layout.height;
+        }}
+      >
       <MapSearchBar
         mode={mode}
         value={query}
@@ -633,15 +752,16 @@ export default function MapScreen() {
           setSelectedStackIds(null);
         }}
       />
-      {filterOpen && (
-        <View onLayout={onFilterPanelLayout}>
-          {mode === 'events' ? (
+      </View>
+      <Collapsible open={filterOpen} duration={MAP_FILTER_PANEL_MS} onOpening={onFilterPanelOpening}>
+        <View style={styles.filterPanel}>
+          {filterPanelMode === 'events' ? (
             <EventTypeFilter selected={typeFilter} onChange={setTypeFilter} />
           ) : (
             <MapCategoryFilter hidden={hiddenCategories} onChange={setHiddenCategories} />
           )}
         </View>
-      )}
+      </Collapsible>
     </View>
   );
 
@@ -668,7 +788,14 @@ export default function MapScreen() {
         )}
       </View>
 
-      {!searching && listItems.length === 0 ? (
+      <FadeSwap
+        swapKey={listSwapKey}
+        value={{ visibleItems, listCount: listItems.length, hiddenItemsCount, emptyText }}
+        enabled={inView}
+        outMs={MAP_LIST_SWAP_OUT_MS}
+        inMs={MAP_LIST_SWAP_IN_MS}
+      >
+      {({ visibleItems, listCount, hiddenItemsCount, emptyText }) => !searching && listCount === 0 ? (
         <View style={styles.emptyBox}>
           <Ionicons
             name={mode === 'events' ? 'calendar-clear-outline' : debouncedQuery ? 'search-outline' : 'map-outline'}
@@ -729,6 +856,7 @@ export default function MapScreen() {
           )}
         </View>
       )}
+      </FadeSwap>
     </View>
   );
 
@@ -736,9 +864,13 @@ export default function MapScreen() {
     <LeafletMap
       center={view.center}
       zoom={view.zoom}
+      pitch={view.pitch}
+      bearing={view.bearing}
+      orbit={view.orbit}
       markers={markers}
       focusId={view.focusId}
       flyTo={flyTo}
+      highlight={placeHighlight}
       orbiting={isFullscreen && !!selectedId}
       cardHint={t('map.pinOpenPost')}
       onBoundsChange={handleBoundsChange}
@@ -805,7 +937,9 @@ export default function MapScreen() {
               <Ionicons name="contract-outline" size={18} color={Colors.text} />
               <Text style={styles.mapFabText}>{t('map.fullscreen.exitShort')}</Text>
             </TouchableOpacity>
+            {darkSwitch}
           </View>
+          {placeChip}
         </View>
       </SafeAreaView>
     );
@@ -851,14 +985,16 @@ export default function MapScreen() {
               <ActivityIndicator color={Colors.primary} size="large" />
             </View>
           )}
-          {isWide && (
-            <View style={styles.mapActions}>
+          <View style={styles.mapActions}>
+            {isWide && (
               <TouchableOpacity style={styles.mapFabWide} onPress={toggleFullscreen}>
                 <Ionicons name="expand-outline" size={17} color={Colors.text} />
                 <Text style={styles.mapFabText}>{t('map.fullscreen.enter')}</Text>
               </TouchableOpacity>
-            </View>
-          )}
+            )}
+            {darkSwitch}
+          </View>
+          {placeChip}
         </View>
 
         <View
@@ -933,7 +1069,7 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     pointerEvents: 'none',
   },
   // Canto superior esquerdo: o direito já tem os controles de zoom do MapLibre.
-  mapActions: { position: 'absolute', top: 12, left: 12, flexDirection: 'row', gap: 8 },
+  mapActions: { position: 'absolute', top: 12, left: 12, flexDirection: 'row', alignItems: 'center', gap: 8 },
   mapFab: {
     width: 40,
     height: 40,
@@ -958,8 +1094,36 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     ...Colors.shadow.md,
   },
   mapFabText: { fontSize: 13, fontWeight: '700', color: Colors.text },
+  // "Eventos em X": lugar destacado vindo do painel de bairros — no topo, ao
+  // centro (os cantos de cima já têm o switch de tema e o zoom).
+  placeChipRow: { position: 'absolute', top: 12, left: 0, right: 0, alignItems: 'center' },
+  placeChip: {
+    maxWidth: '60%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingLeft: 10,
+    paddingRight: 8,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    ...Colors.shadow.md,
+  },
+  placeChipText: { fontSize: 13, fontWeight: '700', color: Colors.text, flexShrink: 1 },
+  mapThemeFab: {
+    padding: 5,
+    borderRadius: 999,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    ...Colors.shadow.md,
+  },
   normalToolbar: { paddingHorizontal: 16, paddingTop: 16 },
-  toolbar: { gap: 10 },
+  toolbar: {},
+  toolbarMain: { gap: 10 },
+  filterPanel: { paddingTop: 10 },
   listSection: { paddingTop: 20, paddingBottom: 8 },
   listHeader: {
     flexDirection: 'row',
@@ -1022,5 +1186,5 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   fsScroll: { paddingTop: 16, paddingBottom: 24 },
   fsToolbar: { paddingHorizontal: 16 },
   fsMapArea: { flex: 1, position: 'relative' },
-  fsMapActions: { position: 'absolute', top: 16, left: 16, flexDirection: 'row', gap: 8 },
+  fsMapActions: { position: 'absolute', top: 16, left: 16, flexDirection: 'row', alignItems: 'center', gap: 8 },
 });

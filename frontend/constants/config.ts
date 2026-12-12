@@ -145,6 +145,13 @@ export const LIQUID_SLIDER_OVERDRAG_PX = 6;
 // moeda) com um leve "pulo" e só no fim fica vermelho.
 export const LIKE_SPIN_MS = 560;
 
+// ── Presença em evento (ver components/EventAttendance.tsx) ──────────
+// Fade do chip no hover (entra rápido, sai um pouco mais devagar) e duração
+// do pulso que sai do ponto clicado.
+export const EVENT_ATTENDANCE_HOVER_IN_MS = 110;
+export const EVENT_ATTENDANCE_HOVER_OUT_MS = 160;
+export const EVENT_ATTENDANCE_RIPPLE_MS = 420;
+
 // ── Feed ──────────────────────────────────────────────────────────────
 export const FEED_PAGE_SIZE = 20;
 
@@ -174,6 +181,9 @@ export const MAP_HEIGHT_WIDE = 540;
 export const MAP_FULLSCREEN_SIDEBAR_WIDTH = 392;
 // Zoom ao focar um resultado da busca no mapa.
 export const MAP_FOCUS_ZOOM = 17;
+// Tamanho (px) que a aba do mapa assume pra calcular o zoom inicial quando
+// abre já num lugar vindo do painel de bairros ("Ver eventos em X").
+export const MAP_PLACE_FIT_ASSUMED_SIZE = { width: 600, height: 360 };
 // Quantas buscas recentes de tipo de evento ficam guardadas no filtro.
 export const MAP_RECENT_TYPE_SEARCHES_MAX = 6;
 // Itens da lista "nesta área" abaixo do mapa (os pins não têm esse teto).
@@ -182,9 +192,24 @@ export const MAP_LIST_LIMIT = 40;
 // animação do post que se expande no lugar dele (tela cheia).
 export const MAP_RESULT_ROW_HEIGHT = 74;
 export const MAP_DETAIL_EXPAND_MS = 280;
+// "No recorte do mapa": quando o recorte muda, a lista some e a nova aparece
+// (a altura do bloco vai da antiga à nova junto) — ver components/SmoothPresence.tsx.
+export const MAP_LIST_SWAP_OUT_MS = 140;
+export const MAP_LIST_SWAP_IN_MS = 240;
+// Painel de filtro abaixo da busca: abre crescendo e fecha encolhendo.
+export const MAP_FILTER_PANEL_MS = 220;
 // Rolagem repassada da faixa à direita do mapa (desktop): fração da
 // distância restante percorrida a cada quadro (maior = mais seco).
 export const MAP_WHEEL_SMOOTHING = 0.18;
+
+// ── Faixas horizontais na web (ver lib/horizontalScroll.web.ts) ───────
+// Roda do mouse em cima de uma faixa que rola pros lados rola a faixa:
+// fração da distância restante percorrida a cada quadro (maior = mais seco).
+export const HORIZONTAL_SCROLL_WHEEL_SMOOTHING = 0.22;
+// Arrastar com o mouse: quanto andar antes de virar arrasto (abaixo disso
+// ainda é um clique) e quanto da velocidade sobra a cada ~16ms ao soltar.
+export const HORIZONTAL_SCROLL_DRAG_THRESHOLD_PX = 6;
+export const HORIZONTAL_SCROLL_INERTIA_DECAY = 0.94;
 // Cache dos pins do recorte (ver lib/mapPinsCache.ts): cada busca pede uma
 // área maior que a visível (esta fração da largura/altura a mais de cada
 // lado), e pans/zooms que caem dentro dela são servidos da memória por até
@@ -198,6 +223,72 @@ export const MAP_PINS_SERVER_LIMIT = 300;
 // local (3 ≈ 110 m) e espera depois do pan antes de resolver.
 export const MAP_NEIGHBORHOOD_CACHE_PRECISION = 3;
 export const MAP_NEIGHBORHOOD_RESOLVE_DELAY_MS = 600;
+
+// ── Presença ("quem está no bairro agora", ver lib/presence.ts) ──────
+// Com o app aberto em primeiro plano, a localização é reenviada a cada
+// intervalo (só pra quem já deu permissão de localização). Se o aparelho se
+// mexeu menos que o limiar desde o último envio completo, manda só um
+// "continuo aqui" (sem geocodificar); senão, a presença completa.
+export const PRESENCE_REFRESH_MS = 15 * 60_000;
+export const PRESENCE_MOVE_THRESHOLD_M = 150;
+
+// ── Bairros (ver app/neighborhoods/index.tsx) ────────────────────────
+// Limites dos bairros da cidade: na primeira vez o servidor busca em segundo
+// plano (~1 min) e responde "pending" — o app pergunta de novo a cada
+// intervalo, até o teto de tentativas. Uma vez carregados, ficam na memória
+// do app pelo TTL (mudam quase nunca; as estatísticas recarregam sempre).
+// O servidor busca uma cidade por vez (fila única), então com várias no
+// recorte a última pode levar alguns minutos — daí o teto folgado.
+export const NEIGHBORHOOD_BOUNDARIES_POLL_MS = 3_000;
+export const NEIGHBORHOOD_BOUNDARIES_MAX_POLLS = 130;
+// Aviso "Desenhando os bairros de X": reticências que se redesenham e barra
+// de progresso ESTIMADA (o servidor não sabe quanto falta) — sobe depressa e
+// desacelera rumo ao teto, com a constante de tempo τ (~uma consulta média
+// ao Overpass); nunca enche sozinha, some quando a cidade chega.
+export const NEIGHBORHOOD_LOADING_DOTS_MS = 400;
+export const NEIGHBORHOOD_LOADING_PROGRESS_TAU_MS = 20_000;
+export const NEIGHBORHOOD_LOADING_PROGRESS_MAX = 0.95;
+export const NEIGHBORHOOD_BOUNDARIES_CACHE_TTL_MS = 6 * 60 * 60_000;
+// Zoom inicial do mapa de bairros (cidade inteira visível em volta do bairro do usuário).
+export const NEIGHBORHOOD_MAP_ZOOM = 12;
+// A partir deste zoom, as cidades mais perto do centro do recorte (até
+// NEIGHBORHOOD_MAP_MAX_CITIES) abrem em bairros; abaixo, o mapa mostra só os
+// contornos dos municípios — tocar num deles enquadra o município e abre os
+// bairros dele, seja qual for o zoom em que ele couber.
+export const NEIGHBORHOOD_MAP_CITY_ZOOM = 10.5;
+export const NEIGHBORHOOD_MAP_MAX_CITIES = 4;
+// Abaixo disto (país inteiro) não desenha nem os municípios.
+export const NEIGHBORHOOD_MAP_MIN_ZOOM = 5.5;
+// Município aberto pelo toque continua em bairros até o usuário afastar
+// mais que isto (níveis de zoom) do enquadramento dele.
+export const NEIGHBORHOOD_MAP_FOCUS_ZOOM_OUT = 1;
+// Espelho de MUNICIPALITIES_DETAIL_ZOOM (backend/app/core/config.py): a
+// partir deste zoom os contornos dos municípios vêm mais detalhados.
+export const NEIGHBORHOOD_MUNICIPALITIES_DETAIL_ZOOM = 8.5;
+// Municípios são buscados com esta folga em volta do recorte (fração da
+// largura/altura de cada lado) — pans dentro dela não perguntam de novo.
+export const NEIGHBORHOOD_MUNICIPALITIES_FETCH_MARGIN = 0.5;
+// Espera depois de o mapa parar antes de buscar o recorte novo.
+export const NEIGHBORHOOD_MAP_VIEW_DEBOUNCE_MS = 300;
+// Busca de estado/cidade/bairro/distrito do painel (components/PlaceSearch.tsx)
+// — espelho de NEIGHBORHOOD_SEARCH_MIN_CHARS (backend/app/core/config.py).
+export const NEIGHBORHOOD_SEARCH_MIN_CHARS = 2;
+// Opacidade das vias no mapa de bairros (LeafletMap `mutedRoads`): baixa o
+// bastante pra rua/avenida não disputar com o contorno dos bairros.
+export const NEIGHBORHOOD_MAP_ROAD_OPACITY = 0.22;
+// Agenda do bairro em colunas (components/NeighborhoodAgenda.tsx): uma coluna
+// por dia, quantas couberem com essa largura mínima (entre o mínimo e o
+// máximo — com 7 a janela vira a semana, de domingo a sábado). Navega até o
+// horizonte, espelho de NEIGHBORHOOD_AGENDA_HORIZON_DAYS
+// (backend/app/core/config.py) — depois disso o servidor não manda eventos.
+export const NEIGHBORHOOD_AGENDA_COLUMN_MIN_WIDTH = 92;
+export const NEIGHBORHOOD_AGENDA_MIN_COLUMNS = 3;
+export const NEIGHBORHOOD_AGENDA_MAX_COLUMNS = 7;
+export const NEIGHBORHOOD_AGENDA_HORIZON_DAYS = 60;
+// Arraste horizontal (px) que troca de janela no toque.
+export const NEIGHBORHOOD_AGENDA_SWIPE_PX = 48;
+// Deslize curto das colunas ao trocar de janela.
+export const NEIGHBORHOOD_AGENDA_SLIDE_MS = 200;
 // Câmera "em órbita" ao selecionar um post na tela cheia (ver
 // components/leafletHtml.ts::startOrbit): inclinação (graus, máx. 60 no
 // MapLibre), giro lento contínuo enquanto o pin segue selecionado, e quanto

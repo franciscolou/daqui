@@ -1,8 +1,9 @@
 import { Platform } from 'react-native';
 import { notifyRateLimited } from './rateLimit';
 import { getItem, removeItem, setItem } from './storage';
-import { Poll, Post, PostCategory, PostMedia, User } from '../data/mock';
+import { AttendanceStatus, Poll, Post, PostCategory, PostMedia, User } from '../data/mock';
 import { activeLocale } from './time';
+import type { LegalDoc } from './legal';
 
 // ─────────────────────────────────────────────────────────────
 // Configuração
@@ -99,6 +100,18 @@ async function handleResponse<T>(res: Response): Promise<T> {
   return data as T;
 }
 
+interface BackendLegalDocument {
+  kind: LegalDoc;
+  lang: 'pt' | 'en';
+  content: string;
+  updated_at: string;
+}
+
+export interface LegalDocument {
+  content: string;
+  updatedAt: string;
+}
+
 async function request<T>(
   path: string,
   options: { method?: string; body?: unknown; auth?: boolean; keepalive?: boolean } = {},
@@ -184,6 +197,8 @@ interface BackendUser {
   city?: string | null;
   state?: string | null;
   badge: string | null;
+  account_type?: 'personal' | 'business';
+  cnpj?: string | null;
   verified: boolean;
   posts_count: number;
   interactions_count: number;
@@ -191,6 +206,7 @@ interface BackendUser {
   latitude?: number | null;
   longitude?: number | null;
   locked?: boolean;
+  is_blocked?: boolean;
   email?: string;
   two_factor_enabled?: boolean;
   has_password?: boolean;
@@ -252,6 +268,9 @@ interface BackendPost {
   comments_count: number;
   shares_count: number;
   impressions_count?: number;
+  going_count?: number;
+  interested_count?: number;
+  my_attendance?: AttendanceStatus | null;
   important: boolean;
   created_at: string;
   author: BackendUser;
@@ -478,6 +497,8 @@ interface BackendNotification {
 
 interface BackendSupportTicket {
   id: number;
+  category: SupportTicketCategory;
+  appeal_outcome: 'reversed' | 'upheld' | null;
   subject: string;
   message: string;
   attachments: BackendPostMedia[];
@@ -728,9 +749,13 @@ export interface AppReview {
 }
 
 export type SupportTicketStatus = 'pending' | 'answered';
+// "appeal" = recurso contra remoção de conteúdo ou suspensão (seção 6 dos termos).
+export type SupportTicketCategory = 'general' | 'appeal';
 
 export interface SupportTicket {
   id: string;
+  category: SupportTicketCategory;
+  appealOutcome?: 'reversed' | 'upheld';
   subject: string;
   message: string;
   attachments: PostMedia[];
@@ -789,6 +814,8 @@ export function mapUser(u: BackendUser): User {
     city: u.city ?? undefined,
     state: u.state ?? undefined,
     badge: (u.badge as User['badge']) ?? undefined,
+    accountType: u.account_type ?? 'personal',
+    cnpj: u.cnpj ?? undefined,
     verified: u.verified,
     joinedAt: new Date(u.created_at).toLocaleDateString(activeLocale(), {
       month: 'short',
@@ -799,6 +826,7 @@ export function mapUser(u: BackendUser): User {
     latitude: u.latitude ?? undefined,
     longitude: u.longitude ?? undefined,
     locked: u.locked ?? false,
+    isBlocked: u.is_blocked ?? false,
     twoFactorEnabled: u.two_factor_enabled,
     hasPassword: u.has_password,
     hasAdCampaigns: u.has_ad_campaigns,
@@ -858,6 +886,9 @@ function mapPost(p: BackendPost): Post {
     commentsCount: p.comments_count,
     sharesCount: p.shares_count,
     impressionsCount: p.impressions_count ?? 0,
+    goingCount: p.going_count ?? 0,
+    interestedCount: p.interested_count ?? 0,
+    myAttendance: p.my_attendance ?? null,
     neighborhood: p.neighborhood,
     distance: '',
     latitude: p.latitude ?? undefined,
@@ -1077,6 +1108,8 @@ function mapNotification(n: BackendNotification): AppNotification {
 function mapSupportTicket(t: BackendSupportTicket): SupportTicket {
   return {
     id: String(t.id),
+    category: t.category ?? 'general',
+    appealOutcome: t.appeal_outcome ?? undefined,
     subject: t.subject,
     message: t.message,
     attachments: t.attachments,
@@ -1085,6 +1118,161 @@ function mapSupportTicket(t: BackendSupportTicket): SupportTicket {
     respondedAt: t.responded_at ?? undefined,
     createdAt: t.created_at,
   };
+}
+
+// ── Bairros (painel "Bairros", ver app/neighborhoods) ─────────────
+interface BackendNeighborhoodSummary {
+  name: string;
+  key: string;
+  residents: number;
+  present_now: number;
+  posts_total: number;
+  posts_recent: number;
+  events_total: number;
+  events_active: number;
+  has_boundary: boolean;
+  kind?: SubdivisionKind;
+}
+
+// neighborhood = bairro (OSM); district = distrito oficial do IBGE, usado
+// quando a cidade não tem bairros mapeados.
+export type SubdivisionKind = 'neighborhood' | 'district';
+
+export interface NeighborhoodSummary {
+  name: string;
+  key: string;
+  residents: number;
+  presentNow: number;
+  postsTotal: number;
+  postsRecent: number;
+  eventsTotal: number;
+  eventsActive: number;
+  hasBoundary: boolean;
+  kind: SubdivisionKind;
+}
+
+// ready = polígonos prontos; pending = o servidor ainda está buscando (tente
+// de novo em instantes); unavailable = sem limites pra essa cidade agora.
+export type BoundariesStatus = 'ready' | 'pending' | 'unavailable';
+
+export interface NeighborhoodsOverview {
+  code: number | null; // código IBGE do município (null = malha não importada no servidor)
+  city: string;
+  state: string;
+  boundariesStatus: BoundariesStatus;
+  neighborhoods: NeighborhoodSummary[];
+}
+
+export interface NeighborhoodBoundary {
+  name: string;
+  key: string;
+  kind?: SubdivisionKind;
+  polygons: number[][][][];
+  center: [number, number];
+  bbox: [number, number, number, number];
+}
+
+export interface NeighborhoodBoundaries {
+  code: number | null;
+  city: string;
+  state: string;
+  // "pending" pode vir já com `neighborhoods`: os distritos do IBGE, mostrados
+  // enquanto o servidor ainda procura bairros no OSM.
+  status: BoundariesStatus;
+  neighborhoods: NeighborhoodBoundary[];
+  // Rótulo/caixa do município — onde abrir o mapa enquanto os bairros não chegam.
+  center: [number, number] | null;
+  bbox: [number, number, number, number] | null;
+}
+
+// Contorno de município (malha do IBGE, no banco do servidor) — o que o
+// painel de bairros desenha no zoom distante. `stats` soma os bairros dele.
+export interface MunicipalityArea {
+  code: number;
+  name: string;
+  state: string;
+  polygons: number[][][][];
+  center: [number, number];
+  bbox: [number, number, number, number];
+  stats: Omit<NeighborhoodSummary, 'name' | 'key' | 'hasBoundary' | 'kind'>;
+}
+
+// Resultado da busca do painel de bairros: estado, cidade ou algo do nível
+// de bairro (bairro, distrito, subdistrito) — tudo do banco do servidor.
+export type PlaceKind = 'state' | 'city' | 'neighborhood' | 'district' | 'subdistrict';
+
+export interface PlaceSearchResult {
+  kind: PlaceKind;
+  name: string;
+  key: string; // nome normalizado — casa com a key da área desenhada no mapa
+  city: string | null;
+  state: string; // UF
+  code: number | null; // município (IBGE)
+  center: [number, number];
+  bbox: [number, number, number, number];
+  cityBbox: [number, number, number, number] | null;
+}
+
+export interface MunicipalitiesView {
+  municipalities: MunicipalityArea[]; // mais perto do centro do recorte primeiro
+  truncated: boolean;
+}
+
+interface BackendNeighborhoodEvent {
+  public_id: string;
+  author_username: string;
+  title: string;
+  location: string | null;
+  next_date: string;
+  days_count: number;
+  dates?: string[];
+  event_time: string | null;
+  event_end_time: string | null;
+  all_day: boolean;
+  going_count: number;
+  interested_count: number;
+  event_types: { id: number; name: string; color: string }[];
+}
+
+// Item da agenda do bairro (os eventos mais "quentes", em ordem de calendário).
+export interface NeighborhoodEvent {
+  publicId: string;
+  authorUsername: string;
+  title: string;
+  location?: string;
+  nextDate: string; // próximo dia do evento (ISO)
+  daysCount: number;
+  dates: string[]; // dias (ISO) em que ele aparece na agenda
+  eventTime?: string;
+  eventEndTime?: string;
+  allDay: boolean;
+  goingCount: number;
+  interestedCount: number;
+  eventTypes: { id: number; name: string; color: string }[];
+}
+
+export interface NeighborhoodDetail {
+  stats: NeighborhoodSummary;
+  agenda: NeighborhoodEvent[];
+}
+
+function mapNeighborhoodSummary(s: BackendNeighborhoodSummary): NeighborhoodSummary {
+  return {
+    name: s.name,
+    key: s.key,
+    residents: s.residents,
+    presentNow: s.present_now,
+    postsTotal: s.posts_total,
+    postsRecent: s.posts_recent,
+    eventsTotal: s.events_total,
+    eventsActive: s.events_active,
+    hasBoundary: s.has_boundary,
+    kind: s.kind ?? 'neighborhood',
+  };
+}
+
+function cityQuery(city?: { city: string; state: string }): string {
+  return city ? `city=${encodeURIComponent(city.city)}&state=${encodeURIComponent(city.state)}` : '';
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -1098,10 +1286,14 @@ export const api = {
     username: string;
     email: string;
     password: string;
+    // Conta empresarial exige CNPJ (só dígitos ou com máscara — o backend normaliza).
+    accountType?: 'personal' | 'business';
+    cnpj?: string;
   }): Promise<string> {
+    const { accountType, ...rest } = payload;
     const r = await request<{ ticket: string }>('/auth/signup', {
       method: 'POST',
-      body: payload,
+      body: { ...rest, account_type: accountType ?? 'personal' },
       auth: false,
     });
     return r.ticket;
@@ -1184,6 +1376,21 @@ export const api = {
       `/auth/check-email?email=${encodeURIComponent(email)}`,
       { auth: false },
     );
+  },
+
+  // CNPJ válido (dígitos verificadores) e ainda sem conta empresarial.
+  async checkSignupCnpj(cnpj: string): Promise<Availability> {
+    return request<Availability>(
+      `/auth/check-cnpj?cnpj=${encodeURIComponent(cnpj)}`,
+      { auth: false },
+    );
+  },
+
+  // Termos de uso / política de privacidade, no idioma pedido (texto em
+  // marcação simples, ver lib/legal.ts). Público: abre também deslogado.
+  async getLegalDocument(doc: LegalDoc, lang: 'pt' | 'en'): Promise<LegalDocument> {
+    const r = await request<BackendLegalDocument>(`/legal/${doc}?lang=${lang}`, { auth: false });
+    return { content: r.content, updatedAt: r.updated_at };
   },
 
   // Vitrine da tela de boas-vindas (pré-login) — total de contas + fotos
@@ -1436,6 +1643,19 @@ export const api = {
     };
   },
 
+  // "Continuo no mesmo lugar": renova só o horário da presença, sem
+  // geocodificar (ver lib/presence.ts). `false` = presença vencida no servidor
+  // (409) — aí quem chama manda a presença completa.
+  async refreshPresence(): Promise<boolean> {
+    try {
+      await request('/geo/presence/heartbeat', { method: 'POST' });
+      return true;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) return false;
+      throw e;
+    }
+  },
+
   // Público: descobre o bairro a partir das coordenadas do dispositivo (no cadastro).
   async resolveNeighborhood(
     latitude: number,
@@ -1507,6 +1727,11 @@ export const api = {
       method: 'POST',
       body: { post_ids: ids.map(Number) },
     });
+  },
+
+  // "Vou" / "Quero ir" num evento; null desmarca.
+  async setAttendance(id: string, status: AttendanceStatus | null): Promise<Post> {
+    return mapPost(await request<BackendPost>(`/posts/${id}/attendance`, { method: 'PUT', body: { status } }));
   },
 
   async toggleLike(id: string): Promise<Post> {
@@ -1588,8 +1813,11 @@ export const api = {
     quotedAdId?: number;
     // Eventos: nomes dos tipos escolhidos (existentes ou novos).
     eventTypes?: string[];
+    // Conta empresarial sem bairro de atuação: bairro de destino quando o
+    // post não tem local marcado (o "perto de mim" atual).
+    targetNeighborhood?: string;
   }): Promise<Post> {
-    const { quotedPostId, quotedCommentId, quotedAdId, productName, eventTypes, ...rest } = payload;
+    const { quotedPostId, quotedCommentId, quotedAdId, productName, eventTypes, targetNeighborhood, ...rest } = payload;
     return mapPost(
       await request<BackendPost>('/posts/', {
         method: 'POST',
@@ -1600,6 +1828,7 @@ export const api = {
           quoted_comment_id: quotedCommentId ? Number(quotedCommentId) : undefined,
           quoted_ad_id: quotedAdId,
           event_types: eventTypes,
+          target_neighborhood: targetNeighborhood,
         },
       }),
     );
@@ -1662,6 +1891,118 @@ export const api = {
     return r.map(mapUser);
   },
 
+  // Sem `city`, a cidade do usuário logado.
+  async getNeighborhoodsOverview(city?: { city: string; state: string }): Promise<NeighborhoodsOverview> {
+    const r = await request<{
+      city: string;
+      state: string;
+      boundaries_status: BoundariesStatus;
+      neighborhoods: BackendNeighborhoodSummary[];
+      code: number | null;
+    }>(`/neighborhoods/overview?${cityQuery(city)}`);
+    return {
+      code: r.code,
+      city: r.city,
+      state: r.state,
+      boundariesStatus: r.boundaries_status,
+      neighborhoods: r.neighborhoods.map(mapNeighborhoodSummary),
+    };
+  },
+
+  // Já vem no formato do app (só números e nomes) — sem mapXxx. Por `codes`
+  // (municípios, o mais prioritário primeiro: o servidor busca no Overpass
+  // nessa ordem) ou por cidade (padrão: a do usuário).
+  async getNeighborhoodBoundaries(
+    target?: { codes: number[] } | { city: string; state: string },
+  ): Promise<NeighborhoodBoundaries[]> {
+    const q = target && 'codes' in target ? `codes=${target.codes.join(',')}` : cityQuery(target);
+    const r = await request<{ cities: NeighborhoodBoundaries[] }>(`/neighborhoods/boundaries?${q}`);
+    return r.cities;
+  },
+
+  // Busca de estado/cidade/bairro/distrito no painel de bairros; com `near`
+  // ([lng, lat], onde o usuário está) vem do mais perto pro mais longe.
+  async searchPlaces(q: string, near?: [number, number]): Promise<PlaceSearchResult[]> {
+    const params = new URLSearchParams({ q });
+    if (near) {
+      params.set('near_lng', String(near[0]));
+      params.set('near_lat', String(near[1]));
+    }
+    const r = await request<(Omit<PlaceSearchResult, 'cityBbox'> & { city_bbox: PlaceSearchResult['cityBbox'] })[]>(
+      `/neighborhoods/search?${params}`,
+    );
+    return r.map(({ city_bbox, ...rest }) => ({ ...rest, cityBbox: city_bbox }));
+  },
+
+  // Contorno de uma UF (malha do IBGE no servidor) — destaque do estado
+  // escolhido na busca do painel de bairros. Já no formato do app.
+  getStateOutline(uf: string): Promise<{ uf: string; name: string; polygons: number[][][][]; bbox: [number, number, number, number] }> {
+    return request(`/neighborhoods/states/${encodeURIComponent(uf)}`);
+  },
+
+  // Municípios que cruzam o recorte do mapa (só o banco do servidor, sem
+  // provedor externo). `zoom` escolhe a resolução dos contornos.
+  async getMunicipalities(
+    bounds: { south: number; north: number; west: number; east: number },
+    zoom: number,
+  ): Promise<MunicipalitiesView> {
+    const params = new URLSearchParams({
+      min_lat: String(bounds.south),
+      max_lat: String(bounds.north),
+      min_lng: String(bounds.west),
+      max_lng: String(bounds.east),
+      zoom: String(zoom),
+    });
+    const r = await request<{
+      truncated: boolean;
+      municipalities: (Omit<MunicipalityArea, 'stats'> & { stats: Omit<BackendNeighborhoodSummary, 'name' | 'key' | 'has_boundary' | 'kind'> })[];
+    }>(`/neighborhoods/municipalities?${params}`);
+    return {
+      truncated: r.truncated,
+      municipalities: r.municipalities.map((m) => ({
+        code: m.code,
+        name: m.name,
+        state: m.state,
+        polygons: m.polygons,
+        center: m.center,
+        bbox: m.bbox,
+        stats: {
+          residents: m.stats.residents,
+          presentNow: m.stats.present_now,
+          postsTotal: m.stats.posts_total,
+          postsRecent: m.stats.posts_recent,
+          eventsTotal: m.stats.events_total,
+          eventsActive: m.stats.events_active,
+        },
+      })),
+    };
+  },
+
+  async getNeighborhoodDetail(name: string, city?: { city: string; state: string }): Promise<NeighborhoodDetail> {
+    const q = cityQuery(city);
+    const r = await request<{ stats: BackendNeighborhoodSummary; agenda: BackendNeighborhoodEvent[] }>(
+      `/neighborhoods/detail?name=${encodeURIComponent(name)}${q ? `&${q}` : ''}`,
+    );
+    return {
+      stats: mapNeighborhoodSummary(r.stats),
+      agenda: r.agenda.map((e) => ({
+        publicId: e.public_id,
+        authorUsername: e.author_username,
+        title: e.title,
+        location: e.location ?? undefined,
+        nextDate: e.next_date,
+        daysCount: e.days_count,
+        dates: e.dates?.length ? e.dates : [e.next_date],
+        eventTime: e.event_time ?? undefined,
+        eventEndTime: e.event_end_time ?? undefined,
+        allDay: e.all_day,
+        goingCount: e.going_count,
+        interestedCount: e.interested_count,
+        eventTypes: e.event_types,
+      })),
+    };
+  },
+
   async getPopular(): Promise<User[]> {
     const r = await request<BackendUser[]>('/users/popular');
     return r.map(mapUser);
@@ -1674,6 +2015,21 @@ export const api = {
   // Resolve um @handle → usuário (usado ao tocar numa menção no texto).
   async getUserByUsername(username: string): Promise<User> {
     return mapUser(await request<BackendUser>(`/users/by-username/${encodeURIComponent(username)}`));
+  },
+
+  // Bloqueio (nos dois sentidos: um some do feed/mapa/busca/comentários do
+  // outro, sem DM nem notificação entre eles). Só quem bloqueou desfaz.
+  async blockUser(id: string): Promise<void> {
+    await request<void>(`/users/${id}/block`, { method: 'PUT' });
+  },
+
+  async unblockUser(id: string): Promise<void> {
+    await request<void>(`/users/${id}/block`, { method: 'DELETE' });
+  },
+
+  async getBlockedUsers(): Promise<User[]> {
+    const r = await request<BackendUser[]>('/users/me/blocked');
+    return r.map(mapUser);
   },
 
   async getUserPosts(id: string): Promise<Post[]> {
@@ -2045,11 +2401,12 @@ export const api = {
     subject: string,
     message: string,
     attachments: PostMedia[] = [],
+    category: SupportTicketCategory = 'general',
   ): Promise<SupportTicket> {
     return mapSupportTicket(
       await request<BackendSupportTicket>('/support-tickets/', {
         method: 'POST',
-        body: { subject, message, attachments },
+        body: { subject, message, attachments, category },
       }),
     );
   },

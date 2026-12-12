@@ -15,6 +15,7 @@ class GeoCacheKind(StrEnum):
     SEARCH = "search"     # search_near — sugestões de autocomplete
     REVERSE = "reverse"   # resolve_neighborhood — ponto -> bairro
     NEARBY = "nearby"     # neighborhoods_around — bairros vizinhos (Overpass)
+    BOUNDARIES = "boundaries"  # services/neighborhood.py — polígonos dos bairros de uma cidade
 
 
 class GeoCacheEntry(Base):

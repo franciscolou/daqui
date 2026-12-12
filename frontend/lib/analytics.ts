@@ -146,6 +146,7 @@ const ROUTE_PATTERNS: [RegExp, string][] = [
   [/^\/groups\/[^/]+$/, 'groups/[publicId]/index'],
   [/^\/groups$/, 'groups/index'],
   [/^\/neighbors$/, 'neighbors/index'],
+  [/^\/neighborhoods$/, 'neighborhoods/index'],
   [/^\/rate$/, 'rate/index'],
   [/^\/help$/, 'help/index'],
   [/^\/forward\/[^/]+$/, 'forward/[postId]'],

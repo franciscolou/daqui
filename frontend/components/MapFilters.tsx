@@ -27,6 +27,8 @@ export function MapCategoryFilter({
   const styles = useThemedStyles(makeStyles);
   const toggle = (c: PostCategory) =>
     onChange(hidden.includes(c) ? hidden.filter((h) => h !== c) : [...hidden, c]);
+  // Botão direito (web) ou toque longo: só esta categoria fica marcada.
+  const only = (c: PostCategory) => onChange(MAP_CATEGORIES.filter((x) => x !== c));
 
   return (
     <View style={styles.panel}>
@@ -43,13 +45,23 @@ export function MapCategoryFilter({
           const on = !hidden.includes(c);
           const color = Colors.category[c];
           return (
-            <TouchableOpacity
+            <View
               key={c}
+              // O TouchableOpacity não repassa onContextMenu ao DOM; a View sim.
+              {...({
+                onContextMenu: (e: { preventDefault: () => void }) => {
+                  e.preventDefault();
+                  only(c);
+                },
+              } as object)}
+            >
+            <TouchableOpacity
               style={[
                 styles.chip,
                 on ? { backgroundColor: color + '18', borderColor: color } : styles.chipOff,
               ]}
               onPress={() => toggle(c)}
+              onLongPress={() => only(c)}
               activeOpacity={0.8}
               accessibilityRole="checkbox"
               accessibilityState={{ checked: on }}
@@ -59,6 +71,7 @@ export function MapCategoryFilter({
                 {t(`categories.${c}`)}
               </Text>
             </TouchableOpacity>
+            </View>
           );
         })}
       </View>

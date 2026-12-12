@@ -6,6 +6,12 @@ from pydantic_settings import BaseSettings
 UPLOAD_DIR = Path(__file__).resolve().parent.parent.parent / "uploads"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
+# Mídia de conversas (DM e grupo) sem R2 configurado. Fora de UPLOAD_DIR de
+# propósito: aquele é servido aberto em /uploads, este só sai por link
+# assinado (ver core/private_media.py).
+PRIVATE_UPLOAD_DIR = Path(__file__).resolve().parent.parent.parent / "private_uploads"
+PRIVATE_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+
 # Posts (ver services/post.py)
 # Post importante notifica na hora os moradores do bairro e quem está nele
 # agora — limite pra não virar spam de notificação (ver contagem em
@@ -99,6 +105,29 @@ TICKET_MAX_MESSAGE_LENGTH = 2000  # chamado de suporte
 TICKET_MAX_RESPONSE_LENGTH = 2000  # resposta do moderador ao chamado
 REPORT_MAX_COMMENT_LENGTH = 3000  # denúncias
 
+# Lixeira da moderação (ver services/trash.py): conteúdo removido fica
+# restaurável por este prazo e depois é eliminado de vez, salvo preservação
+# legal (ModerationAction.legal_hold). Prometido na política de privacidade.
+TRASH_RETENTION_DAYS = 60
+
+# Relatório de transparência (ver services/transparency.py): os dias do
+# período são contados neste fuso.
+TRANSPARENCY_REPORT_TIMEZONE = "America/Sao_Paulo"
+
+# Termos de uso e política de privacidade editáveis pelo Owner (ver
+# services/legal.py). Teto por idioma de cada documento.
+LEGAL_DOCUMENT_MAX_LENGTH = 100_000
+
+# Mídia de conversas por link assinado (ver core/private_media.py). O link
+# vale no mínimo TTL segundos; a expiração é arredondada para o próximo
+# múltiplo de BUCKET, para o mesmo arquivo manter a mesma URL durante esse
+# intervalo (senão o cache de imagem do app nunca acertaria). Com R2, o
+# endpoint do link redireciona para uma URL pré-assinada do bucket privado,
+# válida por REDIRECT segundos.
+MESSAGE_MEDIA_URL_TTL_SECONDS = 6 * 3600
+MESSAGE_MEDIA_URL_BUCKET_SECONDS = 3600
+MESSAGE_MEDIA_R2_REDIRECT_SECONDS = 300
+
 # Realtime (ver core/typing_registry.py, routers/ws.py)
 # Uma entrada de "digitando" expira sozinha após TYPING_TTL_SECONDS sem novo
 # aviso — não precisa de limpeza explícita, só filtramos pela idade na leitura.
@@ -132,6 +161,89 @@ OVERPASS_TIMEOUT_SECONDS = 25.0
 # Respiro antes de tentar de novo quando o Overpass responde 429 (rate limit)
 # — ver core/geocoding/nominatim.py::_query_overpass.
 OVERPASS_RATE_LIMIT_BACKOFF_SECONDS = 1.5
+
+# Respostas HTTP abaixo disso não são comprimidas (GZipMiddleware, main.py).
+GZIP_MIN_SIZE_BYTES = 1024
+
+# Bairros (ver core/geocoding/boundaries.py, services/neighborhood.py)
+# Os limites de todos os bairros de uma cidade vêm numa consulta só ao
+# Overpass, pesada (~40s no Rio) — roda em segundo plano e o resultado fica
+# no `geo_cache` por muito tempo: fronteira de bairro quase nunca muda.
+OVERPASS_BOUNDARIES_TIMEOUT_SECONDS = 120.0
+OVERPASS_BOUNDARIES_RETRY_BACKOFF_SECONDS = 15.0
+NEIGHBORHOOD_BOUNDARIES_TTL_DAYS = 120
+# Cidade sem bairros mapeados no OSM (resposta vazia, não falha): tenta de
+# novo de vez em quando, caso alguém mapeie.
+NEIGHBORHOOD_BOUNDARIES_EMPTY_TTL_DAYS = 7
+# Depois de uma falha do Overpass, não tenta de novo pra mesma cidade antes
+# disso — sem isso, cada tela aberta dispararia outra consulta de 40s.
+NEIGHBORHOOD_BOUNDARIES_RETRY_AFTER_SECONDS = 10 * 60
+# Tolerância do Douglas-Peucker (graus, ~13m): corta o payload do Rio de ~5MB
+# pra algumas centenas de KB sem diferença visível no zoom de cidade/bairro.
+NEIGHBORHOOD_BOUNDARY_SIMPLIFY_DEGREES = 0.00012
+# Passadas de Chaikin (corte de cantos) depois do Douglas-Peucker: arredonda
+# as quinas em zigue-zague. Cada passada dobra os pontos — 2 já fica liso.
+NEIGHBORHOOD_BOUNDARY_SMOOTH_ITERATIONS = 2
+# Fila única de buscas no Overpass (services/neighborhood.py): uma cidade por
+# vez, com um respiro entre consultas — várias cidades no recorte do mapa
+# nunca viram uma rajada de consultas pesadas em paralelo.
+NEIGHBORHOOD_BOUNDARIES_MIN_INTERVAL_SECONDS = 5.0
+# Cidades esperando na fila; passou disso, as pedidas há mais tempo saem (o
+# usuário já foi embora delas — se voltar, entram de novo).
+NEIGHBORHOOD_BOUNDARIES_QUEUE_MAX = 12
+# Cidades por pedido de /neighborhoods/boundaries?codes= (o app pede as do
+# recorte, mais perto do centro primeiro).
+NEIGHBORHOOD_BOUNDARIES_MAX_CITIES_PER_REQUEST = 6
+# Bairros do OSM só valem se cobrem a sede do município (ver
+# services/neighborhood.py::_covers_city); sem ponto de sede conhecido, se
+# cobrem ao menos esta fração da área dele. Senão, ficam os distritos do IBGE.
+NEIGHBORHOOD_BOUNDARIES_MIN_COVERAGE = 0.5
+# Busca do painel de bairros (GET /neighborhoods/search): mínimo de letras,
+# quantos resultados volta e quantos candidatos lê de cada tabela antes de
+# ordenar (por qualidade do casamento, tipo e distância do centro do mapa).
+NEIGHBORHOOD_SEARCH_MIN_CHARS = 2
+NEIGHBORHOOD_SEARCH_LIMIT = 25
+NEIGHBORHOOD_SEARCH_CANDIDATES = 300
+# Municípios (malha do IBGE, models/municipality.py) devolvidos por recorte do
+# mapa — os mais perto do centro primeiro. Só a nossa tabela, sem provedor.
+MUNICIPALITIES_MAX_PER_VIEW = 700
+# A partir deste zoom os contornos vêm na qualidade "intermediária" do IBGE
+# (~100 pontos por município); abaixo, na "mínima" (~25) — é o zoom de estado.
+MUNICIPALITIES_DETAIL_ZOOM = 8.5
+# Download da malha (python -m app.import_municipalities) — ~12MB.
+IBGE_DOWNLOAD_TIMEOUT_SECONDS = 180.0
+# A API do IBGE falha de vez em quando (5xx): tentativas e espera crescente entre elas.
+IBGE_DOWNLOAD_ATTEMPTS = 4
+IBGE_DOWNLOAD_RETRY_SECONDS = 5.0
+# Distritos (python -m app.import_districts): o arquivo do Censo vem em
+# resolução total (~21 milhões de pontos, 226MB). Tolerância da simplificação
+# (graus, ~33m) — some no zoom de cidade e deixa a tabela em dezenas de MB.
+DISTRICTS_SIMPLIFY_DEGREES = 0.0003
+IBGE_DISTRICTS_DOWNLOAD_TIMEOUT_SECONDS = 1800.0
+# Versão do formato/processamento dos polígonos no cache — mudar a geometria
+# (ex.: suavização) exige subir isto, senão o cache antigo vale por meses.
+NEIGHBORHOOD_BOUNDARIES_CACHE_VERSION = 2
+# "Agora" do painel de bairros: conta quem teve a localização atualizada
+# (User.current_neighborhood_at, gravado em /geo/presence) há no máximo isto
+# E caiu naquele bairro. Como só existe a última localização de cada um,
+# quem atualizou em outro lugar depois já não conta aqui.
+NEIGHBORHOOD_PRESENCE_WINDOW_MINUTES = 60
+# Presença resolvida pelos polígonos já cacheados (services/neighborhood.py::
+# locate_neighborhood): os bairros de cada cidade ficam decodificados em
+# memória por isto, em vez de reler ~1MB de JSON do geo_cache a cada presença.
+NEIGHBORHOOD_LOCATE_CACHE_SECONDS = 600
+# Janela do "posts recentes".
+NEIGHBORHOOD_RECENT_POSTS_DAYS = 7
+# Agenda do bairro (calendário em colunas, um dia por coluna): por dia cabem
+# os NEIGHBORHOOD_AGENDA_PER_DAY eventos mais "quentes" (ver
+# services/neighborhood.py::_event_score), dentro dos próximos
+# NEIGHBORHOOD_AGENDA_HORIZON_DAYS, escolhidos entre quantos candidatos.
+NEIGHBORHOOD_AGENDA_PER_DAY = 3
+NEIGHBORHOOD_AGENDA_HORIZON_DAYS = 60
+NEIGHBORHOOD_AGENDA_CANDIDATES = 200
+# Peso de cada interação na prioridade da agenda: confirmação de presença
+# vale mais que curtida.
+NEIGHBORHOOD_AGENDA_WEIGHTS = {"going": 3.0, "interested": 1.5, "comments": 1.0, "likes": 0.5, "shares": 1.0}
 
 # Rate limiting (ver core/rate_limit.py) — escopo → (máx. de requisições,
 # janela em segundos). Por conta quando logado, por IP quando não (ou quando a
@@ -304,6 +416,25 @@ class Settings(BaseSettings):
     R2_SECRET_ACCESS_KEY: str = ""
     R2_BUCKET_NAME: str = ""
     R2_PUBLIC_URL: str = ""
+    # Bucket SEM acesso público, só para a mídia de conversas (DM e grupo),
+    # entregue por link assinado (ver core/private_media.py). Obrigatório em
+    # produção quando R2_BUCKET_NAME está configurado; sem ele, em dev, essa
+    # mídia cai no disco em PRIVATE_UPLOAD_DIR.
+    R2_PRIVATE_BUCKET_NAME: str = ""
+    # URL pública da API (ex.: https://api.daqui.app), usada para montar os
+    # links assinados de mídia. Vazio = usa o host da própria requisição.
+    PUBLIC_API_URL: str = ""
+
+    # Chave AES-256 (32 bytes em base64) que cifra o texto das mensagens no
+    # banco (ver core/crypto.py). Gerar com
+    # `python -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"`.
+    # Obrigatória em produção; em dev, vazia, deriva uma chave do SECRET_KEY.
+    # Perder esta chave = perder o texto de todas as mensagens, guarde-a fora
+    # do servidor também. Para trocar, mova a atual para
+    # MESSAGE_ENCRYPTION_OLD_KEYS (separadas por vírgula, só leitura) e rode
+    # `python -m app.reencrypt_messages`.
+    MESSAGE_ENCRYPTION_KEY: str = ""
+    MESSAGE_ENCRYPTION_OLD_KEYS: str = ""
 
     # Anúncios — Asaas Checkout (ver core/payments.py; PIX e cartão à vista ou
     # parcelado, escolhidos pelo próprio anunciante na tela do Asaas — ver

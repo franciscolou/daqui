@@ -13,6 +13,7 @@ from app.schemas.geo import (
     NearbyNeighborhood,
     NearbyNeighborhoodsRequest,
     NeighborhoodResolution,
+    PresenceHeartbeat,
     ResolveNeighborhoodRequest,
     SearchRequest,
 )
@@ -35,6 +36,13 @@ def record_presence(
     charge_rate_limit: Callable[[], None] = rate_limit_on_demand("geo"),
 ) -> NeighborhoodResolution:
     return geo.record_presence(payload.latitude, payload.longitude, current_user, db, on_miss=charge_rate_limit)
+
+
+def refresh_presence(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> PresenceHeartbeat:
+    return geo.refresh_presence(current_user, db)
 
 
 def nearby_neighborhoods(payload: NearbyNeighborhoodsRequest) -> list[NearbyNeighborhood]:

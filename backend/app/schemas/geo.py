@@ -39,3 +39,9 @@ class GeocodeResult(BaseModel):
 
 class SearchRequest(BaseModel):
     query: str
+
+
+class PresenceHeartbeat(BaseModel):
+    neighborhood: str
+    city: str
+    state: str

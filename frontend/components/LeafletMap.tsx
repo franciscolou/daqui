@@ -6,7 +6,9 @@ import {
   buildLeafletHtml,
   LeafletHtmlOptions,
   MapBounds,
+  MapCamera,
   MapFlyTo,
+  MapSelectArea,
   MAP_MESSAGE_TYPE,
 } from './leafletHtml';
 
@@ -19,6 +21,8 @@ export interface LeafletMapProps extends LeafletHtmlOptions {
   // visível — ver (tabs)/map.tsx, que rebusca posts/anúncios por esse recorte
   // em vez de por bairro.
   onBoundsChange?: (bounds: MapBounds) => void;
+  // Câmera atual (centro, zoom, inclinação, giro, órbita) a cada parada.
+  onCameraChange?: (camera: MapCamera) => void;
   // Disparado ao tocar num símbolo de "pilha" (vários pins colidindo no
   // mesmo lugar, ver STACK_THRESHOLD em leafletHtml.ts) — vem com os ids dos
   // posts agrupados ali, pra tela listar embaixo do mapa em vez de abrir um
@@ -29,6 +33,10 @@ export interface LeafletMapProps extends LeafletHtmlOptions {
   // Enquanto true, um `flyTo` com `orbit` deixa a câmera inclinada girando
   // em volta do pin; ao virar false (seleção desfeita) volta ao ortogonal.
   orbiting?: boolean;
+  // Toque numa área (polígono de `areas`) — vem com o `id` dela.
+  onSelectArea?: (id: string) => void;
+  // Destaca uma área (e, com `fit`, enquadra ela) sem recriar o mapa.
+  selectArea?: MapSelectArea | null;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -37,9 +45,12 @@ export default function LeafletMap({
   onSelectMarker,
   onPick,
   onBoundsChange,
+  onCameraChange,
   onSelectStack,
   flyTo,
   orbiting,
+  onSelectArea,
+  selectArea,
   style,
   ...options
 }: LeafletMapProps) {
@@ -60,8 +71,26 @@ export default function LeafletMap({
     options.pickedLocation?.latitude,
     options.pickedLocation?.longitude,
     options.cardHint,
-    appearance,
+    options.mutedRoads,
+    options.pitch,
+    options.bearing,
+    options.orbit,
   ]);
+
+  // Tema claro/escuro: trocado dentro do mapa (daquiSetAppearance em
+  // leafletHtml.ts), sem recriar a página — por isso `appearance` não entra
+  // nas deps do html acima (o html só lê o tema atual quando é recriado por
+  // outro motivo).
+  const isFirstAppearance = useRef(true);
+  useEffect(() => {
+    if (isFirstAppearance.current) {
+      isFirstAppearance.current = false;
+      return;
+    }
+    webviewRef.current?.injectJavaScript(
+      `window.daquiSetAppearance && window.daquiSetAppearance(${JSON.stringify(appearance)}); true;`,
+    );
+  }, [appearance]);
 
   // Atualiza os pins sem recarregar o WebView (ver SET_MARKERS_MESSAGE_TYPE em
   // leafletHtml.ts) — necessário porque agora `markers` muda a cada pan/zoom
@@ -87,6 +116,38 @@ export default function LeafletMap({
     );
   }, [flyTo]);
 
+  // Áreas: mesma ideia dos pins (ponte JS, sem recarregar). Compara por
+  // referência — quem passa `areas` memoiza (o payload pode ter centenas de KB).
+  const isFirstAreas = useRef(true);
+  useEffect(() => {
+    if (isFirstAreas.current) {
+      isFirstAreas.current = false;
+      return;
+    }
+    webviewRef.current?.injectJavaScript(
+      `window.daquiSetAreas && window.daquiSetAreas(${JSON.stringify(options.areas ?? [])}); true;`,
+    );
+  }, [options.areas]);
+
+  // Destaque: mesma ponte (compara por referência — quem passa memoiza).
+  const isFirstHighlight = useRef(true);
+  useEffect(() => {
+    if (isFirstHighlight.current) {
+      isFirstHighlight.current = false;
+      return;
+    }
+    webviewRef.current?.injectJavaScript(
+      `window.daquiSetHighlight && window.daquiSetHighlight(${JSON.stringify(options.highlight ?? null)}); true;`,
+    );
+  }, [options.highlight]);
+
+  useEffect(() => {
+    if (!selectArea) return;
+    webviewRef.current?.injectJavaScript(
+      `window.daquiSelectArea && window.daquiSelectArea(${JSON.stringify(selectArea.id)}, ${!!selectArea.fit}); true;`,
+    );
+  }, [selectArea]);
+
   const wasOrbiting = useRef(false);
   useEffect(() => {
     if (wasOrbiting.current && !orbiting) {
@@ -107,7 +168,9 @@ export default function LeafletMap({
         try {
           const data = JSON.parse(event.nativeEvent.data);
           if (data?.type !== MAP_MESSAGE_TYPE) return;
-          if (data.bounds) onBoundsChange?.(data.bounds);
+          if (data.areaId) onSelectArea?.(String(data.areaId));
+          else if (data.camera) onCameraChange?.(data.camera);
+          else if (data.bounds) onBoundsChange?.(data.bounds);
           else if (data.stackIds) onSelectStack?.(data.stackIds.map(String));
           else if (data.id) onSelectMarker?.(String(data.id), { fromCard: !!data.card });
           else if (data.latitude != null && data.longitude != null) {

@@ -4,10 +4,17 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.core.config import EXPIRE_CAMPAIGNS_INTERVAL_SECONDS, UPLOAD_DIR, settings
+from app.core import crypto, private_media
+from app.core.config import (
+    EXPIRE_CAMPAIGNS_INTERVAL_SECONDS,
+    GZIP_MIN_SIZE_BYTES,
+    UPLOAD_DIR,
+    settings,
+)
 from app.core.rate_limit import RateLimitExceeded, friendly_message
 from app.daos import ad as ad_dao
 from app.database import SessionLocal
@@ -24,7 +31,11 @@ from app.routers import (
     event_types,
     geo,
     groups,
+    legal,
+    media,
     messages,
+    moderation,
+    neighborhoods,
     notifications,
     posts,
     push,
@@ -64,9 +75,12 @@ async def lifespan(app: FastAPI):
     # Schema é responsabilidade do `alembic upgrade head` (rodado antes de
     # subir a API, ver dev.sh/deploy) — não mais criado/corrigido aqui no
     # boot, até por não ser seguro repetir em múltiplas réplicas.
+    # Chave das mensagens e bucket privado: falha aqui, não na primeira conversa.
+    crypto.ensure_configured()
+    private_media.ensure_configured()
     # Garante a retenção mesmo que ninguém abra a tela da lixeira após o prazo.
     with SessionLocal() as db:
-        trash_service.purge_expired(db)
+        trash_service.purge_expired_safely(db)
 
     task = asyncio.create_task(_expire_ad_campaigns_loop())
     yield
@@ -98,6 +112,18 @@ async def _rate_limited(_request: Request, exc: RateLimitExceeded) -> JSONRespon
     )
 
 
+@app.middleware("http")
+async def _remember_base_url(request: Request, call_next):
+    # Host da requisição para os links assinados de mídia de conversas,
+    # quando PUBLIC_API_URL não está configurada (ver core/private_media.py).
+    private_media.request_base_url.set(str(request.base_url))
+    return await call_next(request)
+
+
+# Compressão das respostas grandes — os limites de bairro de uma cidade
+# (GET /neighborhoods/boundaries) passam de 1MB de JSON e caem pra ~1/5.
+app.add_middleware(GZipMiddleware, minimum_size=GZIP_MIN_SIZE_BYTES)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],  # Em produção: especificar domínios
@@ -126,12 +152,17 @@ app.include_router(comments.router, prefix="/api/v1")
 app.include_router(comments.admin_router, prefix="/api/v1")
 app.include_router(search.router, prefix="/api/v1")
 app.include_router(geo.router, prefix="/api/v1")
+app.include_router(neighborhoods.router, prefix="/api/v1")
 app.include_router(ws.router, prefix="/api/v1")
 app.include_router(analytics.router, prefix="/api/v1")
 app.include_router(analytics.admin_router, prefix="/api/v1")
 app.include_router(audit_log.admin_router, prefix="/api/v1")
 app.include_router(staff.admin_router, prefix="/api/v1")
 app.include_router(trash.admin_router, prefix="/api/v1")
+app.include_router(legal.router, prefix="/api/v1")
+app.include_router(legal.admin_router, prefix="/api/v1")
+app.include_router(media.router, prefix="/api/v1")
+app.include_router(moderation.admin_router, prefix="/api/v1")
 
 # Anúncios — público (app Daqui) e painel do time interno (ads-admin/),
 # prefixos "/ads-admin/*" pra não colidir com auth/staff/audit-logs acima

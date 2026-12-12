@@ -62,3 +62,22 @@ export async function getDeviceCoords(): Promise<Coords> {
     throw new LocationError('unavailable', 'Não foi possível obter sua localização agora.');
   }
 }
+
+/**
+ * Coordenadas do dispositivo SEM pedir permissão: só se o usuário já deu
+ * (ex.: na aba "Perto de mim" do feed). Senão — ou se falhar —, `null`.
+ * Pra telas que só querem a posição como preferência (ordenar por perto),
+ * sem um pedido de permissão surgindo do nada.
+ */
+export async function getDeviceCoordsIfGranted(): Promise<Coords | null> {
+  try {
+    const perm = await Location.getForegroundPermissionsAsync();
+    if (perm.status !== 'granted') return null;
+    const pos =
+      (await Location.getLastKnownPositionAsync()) ??
+      (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }));
+    return pos ? { latitude: pos.coords.latitude, longitude: pos.coords.longitude } : null;
+  } catch {
+    return null;
+  }
+}

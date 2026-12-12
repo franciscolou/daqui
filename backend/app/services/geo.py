@@ -1,16 +1,23 @@
 import threading
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.core import geocoding
+from app.core.config import NEIGHBORHOOD_PRESENCE_WINDOW_MINUTES
 from app.core.geocoding import GeoResult
 from app.daos import geo_cache as geo_cache_dao
 from app.models.geo_cache import GeoCacheKind
 from app.models.user import User
-from app.schemas.geo import GeocodeResult, NearbyNeighborhood, NeighborhoodResolution
+from app.schemas.geo import (
+    GeocodeResult,
+    NearbyNeighborhood,
+    NeighborhoodResolution,
+    PresenceHeartbeat,
+)
+from app.services import neighborhood as neighborhood_service
 
 
 def _norm(value: str) -> str:
@@ -97,8 +104,25 @@ def record_presence(
     """Resolve o bairro onde o dispositivo do usuário está agora e grava como
     presença dele (User.current_neighborhood) — é o que faz quem está de
     passagem receber o aviso de post importante daquele bairro."""
-    resolution = resolve_neighborhood(latitude, longitude, db, on_miss=on_miss)
+    # Primeiro pelos polígonos que já temos (sem provedor externo — a
+    # presença é atualizada periodicamente pelo app, ver lib/presence.ts);
+    # só cidade sem bairros em cache cai no Nominatim/HERE.
+    local = neighborhood_service.locate_neighborhood(db, latitude, longitude)
+    if local is not None:
+        name, mun = local
+        resolution = NeighborhoodResolution(
+            neighborhood=name, city=mun.name, state=mun.state,
+            display_name=f"{name}, {mun.name} - {mun.state}", latitude=latitude, longitude=longitude,
+        )
+    else:
+        resolution = resolve_neighborhood(latitude, longitude, db, on_miss=on_miss)
+    # Conta empresarial só usa a resolução (feed "perto de mim"): nada de
+    # localização atual gravada — não conta como "agora" no painel de bairros.
+    if user.is_business:
+        return resolution
     user.current_neighborhood = resolution.neighborhood
+    user.current_city = resolution.city or None
+    user.current_state = (resolution.state or "").upper()[:2] or None
     user.current_neighborhood_at = datetime.now(timezone.utc)
     db.commit()
     return resolution
@@ -318,3 +342,23 @@ def search_near(
             ttl=_GEO_CACHE_TTL_DEGRADED if degraded else None,
         )
     return [GeocodeResult(**item) for item in payload]
+
+
+def refresh_presence(user: User, db: Session) -> PresenceHeartbeat:
+    """"Continuo no mesmo lugar": o app chama isto quando o aparelho não se
+    mexeu desde a última presença completa (ver lib/presence.ts) — renova só
+    o horário, sem geocodificar nada. Presença já vencida (ou inexistente)
+    não é renovada (409): o aparelho pode ter ido a qualquer lugar nesse
+    meio-tempo, e o app manda a presença completa."""
+    if user.is_business:
+        # Sem presença gravada (ver record_presence): nada a renovar, e um 409
+        # faria o app geocodificar de novo a cada ciclo à toa.
+        return PresenceHeartbeat(neighborhood="", city="", state="")
+    since = datetime.now(timezone.utc) - timedelta(minutes=NEIGHBORHOOD_PRESENCE_WINDOW_MINUTES)
+    if not user.current_neighborhood or not user.current_neighborhood_at or user.current_neighborhood_at < since:
+        raise HTTPException(status_code=409, detail="Presença vencida — envie a localização completa.")
+    user.current_neighborhood_at = datetime.now(timezone.utc)
+    db.commit()
+    return PresenceHeartbeat(
+        neighborhood=user.current_neighborhood, city=user.current_city or user.city, state=user.current_state or user.state,
+    )

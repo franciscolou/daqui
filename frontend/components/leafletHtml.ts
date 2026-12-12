@@ -9,6 +9,7 @@ import {
   MAP_ORBIT_PITCH,
   MAP_ORBIT_RESET_MS,
   MIN_PIN_SCALE,
+  NEIGHBORHOOD_MAP_ROAD_OPACITY,
   STACK_THRESHOLD,
 } from '../constants/config';
 
@@ -35,7 +36,38 @@ export interface MapMarker {
     allDay?: boolean;
     moreDays?: string;
     types?: { name: string; color: string }[];
+    going?: string; // "12 vão" — só quem confirmou "Vou"; ausente quando 0
   };
+}
+
+// Área desenhada como polígono (ex.: limites de bairro, ver app/neighborhoods).
+// `intensity` (0–1) escala a opacidade do preenchimento — mapa de calor da
+// métrica escolhida; `label` é a linha extra embaixo do nome. `kind: 'city'`
+// = contorno de município (zoom distante): rótulo já aparece de longe e o
+// contorno é mais fino. `kind: 'outline'` = só a linha do município por
+// baixo das subdivisões dele (sem preenchimento, rótulo nem toque) — se elas
+// não cobrem tudo, o limite da cidade continua visível. `kind: 'district'`
+// = subdivisão grande (distrito): igual a um bairro, mas com rótulo já no
+// zoom de município.
+export interface MapArea {
+  id: string;
+  kind?: 'city' | 'outline' | 'district';
+  name: string;
+  polygons: number[][][][]; // MultiPolygon GeoJSON ([lng, lat])
+  center: [number, number]; // [lng, lat], onde fica o rótulo
+  bbox: [number, number, number, number]; // [west, south, east, north]
+  color: string;
+  intensity: number;
+  label?: string;
+}
+
+// Destaque do lugar escolhido (painel de bairros: bairro/distrito/cidade/
+// estado): contorno grosso com halo, por cima das áreas e abaixo dos
+// rótulos — independe de qual área está desenhada (cidade aberta em bairros
+// não tem mais o polígono dela entre as áreas; estado nem é área).
+export interface MapHighlight {
+  polygons: number[][][][]; // MultiPolygon GeoJSON ([lng, lat])
+  color: string;
 }
 
 export interface LeafletHtmlOptions {
@@ -49,6 +81,28 @@ export interface LeafletHtmlOptions {
   appearance?: 'light' | 'dark';
   // Texto do rodapé do balão do pin (padrão: "Toque para ver o post →").
   cardHint?: string;
+  areas?: MapArea[];
+  selectedAreaId?: string | null;
+  highlight?: MapHighlight | null;
+  // Vias quase apagadas (cinza neutro, opacidade baixa) — pra telas em que o
+  // protagonista são outras linhas por cima (contornos de bairro).
+  mutedRoads?: boolean;
+  // Câmera inicial além de centro/zoom — reabrir o mapa como estava (ex.:
+  // trocar o tema remonta o mapa): inclinação, giro e se seguia em órbita.
+  pitch?: number;
+  bearing?: number;
+  orbit?: boolean;
+}
+
+// Câmera atual, mandada a cada parada (e, em órbita, de tempos em tempos) —
+// ver LeafletMap: prop `onCameraChange`.
+export interface MapCamera {
+  latitude: number;
+  longitude: number;
+  zoom: number;
+  pitch: number;
+  bearing: number;
+  orbiting: boolean;
 }
 
 export interface MapBounds {
@@ -73,6 +127,17 @@ export interface MapFlyTo {
   // Chega inclinado e fica girando devagar em volta do pin até a seleção
   // acabar (prop `orbiting` do LeafletMap) ou o usuário rolar a roda.
   orbit?: boolean;
+  // Enquadra esta caixa ([west, south, east, north]) em vez de voar pro
+  // ponto — ex.: resultado da busca do painel de bairros.
+  bbox?: [number, number, number, number];
+  nonce: number;
+}
+
+// Comando "selecionar área" (ver LeafletMap: prop `selectArea`). `nonce`
+// muda a cada pedido, pra repetir a mesma área também reenquadrar.
+export interface MapSelectArea {
+  id: string | null;
+  fit?: boolean;
   nonce: number;
 }
 
@@ -80,6 +145,10 @@ export const MAP_MESSAGE_TYPE = 'daqui-map';
 export const SET_MARKERS_MESSAGE_TYPE = 'daqui-map-set-markers';
 export const FLY_TO_MESSAGE_TYPE = 'daqui-map-fly-to';
 export const SET_ORBIT_MESSAGE_TYPE = 'daqui-map-set-orbit';
+export const SET_AREAS_MESSAGE_TYPE = 'daqui-map-set-areas';
+export const SELECT_AREA_MESSAGE_TYPE = 'daqui-map-select-area';
+export const SET_HIGHLIGHT_MESSAGE_TYPE = 'daqui-map-set-highlight';
+export const SET_APPEARANCE_MESSAGE_TYPE = 'daqui-map-set-appearance';
 
 export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
   const {
@@ -92,6 +161,13 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
     pickedLocation = null,
     appearance = 'light',
     cardHint = 'Toque para ver o post →',
+    areas = [],
+    selectedAreaId = null,
+    highlight = null,
+    mutedRoads = false,
+    pitch = 0,
+    bearing = 0,
+    orbit = false,
   } = opts;
   const data = JSON.stringify({
     center: [center.longitude, center.latitude],
@@ -103,10 +179,17 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
     pickedLocation,
     appearance,
     cardHint,
+    areas,
+    selectedAreaId,
+    highlight,
+    mutedRoads,
+    pitch,
+    bearing,
+    orbit,
   });
 
   return `<!DOCTYPE html>
-<html>
+<html data-theme="${appearance}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
@@ -114,23 +197,44 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,700;12..96,800&display=swap" />
 <style>
   :root {
-    --surface: ${appearance === 'dark' ? '#111A2E' : '#FFFFFF'};
-    --text: ${appearance === 'dark' ? '#F1F5F9' : '#0F172A'};
-    --muted: ${appearance === 'dark' ? '#9FB0C3' : '#475569'};
-    --border: ${appearance === 'dark' ? '#2D3B55' : '#DCE7DF'};
-    --green: ${appearance === 'dark' ? '#4ADE80' : '#15803D'};
-    --shadow: ${appearance === 'dark' ? 'rgba(0,0,0,.48)' : 'rgba(15,23,42,.16)'};
+    --surface: #FFFFFF;
+    --text: #0F172A;
+    --muted: #475569;
+    --border: #DCE7DF;
+    --green: #15803D;
+    --shadow: rgba(15,23,42,.16);
     /* "Liquid glass" do balão — mesmos valores de constants/Colors.ts (glass). */
-    --glass-fill: ${appearance === 'dark' ? 'rgba(22,32,54,.56)' : 'rgba(255,255,255,.58)'};
-    --glass-border: ${appearance === 'dark' ? 'rgba(255,255,255,.16)' : 'rgba(255,255,255,.75)'};
-    --glass-highlight: ${appearance === 'dark' ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.95)'};
-    --glass-sheen: ${appearance === 'dark' ? 'rgba(255,255,255,.14)' : 'rgba(255,255,255,.55)'};
+    --glass-fill: rgba(255,255,255,.58);
+    --glass-border: rgba(255,255,255,.75);
+    --glass-highlight: rgba(255,255,255,.95);
+    --glass-sheen: rgba(255,255,255,.55);
     /* Contorno da cauda: o aro branco do balão some sobre o mapa claro (o
        balão se destaca pela sombra, que a cauda recortada não tem). */
-    --glass-tip-edge: ${appearance === 'dark' ? 'rgba(255,255,255,.28)' : 'rgba(15,23,42,.22)'};
-    --glass-tip-fill: ${appearance === 'dark' ? 'rgba(24,34,56,.94)' : 'rgba(250,252,251,.94)'};
+    --glass-tip-edge: rgba(15,23,42,.22);
+    --glass-tip-fill: rgba(250,252,251,.94);
+    --page-bg: #EDF5EF;
+    --ctrl-icon-filter: none;
+    --attrib-bg: rgba(255,255,255,.88);
   }
-  html, body, #map { height: 100%; width: 100%; margin: 0; background: ${appearance === 'dark' ? '#0B1220' : '#EDF5EF'}; font-family: "Bricolage Grotesque", system-ui, sans-serif; }
+  /* Tema escuro: trocado no lugar (data-theme no <html>, ver daquiSetAppearance). */
+  :root[data-theme="dark"] {
+    --surface: #111A2E;
+    --text: #F1F5F9;
+    --muted: #9FB0C3;
+    --border: #2D3B55;
+    --green: #4ADE80;
+    --shadow: rgba(0,0,0,.48);
+    --glass-fill: rgba(22,32,54,.56);
+    --glass-border: rgba(255,255,255,.16);
+    --glass-highlight: rgba(255,255,255,.22);
+    --glass-sheen: rgba(255,255,255,.14);
+    --glass-tip-edge: rgba(255,255,255,.28);
+    --glass-tip-fill: rgba(24,34,56,.94);
+    --page-bg: #0B1220;
+    --ctrl-icon-filter: invert(1) brightness(1.35);
+    --attrib-bg: rgba(11,18,32,.86);
+  }
+  html, body, #map { height: 100%; width: 100%; margin: 0; background: var(--page-bg); font-family: "Bricolage Grotesque", system-ui, sans-serif; }
   .maplibregl-popup { z-index: 5; }
   .maplibregl-popup-content {
     position: relative; padding: 0; width: 224px; cursor: pointer; overflow: hidden;
@@ -154,17 +258,19 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
   .maplibregl-popup-content:hover::before { opacity: 1; }
   .maplibregl-popup-content { transition: scale .45s cubic-bezier(.34,1.56,.64,1); }
   .maplibregl-popup-content:active { scale: 1.035 .985; transition-duration: .12s; }
-  /* Surge crescendo a partir da cauda (transform-origin = ponta da cauda,
-     ver placePopup), rápido. Pela propriedade "scale", que compõe com o
-     transform de posição que o MapLibre põe no container. Sem opacidade no
-     container: opacity/filter num ancestral vira a "raiz" do backdrop-filter
-     e o vidro do balão e da cauda deixaria de desfocar o mapa. */
-  .maplibregl-popup.daqui-pop { animation: daqui-grow ${MAP_POPUP_GROW_MS}ms cubic-bezier(.2,.9,.35,1.12); }
+  /* Surge crescendo de dentro do pin (transform-origin = cabeça do pin, ver
+     placePopup), rápido. A escala fica num miolo (.daqui-pop-body: conteúdo +
+     cauda), não no container: o "scale" do container compõe com o translate
+     que o MapLibre põe nele e escalava também a posição — o balão vinha
+     voando do canto do mapa. Sem opacidade: opacity/filter num ancestral
+     vira a "raiz" do backdrop-filter e o vidro deixaria de desfocar o mapa. */
+  .daqui-pop-body { position: relative; }
+  .daqui-pop-body.daqui-pop { animation: daqui-grow ${MAP_POPUP_GROW_MS}ms cubic-bezier(.2,.9,.35,1.12); }
   @keyframes daqui-grow {
-    from { scale: .3; }
+    from { scale: .04; }
     to { scale: 1; }
   }
-  @media (prefers-reduced-motion: reduce) { .maplibregl-popup.daqui-pop { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .daqui-pop-body.daqui-pop { animation: none; } }
   /* A seta do MapLibre é um triângulo de borda sólida e não acompanha o
      balão deslocado pra caber na tela — a cauda é nossa (.daqui-tip, ver
      placePopup): um triângulo SVG desenhado apontando pra esquerda e girado
@@ -198,8 +304,8 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
   .daqui-card-hint { font-size: 11px; font-weight: 700; color: var(--green); margin-top: 9px; display: flex; align-items: center; gap: 3px; }
   .maplibregl-ctrl-group { background: var(--surface); border: 1px solid var(--border); box-shadow: 0 2px 8px var(--shadow); }
   .maplibregl-ctrl-group button + button { border-top-color: var(--border); }
-  .maplibregl-ctrl button .maplibregl-ctrl-icon { filter: ${appearance === 'dark' ? 'invert(1) brightness(1.35)' : 'none'}; }
-  .maplibregl-ctrl-attrib { background: ${appearance === 'dark' ? 'rgba(11,18,32,.86)' : 'rgba(255,255,255,.88)'} !important; color: var(--muted); }
+  .maplibregl-ctrl button .maplibregl-ctrl-icon { filter: var(--ctrl-icon-filter); }
+  .maplibregl-ctrl-attrib { background: var(--attrib-bg) !important; color: var(--muted); }
   .maplibregl-ctrl-attrib a { color: var(--green); }
   /* O compacto do MapLibre é um <details> nativo: uma vez tocado ele fica aberto pra sempre
      (nada fecha sozinho), cobrindo o mapa com o texto todo. Troca pra hover/foco: some assim
@@ -235,9 +341,17 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
   function sendBounds() {
     // Girando em órbita o recorte muda a cada quadro, mas é o mesmo lugar —
     // manda uma vez só quando a câmera para (ver stopOrbit).
+    postCamera();
     if (orbitFrame) return;
     var b = map.getBounds();
     post({ bounds: { south: b.getSouth(), north: b.getNorth(), west: b.getWest(), east: b.getEast(), zoom: map.getZoom() } });
+  }
+  function postCamera() {
+    var c = map.getCenter();
+    post({ camera: {
+      latitude: c.lat, longitude: c.lng, zoom: map.getZoom(),
+      pitch: map.getPitch(), bearing: map.getBearing(), orbiting: !!orbitFrame,
+    } });
   }
   // Nunca encolhe abaixo de MIN_PIN_SCALE do tamanho normal (ver
   // constants/config.ts) — perto disso o pin vira um pontinho difícil de
@@ -388,6 +502,7 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
     place: '<path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z" fill="currentColor"/>',
     day: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 9.5h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
     time: '<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+    going: '<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.2 12.3l2.6 2.6 5-5.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
     allDay: '<circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
   };
   function icon(name, color) {
@@ -423,6 +538,7 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
       when.appendChild(more);
     }
     box.appendChild(when);
+    if (ev.going) when.appendChild(part('going', ev.accent, ev.going));
     if (ev.types && ev.types.length) {
       var types = document.createElement('div'); types.className = 'daqui-ev-types';
       ev.types.forEach(function (t) {
@@ -461,11 +577,13 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
   // CSS/border-radius), então geramos um ícone SVG por cor sob demanda e
   // registramos com map.addImage — o symbol layer referencia pelo nome.
   var iconPromises = {};
+  var iconImages = {};
   function loadSvgIcon(name, svg) {
     if (iconPromises[name]) return iconPromises[name];
     var img = new Image();
     var promise = new Promise(function (resolve) {
       img.onload = function () {
+        iconImages[name] = img;
         if (!map.hasImage(name)) map.addImage(name, img, { pixelRatio: 2 });
         resolve(name);
       };
@@ -473,6 +591,12 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
     iconPromises[name] = promise;
     return promise;
+  }
+  // Estilo recarregado do zero (troca de tema sem diff) perde as imagens.
+  function restoreIcons() {
+    Object.keys(iconImages).forEach(function (name) {
+      if (!map.hasImage(name)) map.addImage(name, iconImages[name], { pixelRatio: 2 });
+    });
   }
   function pinIconNameFor(color) { return 'pin-' + String(color).replace('#', ''); }
   function ensurePinIcon(color) {
@@ -503,13 +627,18 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
     });
   }
 
+  function styleUrl(appearance) {
+    return appearance === 'dark'
+      ? 'https://tiles.openfreemap.org/styles/dark'
+      : 'https://tiles.openfreemap.org/styles/liberty';
+  }
   var map = new maplibregl.Map({
     container: 'map',
-    style: CFG.appearance === 'dark'
-      ? 'https://tiles.openfreemap.org/styles/dark'
-      : 'https://tiles.openfreemap.org/styles/liberty',
+    style: styleUrl(CFG.appearance),
     center: CFG.center,
     zoom: CFG.zoom,
+    pitch: CFG.pitch,
+    bearing: CFG.bearing,
     interactive: CFG.interactive,
     // No touch, tocar duas vezes NO MESMO pin é o gesto que confirma e
     // navega (ver addMarkerLayers). Isso colide com o double-tap-to-zoom
@@ -610,6 +739,23 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
         }
       } catch (_) {}
     });
+    if (CFG.mutedRoads) muteRoads(dark);
+  }
+
+  // Toda linha de via (source-layer "transportation": rodovia, rua, ponte,
+  // túnel, trilho, contorno/casing) vira um cinza neutro bem apagado, e o
+  // casing some — o verde das vias competia com o contorno dos bairros.
+  function muteRoads(dark) {
+    (map.getStyle().layers || []).forEach(function (layer) {
+      if (layer.type !== 'line') return;
+      var key = (layer.id + ' ' + (layer['source-layer'] || '')).toLowerCase();
+      if (!/transportation|road|highway|bridge|tunnel|street|path|rail/.test(key)) return;
+      if (/water|boundary|admin/.test(key)) return;
+      try {
+        map.setPaintProperty(layer.id, 'line-color', dark ? '#5B616B' : '#A3AAB4');
+        map.setPaintProperty(layer.id, 'line-opacity', /casing/.test(key) ? 0 : ${NEIGHBORHOOD_MAP_ROAD_OPACITY});
+      } catch (_) {}
+    });
   }
 
   // O hillshade da Esri é uma imagem contínua em tons de cinza (plano
@@ -631,8 +777,9 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
         'daqui-relief://',
         'https://services.arcgisonline.com/arcgis/rest/services/Elevation/World_Hillshade/MapServer/tile/',
       );
-      var dark = CFG.appearance === 'dark';
-      var fill = dark ? [35, 37, 39] : [216, 222, 218];
+      // Cor do tema claro sempre — o escuro escurece na pintura da camada
+      // (reliefPaint), então trocar de tema não reprocessa nenhum tile.
+      var fill = [216, 222, 218];
       return fetch(url)
         .then(function (resp) { return resp.blob(); })
         .then(function (blob) { return createImageBitmap(blob); })
@@ -674,8 +821,13 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
       id: 'daqui-relief',
       type: 'raster',
       source: 'daqui-relief',
-      paint: { 'raster-opacity': 0.65 },
+      paint: reliefPaint(CFG.appearance === 'dark'),
     }, firstLine && firstLine.id);
+  }
+  // Escuro: brightness-max ≈ 37/222 leva o cinza claro do tile a rgb(36,37,36)
+  // — a mesma família neutra do terreno escuro (ver recolorStyle).
+  function reliefPaint(dark) {
+    return { 'raster-opacity': 0.65, 'raster-brightness-max': dark ? 0.167 : 1 };
   }
 
   // Onde o balão abre: ao lado do pin (do lado com mais espaço primeiro),
@@ -688,6 +840,7 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
   var TIP_INSET = 22;    // cauda nunca entra na curva dos cantos (raio 16 + meia cauda)
   function placePopup(popup, lngLat, scale) {
     var el = popup.getElement();
+    var body = el.querySelector('.daqui-pop-body') || el;
     var content = el.querySelector('.maplibregl-popup-content');
     var w = content.offsetWidth, h = content.offsetHeight;
     var cw = map.getCanvas().clientWidth, ch = map.getCanvas().clientHeight;
@@ -723,7 +876,7 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
     // Ancorado pelo canto de cima-esquerdo (ver showPinPopup): o offset é a
     // posição exata do balão.
     popup.setOffset([best.left - p.x, best.top - p.y]);
-    var tip = el.querySelector('.daqui-tip');
+    var tip = body.querySelector('.daqui-tip');
     if (!tip) {
       tip = document.createElement('div');
       // Apontando pra esquerda, base em x=12 (1px dentro do balão), ponta
@@ -731,14 +884,15 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
       tip.innerHTML = '<svg width="13" height="22" viewBox="0 0 13 22" aria-hidden="true">' +
         '<path d="M12 0 L2.4 9.4 Q1 11 2.4 12.6 L12 22 Z" fill="var(--glass-tip-fill)"/>' +
         '<path d="M11.5 0.5 L2.4 9.4 Q1 11 2.4 12.6 L11.5 21.5" fill="none" stroke="var(--glass-tip-edge)" stroke-width="1"/></svg>';
-      el.appendChild(tip);
+      body.appendChild(tip);
     }
     tip.className = 'daqui-tip daqui-tip-' + best.dir;
     // Centro da base (12, 11 no SVG) 1px pra dentro da borda do balão.
     var inset = { left: [1, 0], right: [-1, 0], top: [0, 1], bottom: [0, -1] }[best.dir];
     tip.style.left = (best.tipX + inset[0] - 12) + 'px';
     tip.style.top = (best.tipY + inset[1] - 11) + 'px';
-    el.style.transformOrigin = best.tipX + 'px ' + best.tipY + 'px';
+    // Cresce a partir da cabeça do pin (fora do balão, nas coordenadas dele).
+    body.style.transformOrigin = (p.x - best.left) + 'px ' + (headY - best.top) + 'px';
   }
   function setActivePin(id) {
     if (activePinId === id) return;
@@ -748,8 +902,10 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
     if (id) animatePin(id, false);
     if (map.getSource('daqui-markers')) map.getSource('daqui-markers').setData(geojson(CFG.markers));
   }
+  var hoverPopupId = null;  // pin dono do balão aberto
   function hidePinPopup() {
     if (hoverPopup) { hoverPopup.remove(); hoverPopup = null; }
+    hoverPopupId = null;
   }
   // O balão vive num elemento à parte do pin (fora do canvas), então sair do
   // pin em direção ao balão já dispara mouseleave do pin antes do cursor
@@ -786,10 +942,19 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
     hoverPopup = new maplibregl.Popup({
       closeButton: false, closeOnClick: false, anchor: 'top-left', maxWidth: 'none',
     }).setLngLat(coordinates).setDOMContent(card).addTo(map);
+    // Miolo que leva a animação (ver .daqui-pop-body no CSS). O MapLibre
+    // guarda a referência do conteúdo, então movê-lo de pai não atrapalha.
+    var popEl = hoverPopup.getElement();
+    var body = document.createElement('div');
+    body.className = 'daqui-pop-body';
+    popEl.insertBefore(body, popEl.firstChild);
+    body.appendChild(popEl.querySelector('.maplibregl-popup-content'));
     placePopup(hoverPopup, coordinates, id === activePinId ? PIN_HOVER_SCALE : pinScale(marker));
-    hoverPopup.getElement().classList.add('daqui-pop');
+    body.classList.add('daqui-pop');
+    hoverPopupId = id;
   }
 
+  function clusterColor(dark) { return dark ? '#16A34A' : '#22C55E'; }
   function addMarkerLayers() {
     ensureIconsFor(CFG.markers);
     map.addSource('daqui-markers', {
@@ -799,7 +964,7 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
       cluster: true, clusterRadius: 50, clusterMaxZoom: 13,
     });
     map.addLayer({ id: 'daqui-clusters', type: 'circle', source: 'daqui-markers', filter: ['has', 'point_count'], paint: {
-      'circle-color': CFG.appearance === 'dark' ? '#16A34A' : '#22C55E',
+      'circle-color': clusterColor(CFG.appearance === 'dark'),
       'circle-radius': ['step', ['get', 'point_count'], 18, 20, 22, 100, 27],
       'circle-stroke-width': 3, 'circle-stroke-color': '#FFFFFF',
     }});
@@ -872,6 +1037,11 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
         var feature = e.features && e.features[0]; if (!feature) return;
         var id = String(feature.properties.id);
         setActivePin(id);
+        // O pin crescendo no hover re-manda o source a cada quadro, e nesse
+        // meio-tempo o MapLibre às vezes "perde" a feature sob o cursor —
+        // dispara mouseleave + mouseenter de novo no mesmo pin. Sem isto, o
+        // balão era recriado (e a animação de surgir repetia) a cada vez.
+        if (hoverPopup && hoverPopupId === id) return;
         showPinPopup(id, feature.geometry.coordinates);
       });
       map.on('mouseleave', 'daqui-pins', function () {
@@ -884,6 +1054,156 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
     }
   }
 
+  // ── Áreas (polígonos): preenchimento com opacidade pela intensidade,
+  // contorno, rótulo no centro. Hover/seleção por feature-state.
+  var hoveredAreaId = null;
+  var selectedAreaId = CFG.selectedAreaId ? String(CFG.selectedAreaId) : null;
+  function areaFeatures(areas) {
+    return {
+      type: 'FeatureCollection',
+      features: (areas || []).map(function (a) {
+        return { type: 'Feature', properties: { id: String(a.id), color: a.color, intensity: a.intensity || 0, kind: a.kind || 'area' },
+          geometry: { type: 'MultiPolygon', coordinates: a.polygons } };
+      }),
+    };
+  }
+  function areaLabels(areas) {
+    return {
+      type: 'FeatureCollection',
+      features: (areas || []).map(function (a) {
+        return { type: 'Feature', properties: { id: String(a.id), name: a.name, label: a.label || '', kind: a.kind || 'area' },
+          geometry: { type: 'Point', coordinates: a.center } };
+      }),
+    };
+  }
+  function areaById(id) {
+    return (CFG.areas || []).find(function (a) { return String(a.id) === String(id); });
+  }
+  function setAreaState(id, key, on) {
+    if (id === null || !map.getSource('daqui-areas')) return;
+    var st = {}; st[key] = on;
+    map.setFeatureState({ source: 'daqui-areas', id: String(id) }, st);
+  }
+  function highlightHaloColor(dark) { return dark ? 'rgba(11,18,32,.85)' : 'rgba(255,255,255,.95)'; }
+  function areaLabelPaint(dark) {
+    return {
+      'text-color': dark ? '#F1F5F9' : '#0F172A',
+      'text-halo-color': dark ? 'rgba(11,18,32,.9)' : 'rgba(255,255,255,.92)', 'text-halo-width': 1.6,
+    };
+  }
+  function addAreaLayers() {
+    var dark = CFG.appearance === 'dark';
+    var firstSymbol = (map.getStyle().layers || []).find(function (layer) { return layer.type === 'symbol'; });
+    var before = firstSymbol ? firstSymbol.id : undefined;
+    map.addSource('daqui-areas', { type: 'geojson', data: areaFeatures(CFG.areas), promoteId: 'id' });
+    map.addSource('daqui-area-labels', { type: 'geojson', data: areaLabels(CFG.areas) });
+    map.addLayer({ id: 'daqui-areas-fill', type: 'fill', source: 'daqui-areas', paint: {
+      'fill-color': ['get', 'color'],
+      'fill-opacity': ['case',
+        ['==', ['get', 'kind'], 'outline'], 0,
+        ['boolean', ['feature-state', 'selected'], false], ['+', 0.3, ['*', 0.35, ['get', 'intensity']]],
+        ['boolean', ['feature-state', 'hover'], false], ['+', 0.18, ['*', 0.4, ['get', 'intensity']]],
+        ['+', 0.05, ['*', 0.45, ['get', 'intensity']]]],
+      'fill-opacity-transition': { duration: 180 },
+    }}, before);
+    // Contorno por cima de TUDO do estilo (inclusive prédios 3D e nomes de
+    // rua) — é a informação principal deste mapa; só os rótulos dos bairros
+    // e os pins vêm depois.
+    map.addLayer({ id: 'daqui-areas-line', type: 'line', source: 'daqui-areas', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: {
+      'line-color': ['get', 'color'],
+      'line-opacity': ['case', ['==', ['get', 'kind'], 'outline'], 0.5,
+        ['boolean', ['feature-state', 'selected'], false], 1, 0.7],
+      'line-width': ['case', ['==', ['get', 'kind'], 'outline'], 1.8,
+        ['boolean', ['feature-state', 'selected'], false], 3,
+        ['boolean', ['feature-state', 'hover'], false], 2,
+        ['==', ['get', 'kind'], 'city'], 0.8, 1.1],
+    }});
+    // Destaque do lugar escolhido: halo largo + linha da cor da métrica.
+    map.addSource('daqui-highlight', { type: 'geojson', data: highlightData(CFG.highlight) });
+    map.addLayer({ id: 'daqui-highlight-halo', type: 'line', source: 'daqui-highlight', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: {
+      'line-color': highlightHaloColor(dark), 'line-width': 8,
+    }});
+    map.addLayer({ id: 'daqui-highlight-line', type: 'line', source: 'daqui-highlight', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: {
+      'line-color': ['get', 'color'], 'line-width': 3.6,
+    }});
+    var labelText = ['format', ['get', 'name'], { 'font-scale': 1 }, '\\n', {}, ['get', 'label'], { 'font-scale': 0.82, 'text-font': ['literal', ['Noto Sans Regular']] }];
+    var labelPaint = areaLabelPaint(dark);
+    map.addLayer({ id: 'daqui-areas-label', type: 'symbol', source: 'daqui-area-labels', minzoom: 11,
+      filter: ['==', ['get', 'kind'], 'area'], layout: {
+      'text-field': labelText,
+      'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 11, 10.5, 15, 14],
+      'text-max-width': 8, 'text-padding': 4,
+    }, paint: labelPaint });
+    // Municípios: rótulo desde o zoom de estado (a colisão de símbolos do
+    // MapLibre já esconde os que não cabem).
+    map.addLayer({ id: 'daqui-areas-city-label', type: 'symbol', source: 'daqui-area-labels', minzoom: 5,
+      filter: ['in', ['get', 'kind'], ['literal', ['city', 'district']]], layout: {
+      'text-field': labelText,
+      'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 5, 9.5, 11, 13],
+      'text-max-width': 7, 'text-padding': 6,
+    }, paint: labelPaint });
+    if (selectedAreaId) setAreaState(selectedAreaId, 'selected', true);
+    if (!CFG.interactive) return;
+    // Contorno de município (kind outline) fica por baixo das subdivisões e
+    // não reage a mouse nem toque.
+    function touchable(e) {
+      return (e.features || []).find(function (f) { return f.properties.kind !== 'outline'; });
+    }
+    map.on('mousemove', 'daqui-areas-fill', function (e) {
+      var f = touchable(e);
+      if (!f) {
+        setAreaState(hoveredAreaId, 'hover', false); hoveredAreaId = null;
+        map.getCanvas().style.cursor = ''; return;
+      }
+      var id = String(f.properties.id);
+      if (id === hoveredAreaId) return;
+      setAreaState(hoveredAreaId, 'hover', false);
+      hoveredAreaId = id;
+      setAreaState(id, 'hover', true);
+      map.getCanvas().style.cursor = 'pointer';
+    });
+    map.on('mouseleave', 'daqui-areas-fill', function () {
+      setAreaState(hoveredAreaId, 'hover', false);
+      hoveredAreaId = null;
+      map.getCanvas().style.cursor = '';
+    });
+    map.on('click', 'daqui-areas-fill', function (e) {
+      // Pin por cima de uma área: o clique é do pin.
+      if (map.getLayer('daqui-pins') && map.queryRenderedFeatures(e.point, { layers: ['daqui-pins', 'daqui-stacks', 'daqui-clusters'] }).length) return;
+      var f = touchable(e); if (f) post({ areaId: String(f.properties.id) });
+    });
+  }
+  window.daquiSetAreas = function (areas) {
+    CFG.areas = areas || [];
+    var src = map.getSource('daqui-areas');
+    if (!src) return;
+    src.setData(areaFeatures(CFG.areas));
+    map.getSource('daqui-area-labels').setData(areaLabels(CFG.areas));
+    // setData zera os feature-states — reaplica.
+    if (selectedAreaId) setAreaState(selectedAreaId, 'selected', true);
+    if (hoveredAreaId) setAreaState(hoveredAreaId, 'hover', true);
+  };
+  // Seleciona (destaca) a área e, com fit, enquadra o bairro inteiro.
+  function highlightData(h) {
+    return { type: 'FeatureCollection', features: h && h.polygons && h.polygons.length ? [{
+      type: 'Feature', properties: { color: h.color }, geometry: { type: 'MultiPolygon', coordinates: h.polygons },
+    }] : [] };
+  }
+  window.daquiSetHighlight = function (h) {
+    CFG.highlight = h || null;
+    var src = map.getSource('daqui-highlight');
+    if (src) src.setData(highlightData(CFG.highlight));
+  };
+  window.daquiSelectArea = function (id, fit) {
+    setAreaState(selectedAreaId, 'selected', false);
+    selectedAreaId = id ? String(id) : null;
+    setAreaState(selectedAreaId, 'selected', true);
+    var area = selectedAreaId && areaById(selectedAreaId);
+    if (fit && area) {
+      map.fitBounds([[area.bbox[0], area.bbox[1]], [area.bbox[2], area.bbox[3]]], { padding: 48, maxZoom: 16, duration: 900, essential: true });
+    }
+  };
+
   function placePicked(lng, lat, notify) {
     if (!pickMarker) {
       var element = document.createElement('div'); element.className = 'daqui-pick-pin';
@@ -894,8 +1214,11 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
   }
 
   map.on('load', function () {
+    // O outro tema já fica baixado pra troca ser imediata (ver daquiSetAppearance).
+    if (CFG.interactive) fetchStyle(CFG.appearance === 'dark' ? 'light' : 'dark').catch(function () {});
     recolorStyle();
     addRelief();
+    addAreaLayers();
     // Já marca o pin de foco como ativo (tamanho normal) antes do source
     // nascer, senão ele apareceria encolhido por idade num primeiro frame.
     // markerById só é populado dentro de addMarkerLayers → geojson →
@@ -955,10 +1278,13 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
   var resetting = false;    // voltando pro ortogonal — segura a roda até acabar
   var resetTimer = null;
   var orbitTarget = null;   // nonce do flyTo em órbita ainda chegando
+  var orbitPosted = 0;
   function orbitTick(now) {
     if (orbitLast) map.setBearing(map.getBearing() + ((now - orbitLast) / 1000) * ${MAP_ORBIT_DEGREES_PER_SECOND});
     orbitLast = now;
     orbitFrame = requestAnimationFrame(orbitTick);
+    // Sem moveend durante o giro: a câmera vai de tempos em tempos.
+    if (now - orbitPosted > 400) { orbitPosted = now; postCamera(); }
   }
   function startOrbit() {
     if (orbitFrame) return;
@@ -1014,6 +1340,12 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
       if (!resetting) resetOrbit();
     });
   }
+  // Reaberto em órbita (ver LeafletHtmlOptions.orbit): já inclinado pelo
+  // CFG; volta a girar assim que o mapa carrega.
+  if (CFG.orbit) {
+    oblique = true;
+    map.once('load', startOrbit);
+  }
   window.daquiSetOrbit = function (on) {
     if (!on) resetOrbit();
   };
@@ -1026,6 +1358,12 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
     resetting = false;
     clearTimeout(resetTimer);
     map.scrollZoom.enable();
+    if (target.bbox) {
+      oblique = false;
+      map.fitBounds([[target.bbox[0], target.bbox[1]], [target.bbox[2], target.bbox[3]]],
+        { padding: 48, maxZoom: 15, pitch: 0, bearing: 0, duration: 1100, essential: true });
+      return;
+    }
     var camera = {
       center: [target.longitude, target.latitude],
       zoom: Math.max(map.getZoom(), target.zoom || 16),
@@ -1050,12 +1388,85 @@ export function buildLeafletHtml(opts: LeafletHtmlOptions): string {
       if (target.orbit && orbitTarget === target.nonce) startOrbit();
     });
   };
+  // ── Tema claro/escuro trocado no lugar ──────────────────────────────
+  // Recriar o iframe recarregava MapLibre, estilo, todos os tiles e o relevo
+  // (processado pixel a pixel na thread principal) — lento e travando. Os
+  // dois estilos do OpenFreeMap têm as mesmas fontes, sprite e glyphs, então
+  // setStyle com diff só troca a pintura das camadas: tiles, ícones e câmera
+  // ficam. As camadas nossas (daqui-*) atravessam a troca pelo transformStyle.
+  var styleJson = {};
+  function fetchStyle(appearance) {
+    if (!styleJson[appearance]) {
+      styleJson[appearance] = fetch(styleUrl(appearance)).then(function (r) { return r.json(); })
+        .catch(function (err) { delete styleJson[appearance]; throw err; });
+    }
+    return styleJson[appearance];
+  }
+  function keepOurLayers(prev, next) {
+    if (!prev) return next;
+    var sources = Object.assign({}, next.sources);
+    Object.keys(prev.sources || {}).forEach(function (id) {
+      if (id.indexOf('daqui-') === 0) sources[id] = prev.sources[id];
+    });
+    var layers = next.layers.slice();
+    function indexOfFirst(type) {
+      for (var i = 0; i < layers.length; i++) if (layers[i].type === type && layers[i].id.indexOf('daqui-') !== 0) return i;
+      return layers.length;
+    }
+    (prev.layers || []).forEach(function (layer) {
+      if (layer.id.indexOf('daqui-') !== 0) return;
+      // Mesmas posições de addRelief/addAreaLayers; o resto vai por cima, na ordem.
+      if (layer.id === 'daqui-relief') layers.splice(indexOfFirst('line'), 0, layer);
+      else if (layer.id === 'daqui-areas-fill') layers.splice(indexOfFirst('symbol'), 0, layer);
+      else layers.push(layer);
+    });
+    return Object.assign({}, next, { sources: sources, layers: layers });
+  }
+  function applyAppearanceExtras() {
+    var dark = CFG.appearance === 'dark';
+    restoreIcons();
+    recolorStyle();
+    function paint(id, prop, value) { if (map.getLayer(id)) map.setPaintProperty(id, prop, value); }
+    var relief = reliefPaint(dark);
+    Object.keys(relief).forEach(function (k) { paint('daqui-relief', k, relief[k]); });
+    paint('daqui-clusters', 'circle-color', clusterColor(dark));
+    paint('daqui-highlight-halo', 'line-color', highlightHaloColor(dark));
+    var label = areaLabelPaint(dark);
+    Object.keys(label).forEach(function (k) {
+      paint('daqui-areas-label', k, label[k]);
+      paint('daqui-areas-city-label', k, label[k]);
+    });
+    // Sem diff (fallback) as fontes geojson renascem sem feature-state.
+    if (selectedAreaId) setAreaState(selectedAreaId, 'selected', true);
+    if (hoveredAreaId) setAreaState(hoveredAreaId, 'hover', true);
+  }
+  var appearanceSeq = 0;
+  window.daquiSetAppearance = function (appearance) {
+    if (!appearance || appearance === CFG.appearance) return;
+    var seq = ++appearanceSeq;
+    fetchStyle(appearance).then(function (json) {
+      if (seq !== appearanceSeq) return; // trocou de novo antes de chegar
+      CFG.appearance = appearance;
+      document.documentElement.setAttribute('data-theme', appearance);
+      // Diff aplicado = mesmo objeto Style, já pronto; se o MapLibre cair no
+      // recarregamento completo, o Style é novo e só fica pronto no style.load.
+      var before = map.style;
+      map.setStyle(JSON.parse(JSON.stringify(json)), { diff: true, transformStyle: keepOurLayers });
+      if (map.style === before) applyAppearanceExtras();
+      else map.once('style.load', applyAppearanceExtras);
+    }).catch(function () {});
+  };
+
   window.addEventListener('message', function (e) {
     try {
       var message = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
       if (message && message.type === '${SET_MARKERS_MESSAGE_TYPE}' && message.markers) window.daquiSetMarkers(message.markers);
       if (message && message.type === '${FLY_TO_MESSAGE_TYPE}' && message.target) window.daquiFlyTo(message.target);
       if (message && message.type === '${SET_ORBIT_MESSAGE_TYPE}') window.daquiSetOrbit(!!message.on);
+      if (message && message.type === '${SET_AREAS_MESSAGE_TYPE}') window.daquiSetAreas(message.areas);
+      if (message && message.type === '${SELECT_AREA_MESSAGE_TYPE}') window.daquiSelectArea(message.id, !!message.fit);
+      if (message && message.type === '${SET_HIGHLIGHT_MESSAGE_TYPE}') window.daquiSetHighlight(message.highlight);
+      if (message && message.type === '${SET_APPEARANCE_MESSAGE_TYPE}') window.daquiSetAppearance(message.appearance);
     } catch (_) {}
   });
 </script>
