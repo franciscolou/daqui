@@ -46,16 +46,86 @@ export function EventTypeTagList({ types, size }: { types: EventTypeRef[]; size?
   );
 }
 
-// Onde cada tag extra "pousa" em relação ao "+N": empilhadas pra cima, cada
-// uma levemente desalinhada e torta — é o desalinho que dá o ar desajeitado.
-const LANDING = [
-  { x: -3, rotate: -3 },
-  { x: 5, rotate: 2.5 },
-  { x: -6, rotate: -2 },
-  { x: 3, rotate: 3.5 },
-  { x: -2, rotate: -3 },
-];
-const TAG_STEP = 30; // altura de uma tag + respiro
+// Tags extras pousam em volta da pílula: linha de cima, linha de baixo e
+// os dois lados, alternando — cada uma levemente torta, que é o desalinho
+// que dá o ar desajeitado.
+const TILT = [-3, 2.5, -2, 3.5, -2.5, 2, -3.5, 3];
+const BURST_GAP = 6;        // respiro entre a pílula e as tags (e entre tags)
+const BURST_TAG_H = 24;     // altura de uma tag "md"
+const EDGE_MARGIN = 8;      // não deixa tag sair da janela
+
+/** Largura aproximada de uma tag "md" (12px bold) — sem medir no DOM. */
+function estimateTagWidth(name: string): number {
+  return Math.min(180, 20 + name.length * 7.2);
+}
+
+type Spot = { x: number; y: number; rotate: number };
+
+/**
+ * Posição (centro, relativo ao centro da pílula) de cada tag extra. Ordem de
+ * preenchimento: cima, baixo, direita, esquerda, e daí cresce as linhas de
+ * cima/baixo pros lados. Lados que sairiam da janela (ou a linha de cima,
+ * colada no topo) ficam de fora.
+ */
+function burstSpots(
+  names: string[],
+  pill: { x: number; y: number; w: number; h: number } | null,
+  screenW: number,
+): Spot[] {
+  const pw = pill?.w ?? 90;
+  const ph = pill?.h ?? 22;
+  const widths = names.map(estimateTagWidth);
+  const roomTop = !pill || pill.y > BURST_TAG_H + BURST_GAP + EDGE_MARGIN;
+  const roomLeft = (w: number) => !pill || pill.x - BURST_GAP - w > EDGE_MARGIN;
+  const roomRight = (w: number) => !pill || pill.x + pw + BURST_GAP + w < screenW - EDGE_MARGIN;
+  const top: number[] = [];
+  const bottom: number[] = [];
+  const side: Record<number, 'left' | 'right'> = {};
+  const order: ('top' | 'bottom' | 'right' | 'left')[] = ['top', 'bottom', 'right', 'left'];
+  let usedLeft = false;
+  let usedRight = false;
+  widths.forEach((w, i) => {
+    for (let k = 0; k < 4; k++) {
+      const slot = order[(i + k) % 4];
+      if (slot === 'top' && roomTop && top.length <= bottom.length) return void top.push(i);
+      if (slot === 'bottom' && (bottom.length < top.length || !roomTop)) return void bottom.push(i);
+      if (slot === 'right' && !usedRight && roomRight(w)) { usedRight = true; side[i] = 'right'; return; }
+      if (slot === 'left' && !usedLeft && roomLeft(w)) { usedLeft = true; side[i] = 'left'; return; }
+    }
+    // Lados ocupados/sem espaço: vai pra linha mais curta.
+    (roomTop && top.length <= bottom.length ? top : bottom).push(i);
+  });
+  const spots: Spot[] = names.map((_, i) => ({ x: 0, y: 0, rotate: TILT[i % TILT.length] }));
+  const rowY = ph / 2 + BURST_GAP + BURST_TAG_H / 2;
+  const placeRow = (row: number[], y: number) => {
+    // Ordem de dentro pra fora: 1ª no meio, depois alterna direita/esquerda.
+    const arranged: number[] = [];
+    row.forEach((idx, n) => (n % 2 ? arranged.push(idx) : arranged.unshift(idx)));
+    const total = arranged.reduce((sum, idx) => sum + widths[idx], 0) + BURST_GAP * (arranged.length - 1);
+    let cursor = -total / 2;
+    // Linha mais larga que a janela permite: escorrega pra dentro.
+    if (pill) {
+      const cx = pill.x + pw / 2;
+      const shift =
+        Math.max(0, EDGE_MARGIN - (cx + cursor)) - Math.max(0, cx + cursor + total - (screenW - EDGE_MARGIN));
+      cursor += shift;
+    }
+    arranged.forEach((idx) => {
+      spots[idx].x = cursor + widths[idx] / 2;
+      spots[idx].y = y;
+      cursor += widths[idx] + BURST_GAP;
+    });
+  };
+  placeRow(top, -rowY);
+  placeRow(bottom, rowY);
+  Object.entries(side).forEach(([key, dir]) => {
+    const i = Number(key);
+    const dx = pw / 2 + BURST_GAP + widths[i] / 2;
+    spots[i].x = dir === 'right' ? dx : -dx;
+    spots[i].y = 0;
+  });
+  return spots;
+}
 
 /** Hover só onde existe mouse de verdade; no resto, segurar o dedo. */
 function usesHover(): boolean {
@@ -68,7 +138,7 @@ function usesHover(): boolean {
 
 /**
  * "Primeira tag +N" — as demais tags pulam pra fora (com uma mola leve,
- * meio bobas de propósito) e pousam empilhadas perto dela.
+ * meio bobas de propósito) e pousam em volta dela (ver `burstSpots`).
  * - Mouse: abrem ao passar por cima, recolhem ao sair (inclusive de cima das
  *   próprias tags, que contam como parte da área).
  * - Toque: segurar o dedo escurece a tela e abre; tocar fora recolhe.
@@ -161,8 +231,8 @@ export function EventTypeBurst({
     if (hideTimer.current) clearTimeout(hideTimer.current);
     hideTimer.current = null;
     if (openRef.current) return;
-    // Mede antes de abrir: perto do topo da janela (ex.: cabeçalho da tela
-    // do post) as tags descem em vez de subir.
+    // Mede antes de abrir: o tamanho da pílula define a distância das tags,
+    // e a posição na janela tira os lados (ou a linha de cima) que não cabem.
     anchorRef.current?.measureInWindow((x, y, w, h) => {
       setAnchor({ x: unzoom(x), y: unzoom(y), w: unzoom(w), h: unzoom(h) });
       show();
@@ -188,35 +258,35 @@ export function EventTypeBurst({
   if (!first) return null;
 
   const label = rest.length ? `${first.name} +${rest.length}` : first.name;
-  // Perto do topo da tela não cabe empilhar pra cima — vira pra baixo.
-  const goDown = !!anchor && anchor.y < (rest.length + 1) * TAG_STEP + 24;
+  const spots = burstSpots(rest.map((x) => x.name), anchor, screenW);
 
-  const burst = (direction: 1 | -1) =>
+  // Cada tag nasce no centro da pílula (caixa 0×0 centrada nela) e pula pro
+  // lugar dela em volta.
+  const burst = () =>
     rest.map((type, i) => {
-      const spot = LANDING[i % LANDING.length];
-      const lift = direction * (i + 1) * TAG_STEP;
+      const spot = spots[i];
       const value = progress[i];
       return (
-        <Animated.View
-          key={type.id}
-          style={[
-            styles.burstTag,
-            glassSurface(Colors, 999),
-            direction === -1 ? { bottom: 0 } : { top: 0 },
-            {
-              opacity: value.interpolate({ inputRange: [0, 0.25, 1], outputRange: [0, 1, 1], extrapolate: 'clamp' }),
-              transform: [
-                { translateX: value.interpolate({ inputRange: [0, 1], outputRange: [0, spot.x] }) },
-                { translateY: value.interpolate({ inputRange: [0, 1], outputRange: [0, lift] }) },
-                { scale: value.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }) },
-                { rotate: value.interpolate({ inputRange: [0, 1], outputRange: ['0deg', `${spot.rotate}deg`] }) },
-              ],
-            },
-          ]}
-        >
-          <GlassBackdrop radius={999} />
-          <EventTypeTag type={type} size="md" />
-        </Animated.View>
+        <View key={type.id} style={styles.burstOrigin} pointerEvents="box-none">
+          <Animated.View
+            style={[
+              styles.burstTag,
+              glassSurface(Colors, 999),
+              {
+                opacity: value.interpolate({ inputRange: [0, 0.25, 1], outputRange: [0, 1, 1], extrapolate: 'clamp' }),
+                transform: [
+                  { translateX: value.interpolate({ inputRange: [0, 1], outputRange: [0, spot.x] }) },
+                  { translateY: value.interpolate({ inputRange: [0, 1], outputRange: [0, spot.y] }) },
+                  { scale: value.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }) },
+                  { rotate: value.interpolate({ inputRange: [0, 1], outputRange: ['0deg', `${spot.rotate}deg`] }) },
+                ],
+              },
+            ]}
+          >
+            <GlassBackdrop radius={999} />
+            <EventTypeTag type={type} size="md" />
+          </Animated.View>
+        </View>
       );
     });
 
@@ -241,7 +311,7 @@ export function EventTypeBurst({
       >
         {pill}
         {hover && mounted && (
-          <View style={styles.burstLayer} pointerEvents="box-none">{burst(goDown ? 1 : -1)}</View>
+          <View style={styles.burstLayer} pointerEvents="box-none">{burst()}</View>
         )}
       </Pressable>
 
@@ -276,8 +346,7 @@ export function EventTypeBurst({
                 styles.modalAnchor,
                 {
                   left: anchor.x,
-                  top: goDown ? anchor.y : undefined,
-                  bottom: goDown ? undefined : screenH - anchor.y - anchor.h,
+                  top: anchor.y,
                   minWidth: anchor.w,
                   height: anchor.h,
                 },
@@ -286,7 +355,7 @@ export function EventTypeBurst({
               {/* Fundo opaco: o tom da pílula é translúcido e, por cima da
                   tela escurecida, ela também ficaria apagada. */}
               <View style={styles.pillLifted}>{pill}</View>
-              <View style={styles.burstLayer} pointerEvents="none">{burst(goDown ? 1 : -1)}</View>
+              <View style={styles.burstLayer} pointerEvents="none">{burst()}</View>
             </View>
           )}
           </View>
@@ -307,11 +376,21 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   pillCompact: { paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6 },
   pillText: { fontSize: 11, fontWeight: '700' },
   pillLifted: { alignSelf: 'flex-start', borderRadius: 8, backgroundColor: Colors.surface },
-  // As tags extras nascem exatamente em cima da pílula (mesmo canto) e
-  // daí "pulam" pra posição delas via translateY.
   burstLayer: { position: 'absolute', left: 0, top: 0, bottom: 0, right: 0, zIndex: 30 },
+  // Ponto 0×0 no centro da pílula: a tag (filho flex centralizado) fica
+  // centrada nele, seja qual for a largura, e daí pula via translate.
+  burstOrigin: {
+    position: 'absolute',
+    left: '50%',
+    top: '50%',
+    width: 0,
+    height: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'visible',
+  },
   // Vidro por baixo do tom da tag (glassSurface no JSX): ela flutua por cima da lista.
-  burstTag: { position: 'absolute', left: 0, borderRadius: 999 },
+  burstTag: { flexShrink: 0, borderRadius: 999 },
   dim: { backgroundColor: 'rgba(2, 6, 23, 0.55)' },
   modalAnchor: { position: 'absolute', justifyContent: 'center' },
 });

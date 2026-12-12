@@ -79,6 +79,9 @@ class Post(Base):
     # Impressões = pessoas distintas (fora o autor) que viram o post na tela
     # (ver PostImpression) — denormalizado como os outros contadores.
     impressions_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Presença em evento (ver EventAttendance): "Vou" e "Quero ir", denormalizados.
+    going_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    interested_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     important: Mapped[bool] = mapped_column(Boolean, default=False)
     # Enquete (category == "enquete"): se permite votos múltiplos e o prazo de encerramento.
     poll_multiple: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
@@ -182,6 +185,32 @@ class PostImpression(Base):
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+
+
+class AttendanceStatus(StrEnum):
+    INTERESTED = "interested"  # "Quero ir"
+    GOING = "going"  # "Vou"
+
+
+class EventAttendance(Base):
+    """Confirmação de presença num evento — 1 por (post, usuário); trocar de
+    "Quero ir" pra "Vou" atualiza a mesma linha. Contadores em
+    `Post.going_count`/`interested_count`."""
+
+    __tablename__ = "event_attendances"
+    __table_args__ = (UniqueConstraint("post_id", "user_id", name="uq_event_attendances_post_user"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    post_id: Mapped[int] = mapped_column(
+        ForeignKey("posts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    status: Mapped[AttendanceStatus] = mapped_column(String(12), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )

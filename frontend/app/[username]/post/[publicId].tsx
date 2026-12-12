@@ -40,6 +40,7 @@ import HoverTime from '../../../components/HoverTime';
 import ReportModal from '../../../components/ReportModal';
 import ConfirmModal from '../../../components/ConfirmModal';
 import PostStatusBanner from '../../../components/PostStatusBanner';
+import EventAttendance from '../../../components/EventAttendance';
 import EventPlaceCard from '../../../components/EventPlaceCard';
 import EventSchedule from '../../../components/EventSchedule';
 import { EventTypeBurst } from '../../../components/EventTypeTags';
@@ -78,7 +79,8 @@ export default function PostDetailScreen() {
   // `username` é decorativo (não precisa bater com o autor real) — a busca
   // é sempre por `publicId`, o identificador opaco que não expõe a posição
   // sequencial do post (ver lib/api.ts::getPostByPublicId).
-  const { publicId } = useLocalSearchParams<{ username: string; publicId: string }>();
+  // `comment=1`: veio do botão de comentar do card — foca o campo ao carregar.
+  const { publicId, comment: focusComment } = useLocalSearchParams<{ username: string; publicId: string; comment?: string }>();
   const { user } = useAuth();
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
@@ -124,6 +126,8 @@ export default function PostDetailScreen() {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [loadingReplies, setLoadingReplies] = useState<Set<string>>(new Set());
   const [quotedAd, setQuotedAd] = useState<Ad | null>(null);
+  // Tags do evento abertas: o cabeçalho sobe por cima do que vem abaixo.
+  const [typesOpen, setTypesOpen] = useState(false);
 
   useEffect(() => {
     if (post?.quotedAdId == null) {
@@ -155,8 +159,10 @@ export default function PostDetailScreen() {
       setPost(null);
     } finally {
       setLoading(false);
+      // O campo só existe depois do render com o post carregado.
+      if (focusComment) setTimeout(() => inputRef.current?.focus(), 80);
     }
-  }, [publicId]);
+  }, [publicId, focusComment]);
 
   useEffect(() => {
     load();
@@ -612,7 +618,7 @@ export default function PostDetailScreen() {
   const header = post && (
     <View>
       <View style={styles.post}>
-        <View style={styles.authorRow}>
+        <View style={[styles.authorRow, typesOpen && { zIndex: 20 }]}>
           <TouchableOpacity
             style={styles.authorRowLeft}
             onPress={() => router.push(`/user/${post.author.username}` as any)}
@@ -640,7 +646,7 @@ export default function PostDetailScreen() {
               </Text>
             </View>
             {post.category === 'evento' && !!post.eventTypes?.length && (
-              <EventTypeBurst types={post.eventTypes} compact />
+              <EventTypeBurst types={post.eventTypes} onOpenChange={setTypesOpen} compact />
             )}
           </View>
           <TouchableOpacity
@@ -666,6 +672,12 @@ export default function PostDetailScreen() {
             <EventSchedule post={post} variant="fact" />
           </View>
         ) : null}
+        <EventAttendance
+          key={`${post.id}:${post.myAttendance}:${post.goingCount}:${post.interestedCount}`}
+          post={post}
+          onChange={setPost}
+          spaced={!!post.media?.length}
+        />
         {post.poll && (
           <PollBlock
             poll={post.poll}
@@ -745,10 +757,16 @@ export default function PostDetailScreen() {
               <Text style={[styles.actionCount, liked && { color: Colors.error }]}>{likesCount}</Text>
             )}
           </View>
-          <View style={styles.actionBtn}>
+          <TouchableOpacity
+            style={styles.actionBtn}
+            onPress={() => {
+              setReplyingTo(null);
+              inputRef.current?.focus();
+            }}
+          >
             <Ionicons name="chatbubble-outline" size={18} color={Colors.textTertiary} />
             <Text style={styles.actionCount}>{commentCount}</Text>
-          </View>
+          </TouchableOpacity>
           <TouchableOpacity style={styles.actionBtn} onPress={() => setRepostMenuVisible(true)}>
             <Ionicons
               name="repeat-outline"

@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 
 from app.core.config import POST_IMPRESSIONS_MAX_BATCH
 from app.core.uploads import MediaType
-from app.models.post import PostCategory
+from app.models.post import AttendanceStatus, PostCategory
 from app.schemas.message import SharedCommentOut, SharedPostOut
 from app.schemas.user import UserPublic
 
@@ -99,6 +99,10 @@ class PostCreate(BaseModel):
     quoted_comment_id: Optional[int] = None
     # Citação de um anúncio (ads-backend, id opaco — ver models/post.py::quoted_ad_id).
     quoted_ad_id: Optional[int] = None
+    # Só conta empresarial sem bairro de atuação: bairro de destino do post
+    # quando ele não tem local marcado (o app manda o bairro "perto de mim"
+    # do feed) — ver services/post.py::create_post. Ignorado nas outras contas.
+    target_neighborhood: Optional[str] = None
 
 
 class PostUpdate(BaseModel):
@@ -109,6 +113,11 @@ class PostUpdate(BaseModel):
 
 class PostImpressionsIn(BaseModel):
     post_ids: list[int] = Field(min_length=1, max_length=POST_IMPRESSIONS_MAX_BATCH)
+
+
+class AttendanceIn(BaseModel):
+    # None = desmarcar.
+    status: Optional[AttendanceStatus] = None
 
 
 class PostOut(BaseModel):
@@ -130,6 +139,11 @@ class PostOut(BaseModel):
     comments_count: int
     shares_count: int
     impressions_count: int = 0
+    # Presença em evento ("Vou"/"Quero ir") — só eventos; my_attendance é do
+    # usuário logado.
+    going_count: int = 0
+    interested_count: int = 0
+    my_attendance: Optional[AttendanceStatus] = None
     important: bool
     created_at: datetime
     author: UserPublic

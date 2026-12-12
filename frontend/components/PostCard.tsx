@@ -18,6 +18,7 @@ import MentionText from './MentionText';
 import PollBlock from './PollBlock';
 import PostMediaGallery from './PostMediaGallery';
 import PostStatusBanner from './PostStatusBanner';
+import EventAttendance from './EventAttendance';
 import EventPlaceCard from './EventPlaceCard';
 import EventSchedule from './EventSchedule';
 import { EventTypeBurst } from './EventTypeTags';
@@ -70,6 +71,11 @@ export default function PostCard({ post, onPress, onDeleted }: PostCardProps) {
   }, [post.quotedAdId]);
 
   const openPost = () => router.push(`/${post.author.username}/post/${post.publicId}` as any);
+  // Comentar abre o post já com o campo de comentário em foco.
+  const openComments = () => router.push(`/${post.author.username}/post/${post.publicId}?comment=1` as any);
+  // Tags do evento abertas: a linha sobe por cima do título/texto abaixo
+  // (que vêm depois no DOM e pintariam por cima das tags que descem).
+  const [typesOpen, setTypesOpen] = useState(false);
 
   const toggleLike = async () => {
     if (busy) return;
@@ -203,7 +209,7 @@ export default function PostCard({ post, onPress, onDeleted }: PostCardProps) {
         </View>
 
         {/* Category + important */}
-        <View style={styles.tagRow}>
+        <View style={[styles.tagRow, typesOpen && styles.raised]}>
           <View style={[styles.catTag, { backgroundColor: catColor + '18' }]}>
             <Ionicons name={CATEGORY_ICONS[post.category] as any} size={10} color={catColor} />
             <Text style={[styles.catText, { color: catColor }]}>
@@ -213,7 +219,7 @@ export default function PostCard({ post, onPress, onDeleted }: PostCardProps) {
           {/* Tipos do evento na mesma linha: "Tipo +N", com os demais
               pulando pra fora no hover/toque longo (mesmo do mapa). */}
           {post.category === 'evento' && !!post.eventTypes?.length && (
-            <EventTypeBurst types={post.eventTypes} onPress={onPress ?? openPost} compact />
+            <EventTypeBurst types={post.eventTypes} onPress={onPress ?? openPost} onOpenChange={setTypesOpen} compact />
           )}
           {post.important && (
             <View style={styles.importantTag}>
@@ -242,6 +248,13 @@ export default function PostCard({ post, onPress, onDeleted }: PostCardProps) {
         {/* Campos específicos por categoria */}
         <PostDetails post={post} styles={styles} Colors={Colors} />
 
+        {/* Presença ("Quero ir" / "Vou") */}
+        <EventAttendance
+          key={`${post.id}:${post.myAttendance}:${post.goingCount}:${post.interestedCount}`}
+          post={post}
+          spaced={!!post.media?.length}
+        />
+
         {/* Fotos */}
         {!!post.media?.length && <PostMediaGallery media={post.media} />}
 
@@ -263,7 +276,7 @@ export default function PostCard({ post, onPress, onDeleted }: PostCardProps) {
             </Text>
           </TouchableOpacity>
 
-          <TouchableOpacity style={styles.actionBtn} onPress={openPost}>
+          <TouchableOpacity style={styles.actionBtn} onPress={openComments}>
             <Ionicons name="chatbubble-outline" size={17} color={Colors.textTertiary} />
             <Text style={styles.actionCount}>{post.commentsCount}</Text>
           </TouchableOpacity>
@@ -612,6 +625,7 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     fontWeight: '800',
   },
 
+  raised: { zIndex: 20 },
   actions: {
     flexDirection: 'row',
     alignItems: 'center',

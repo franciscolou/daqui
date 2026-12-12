@@ -6,7 +6,9 @@ from sqlalchemy.orm import Session
 from app.core.deps import get_current_moderator, get_current_user, get_db
 from app.models.post import PostCategory
 from app.models.user import User
+from app.schemas.moderation import ModerationRemoval
 from app.schemas.post import (
+    AttendanceIn,
     ImportantQuota,
     PollVoteIn,
     PostCreate,
@@ -195,6 +197,15 @@ def list_likers(
     return [user_service.public_view(current_user, u) for u in likers]
 
 
+def set_attendance(
+    post_id: int,
+    payload: AttendanceIn,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> PostOut:
+    return post.set_attendance(db, post_id, current_user, payload.status)
+
+
 def toggle_repost(
     post_id: int,
     db: Session = Depends(get_db),
@@ -222,7 +233,8 @@ def admin_list_by_author(
 
 def admin_delete_post(
     post_id: int,
+    payload: ModerationRemoval,
     db: Session = Depends(get_db),
     _mod: User = Depends(get_current_moderator),
 ) -> None:
-    post.admin_delete_post(db, post_id, _mod)
+    post.admin_delete_post(db, post_id, _mod, payload)

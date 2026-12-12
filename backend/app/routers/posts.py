@@ -91,6 +91,13 @@ router.get(
     response_model=list[UserPublic],
 )(post.list_likers)
 
+# "Vou" / "Quero ir" num evento (status null desmarca).
+router.put(
+    "/{post_id}/attendance",
+    response_model=PostOut,
+    dependencies=[rate_limit("reactions")],
+)(post.set_attendance)
+
 router.post(
     "/{post_id}/repost",
     response_model=PostOut,

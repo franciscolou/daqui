@@ -3,14 +3,17 @@ from datetime import date, datetime
 
 from sqlalchemy import desc, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.text import like_pattern, sql_fold
-from app.models.comment import Comment, CommentLike, CommentRepost
+from app.daos import comment as comment_dao
+from app.models.comment import Comment
 from app.models.event_type import EventType, PostEventType
 from app.models.message import Message
-from app.models.notification import Notification
+from app.models.notification import MODERATION_NOTIFICATION_TYPES, Notification
 from app.models.post import (
+    AttendanceStatus,
+    EventAttendance,
     PollOption,
     PollVote,
     Post,
@@ -358,24 +361,22 @@ def create(
     return post
 
 
-def delete(db: Session, post: Post) -> None:
-    """Exclusão definitiva (pelo autor). Antes de apagar a linha, desfaz tudo
-    que aponta pra ela ou pros comentários dela sem ON DELETE no banco —
-    notificações, denúncias, reposts, votos, DMs que encaminharam o post e
+def clear_references(db: Session, post: Post) -> None:
+    """Desfaz tudo que aponta pro post ou pros comentários dele sem ON DELETE
+    no banco — notificações, reposts, votos, DMs que encaminharam o post e
     citações (que passam a resolver pra None, mesmo comportamento já
-    documentado em Post.quoted_post_id/Message.shared_post_id)."""
-    comment_ids = select(Comment.id).where(Comment.post_id == post.id).scalar_subquery()
+    documentado em Post.quoted_post_id/Message.shared_post_id) — e apaga os
+    comentários. Não apaga o post nem faz commit: serve à exclusão pelo autor
+    (`delete`) e à eliminação da lixeira (services/trash.py::purge_expired).
+
+    Denúncias não são apagadas: perdem a referência e continuam contando no
+    relatório de transparência. Avisos de moderação ao autor também ficam,
+    mas sem a cópia do conteúdo."""
+    comment_ids = [cid for (cid,) in db.query(Comment.id).filter(Comment.post_id == post.id)]
     no_sync = {"synchronize_session": False}
 
-    db.query(CommentLike).filter(CommentLike.comment_id.in_(comment_ids)).delete(**no_sync)
-    db.query(CommentRepost).filter(CommentRepost.comment_id.in_(comment_ids)).delete(**no_sync)
-    db.query(Report).filter(Report.comment_id.in_(comment_ids)).delete(**no_sync)
-    db.query(Message).filter(Message.shared_comment_id.in_(comment_ids)).update(
-        {Message.shared_comment_id: None}, **no_sync
-    )
-    db.query(Post).filter(Post.quoted_comment_id.in_(comment_ids)).update(
-        {Post.quoted_comment_id: None}, **no_sync
-    )
+    if comment_ids:
+        comment_dao.clear_references(db, comment_ids)
     # Respostas apontam pro comentário-pai (FK na própria tabela): solta o
     # vínculo antes, pra ordem de exclusão não importar.
     db.query(Comment).filter(Comment.post_id == post.id).update({Comment.parent_id: None}, **no_sync)
@@ -399,8 +400,14 @@ def delete(db: Session, post: Post) -> None:
                 .count()
             )
 
+    db.query(Notification).filter(
+        Notification.post_id == post.id, Notification.type.in_(MODERATION_NOTIFICATION_TYPES)
+    ).update(
+        {Notification.post_id: None, Notification.target_text: None, Notification.snapshot: None},
+        **no_sync,
+    )
     db.query(Notification).filter(Notification.post_id == post.id).delete(**no_sync)
-    db.query(Report).filter(Report.post_id == post.id).delete(**no_sync)
+    db.query(Report).filter(Report.post_id == post.id).update({Report.post_id: None}, **no_sync)
     db.query(PostRepost).filter(PostRepost.post_id == post.id).delete(**no_sync)
     db.query(PollVote).filter(PollVote.post_id == post.id).delete(**no_sync)
     db.query(Message).filter(Message.shared_post_id == post.id).update(
@@ -410,6 +417,11 @@ def delete(db: Session, post: Post) -> None:
         {Post.quoted_post_id: None}, **no_sync
     )
     db.expire(post)
+
+
+def delete(db: Session, post: Post) -> None:
+    """Exclusão definitiva (pelo autor)."""
+    clear_references(db, post)
     db.delete(post)
     db.commit()
 
@@ -449,6 +461,18 @@ def record_impressions(db: Session, user_id: int, post_ids: list[int]) -> None:
             {Post.impressions_count: Post.impressions_count + 1}, synchronize_session=False
         )
     db.commit()
+
+
+def get_attendance(db: Session, post_id: int, user_id: int) -> EventAttendance | None:
+    return (
+        db.query(EventAttendance)
+        .filter(EventAttendance.post_id == post_id, EventAttendance.user_id == user_id)
+        .first()
+    )
+
+
+def set_attendance(db: Session, post_id: int, user_id: int, status: AttendanceStatus) -> None:
+    db.add(EventAttendance(post_id=post_id, user_id=user_id, status=status))
 
 
 def add_like(db: Session, post_id: int, user_id: int) -> None:
@@ -503,6 +527,68 @@ def count_quotes_by_author(db: Session, post_id: int, author_id: int) -> int:
         .filter(Post.quoted_post_id == post_id, Post.author_id == author_id)
         .count()
     )
+
+
+# ── Estado do usuário em lote (feed) ──────────────────────────────────
+# Versões em lote de get_like/get_repost/count_quotes_by_author/
+# get_attendance/get_user_votes: uma query por tipo para a página inteira, em
+# vez de uma por post (ver services/post.py::_viewer_flags).
+def liked_post_ids(db: Session, user_id: int, post_ids: list[int]) -> set[int]:
+    rows = db.execute(
+        select(PostLike.post_id).where(PostLike.user_id == user_id, PostLike.post_id.in_(post_ids))
+    )
+    return {r[0] for r in rows}
+
+
+def reposted_post_ids(db: Session, user_id: int, post_ids: list[int]) -> set[int]:
+    """Posts que o usuário repostou (simples) ou citou — os dois acendem o botão."""
+    reposts = db.execute(
+        select(PostRepost.post_id).where(PostRepost.user_id == user_id, PostRepost.post_id.in_(post_ids))
+    )
+    quotes = db.execute(
+        select(Post.quoted_post_id).where(Post.author_id == user_id, Post.quoted_post_id.in_(post_ids))
+    )
+    return {r[0] for r in reposts} | {r[0] for r in quotes}
+
+
+def attendance_by_post(db: Session, user_id: int, post_ids: list[int]) -> dict[int, str]:
+    rows = db.execute(
+        select(EventAttendance.post_id, EventAttendance.status).where(
+            EventAttendance.user_id == user_id, EventAttendance.post_id.in_(post_ids)
+        )
+    )
+    return {post_id: status for post_id, status in rows}
+
+
+def votes_by_post(db: Session, user_id: int, post_ids: list[int]) -> dict[int, list[int]]:
+    rows = db.execute(
+        select(PollVote.post_id, PollVote.option_id).where(
+            PollVote.user_id == user_id, PollVote.post_id.in_(post_ids)
+        )
+    )
+    votes: dict[int, list[int]] = {}
+    for post_id, option_id in rows:
+        votes.setdefault(post_id, []).append(option_id)
+    return votes
+
+
+def preload_for_schema(db: Session, post_ids: list[int]) -> None:
+    """Carrega de uma vez as relações que o PostOut lê (autor, citações,
+    enquete, tipos de evento) nos posts já presentes na sessão — senão cada
+    uma vira uma query preguiçosa por post na hora de montar a resposta."""
+    if not post_ids:
+        return
+    db.scalars(
+        select(Post)
+        .where(Post.id.in_(post_ids))
+        .options(
+            selectinload(Post.author),
+            selectinload(Post.quoted_post).selectinload(Post.author),
+            selectinload(Post.quoted_comment).selectinload(Comment.author),
+            selectinload(Post.poll_options),
+            selectinload(Post.event_types),
+        )
+    ).all()
 
 
 # ── Enquete ───────────────────────────────────────────────────────────
