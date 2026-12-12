@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from jose import JWTError
+from starlette.concurrency import run_in_threadpool
 
 from app.core import realtime_registry, typing_registry
 from app.core.config import WS_POLL_INTERVAL_SECONDS
@@ -52,9 +53,40 @@ def _typing_state(user_id: int, group_ids: list[int]) -> dict:
     }
 
 
+def _summary(user_id: int, since: datetime) -> dict:
+    """Consultas do resumo, síncronas. Roda numa thread (`run_in_threadpool`),
+    nunca direto no loop: com o banco síncrono, cada resumo travava o processo
+    inteiro (todas as requisições e todos os outros sockets) enquanto durava, e
+    com centenas de conexões o heartbeat sozinho ocupava o loop quase o tempo
+    todo. Devolve {"forced_logout": motivo} se a conta sumiu ou foi suspensa."""
+    db = SessionLocal()
+    try:
+        current = db.get(User, user_id)
+        if current is None or current.is_currently_suspended:
+            return {"forced_logout": suspension_message(current) if current else None}
+
+        new_messages = message_dao.new_received_since(db, user_id, since)
+        # Conectado = o que chegou pra ele já está no dispositivo.
+        message_service.mark_delivered(db, user_id)
+        group_service.mark_delivered(db, user_id)
+        group_ids = [g.id for g in group_dao.list_user_groups(db, user_id)]
+        new_group_messages = group_dao.new_messages_since(db, group_ids, user_id, since)
+        new_notifications = notification_dao.new_since(db, user_id, since)
+        return {
+            "group_ids": group_ids,
+            "unread_messages": message_service.unread_count(db, current),
+            "unread_notifications": notification_dao.count_unread(db, user_id),
+            "new_message_senders": sorted({m.sender_id for m in new_messages}),
+            "new_group_message_groups": sorted({m.group_id for m in new_group_messages}),
+            "has_new_notification": len(new_notifications) > 0,
+        }
+    finally:
+        db.close()
+
+
 @router.websocket("/ws")
 async def realtime(websocket: WebSocket, token: str):
-    auth = _authenticate(token)
+    auth = await run_in_threadpool(_authenticate, token)
     if not auth:
         await websocket.close(code=4401)
         return
@@ -90,44 +122,18 @@ async def realtime(websocket: WebSocket, token: str):
                 continue
 
             now = datetime.now(timezone.utc)
-            db = SessionLocal()
-            try:
-                current = db.get(User, user_id)
-                if current is None or current.is_currently_suspended:
-                    await websocket.send_json(
-                        {
-                            "forced_logout": True,
-                            "reason": suspension_message(current) if current else None,
-                        }
-                    )
-                    await websocket.close(code=4403)
-                    return
-
-                new_messages = message_dao.new_received_since(db, user_id, last_check)
-                # Conectado = o que chegou pra ele já está no dispositivo.
-                message_service.mark_delivered(db, user_id)
-                group_service.mark_delivered(db, user_id)
-                group_ids = [g.id for g in group_dao.list_user_groups(db, user_id)]
-                new_group_messages = group_dao.new_messages_since(
-                    db, group_ids, user_id, last_check
-                )
-                new_notifications = notification_dao.new_since(db, user_id, last_check)
-                unread_messages = message_service.unread_count(db, current)
-                unread_notifications = notification_dao.count_unread(db, user_id)
-            finally:
-                db.close()
+            summary = await run_in_threadpool(_summary, user_id, last_check)
+            if "forced_logout" in summary:
+                await websocket.send_json({"forced_logout": True, "reason": summary["forced_logout"]})
+                await websocket.close(code=4403)
+                return
             last_check = now
+            group_ids = summary.pop("group_ids")
 
             await websocket.send_json(
                 {
                     "type": "summary",
-                    "unread_messages": unread_messages,
-                    "unread_notifications": unread_notifications,
-                    "new_message_senders": sorted({m.sender_id for m in new_messages}),
-                    "new_group_message_groups": sorted(
-                        {m.group_id for m in new_group_messages}
-                    ),
-                    "has_new_notification": len(new_notifications) > 0,
+                    **summary,
                     # Leitura feita em outro dispositivo do mesmo usuário.
                     "notifications_read": WakeReason.NOTIFICATIONS_READ in reasons,
                     "messages_read": WakeReason.MESSAGES_READ in reasons,
