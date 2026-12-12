@@ -1,5 +1,6 @@
 import { DESKTOP_BREAKPOINT, HOVER_GLASS_FADE_MS } from '../constants/config';
 import './hoverGlass.web';
+import './horizontalScroll.web';
 
 // Estilos globais só-web para os campos de texto.
 //
@@ -304,6 +305,18 @@ if (typeof document !== 'undefined') {
         /* O botão que abre/fecha o seletor de membros do grupo não recebe a
            película global; os botões individuais de adicionar continuam com hover. */
         #group-add-members-toggle-no-hover::after {
+          display: none !important;
+        }
+
+        /* "Esqueceu a senha?" no login (tela avulsa e painel da welcome) é um
+           link de texto: sem película. */
+        #login-forgot-password-no-hover::after,
+        #welcome-forgot-password-no-hover::after {
+          display: none !important;
+        }
+
+        /* Olho de mostrar/ocultar senha dentro do campo: sem película. */
+        [id^="password-eye-no-hover-"]::after {
           display: none !important;
         }
 

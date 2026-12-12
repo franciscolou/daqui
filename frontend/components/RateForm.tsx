@@ -35,6 +35,7 @@ export default function RateForm({ form, compact = false }: { form: RateFormStat
 
   return (
     <ScrollView
+      style={compact && styles.scrollCompact}
       contentContainerStyle={[styles.body, compact && styles.bodyCompact]}
       showsVerticalScrollIndicator={false}
     >
@@ -97,7 +98,11 @@ export default function RateForm({ form, compact = false }: { form: RateFormStat
 const makeStyles = (Colors: Palette) => StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   body: { padding: 20, paddingBottom: 48, alignItems: 'center' },
-  bodyCompact: { padding: 0, paddingTop: 10, paddingBottom: 8 },
+  // O ScrollView corta o que passa da caixa dele: o botão de enviar, de
+  // largura cheia, estufa/segue o arrasto no hover de vidro e era cortado nas
+  // bordas. Folga por dentro, devolvida pela margem negativa por fora.
+  scrollCompact: { marginHorizontal: -10, marginBottom: -10 },
+  bodyCompact: { padding: 0, paddingHorizontal: 10, paddingTop: 10, paddingBottom: 18 },
   heroIcon: {
     width: 64,
     height: 64,

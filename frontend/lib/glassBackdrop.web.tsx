@@ -19,10 +19,13 @@
 // que compõem com o `transform` que o próprio card já anima (ex.: ActionMenu)
 // sem um sobrescrever o outro.
 //
-// `interactive={false}`: só o surgir e a refração parada — sem reflexo
-// seguindo o cursor nem gel no toque/arrasto. Pra diálogos grandes com
-// formulário (ex.: RateModal), onde o card inteiro reagindo ao mouse a cada
-// clique num campo ou seleção de texto fica estranho.
+// `interactive={false}` (diálogos: ConfirmModal, RateModal, ReportModal...):
+// vidro fosco — fundo quase opaco (`Colors.glass.dialogFill`), só desfoque,
+// sem lente/aberração/brilho, sem reflexo seguindo o cursor nem gel; do
+// surgir fica só a escala. Sobre o fundo escurecido do modal a lente e o
+// `saturate/brightness` lavavam o card (cinza leitoso no claro, brilho
+// azulado no escuro), e o fade do <Modal> (opacidade num ancestral) desliga
+// o backdrop-filter durante a animação — o card trocava de cor ao assentar.
 
 import { useEffect, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -68,10 +71,12 @@ export function GlassBackdrop({ radius = 14, interactive = true }: { radius?: nu
 
     // ── Filtro SVG (refração + aberração cromática + ondulação) ──
     const { id, filter, feImage, noise, wobbleMap, displacements } = createLiquidFilter('daqui-liquid', 0.012, 0.02);
-    if (supportsSvgBackdrop) svgDefs().appendChild(filter);
+    if (supportsSvgBackdrop && interactive) svgDefs().appendChild(filter);
 
     const applyBackdrop = (blurExtra: number) => {
-      const value = supportsSvgBackdrop
+      const value = !interactive
+        ? 'blur(16px)'
+        : supportsSvgBackdrop
         ? `blur(${(LIQUID_GLASS_BLUR + blurExtra).toFixed(1)}px) url(#${id}) saturate(180%) brightness(1.04)`
         : `blur(${(18 + blurExtra).toFixed(1)}px) saturate(180%)`;
       layer.style.setProperty('backdrop-filter', value);
@@ -108,10 +113,11 @@ export function GlassBackdrop({ radius = 14, interactive = true }: { radius?: nu
     layer.appendChild(rim);
 
     // ── Molas ──
-    const refraction = new Spring(reducedMotion ? LIQUID_GLASS_REFRACTION : LIQUID_GLASS_REFRACTION_APPEAR, LIQUID_GLASS_REFRACTION);
-    const blur = new Spring(reducedMotion ? 0 : 10, 0);
+    const still = reducedMotion || !interactive;
+    const refraction = new Spring(still ? LIQUID_GLASS_REFRACTION : LIQUID_GLASS_REFRACTION_APPEAR, LIQUID_GLASS_REFRACTION);
+    const blur = new Spring(still ? 0 : 10, 0);
     const scale = new Spring(reducedMotion ? 1 : LIQUID_GLASS_APPEAR_SCALE, 1);
-    const wobble = new Spring(reducedMotion ? 0 : LIQUID_GLASS_WOBBLE_APPEAR, 0);
+    const wobble = new Spring(still ? 0 : LIQUID_GLASS_WOBBLE_APPEAR, 0);
     // Estiramento por eixo, independentes: nunca "troca" de eixo no meio do
     // arrasto (antes alternava entre horizontal/vertical e a forma pulava).
     const stretchX = new Spring(0, 0);
@@ -267,14 +273,24 @@ export function GlassBackdrop({ radius = 14, interactive = true }: { radius?: nu
   }, [radius, interactive]);
 
   return (
-    <View ref={ref} pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: radius, overflow: 'hidden' }]}>
-      <LinearGradient
-        colors={Colors.glass.sheen}
-        locations={[0, 0.45, 1]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 0.9, y: 1 }}
-        style={StyleSheet.absoluteFill}
-      />
+    <View
+      ref={ref}
+      pointerEvents="none"
+      style={[
+        StyleSheet.absoluteFill,
+        { borderRadius: radius, overflow: 'hidden' },
+        !interactive && { backgroundColor: Colors.glass.dialogFill },
+      ]}
+    >
+      {interactive && (
+        <LinearGradient
+          colors={Colors.glass.sheen}
+          locations={[0, 0.45, 1]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 0.9, y: 1 }}
+          style={StyleSheet.absoluteFill}
+        />
+      )}
     </View>
   );
 }

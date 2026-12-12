@@ -4,16 +4,15 @@
 // trocando de cor junto. Mesmo motor do GlassSegmented
 // (lib/liquidSlider.web.ts). Nativo: o Switch do sistema.
 
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Platform, Pressable, StyleSheet, Switch, View } from 'react-native';
 import { Palette } from '../constants/Colors';
 import { attachLiquidSlider } from '../lib/liquidSlider';
 import { useTheme, useThemedStyles } from '../lib/theme';
 
-const TRACK_W = 46;
-const TRACK_H = 28;
 const PAD = 2;
-const KNOB = TRACK_H - PAD * 2;
+// "sm": versão compacta (controle por cima do mapa).
+const SIZES = { md: { w: 46, h: 28 }, sm: { w: 40, h: 22 } } as const;
 
 export function GlassSwitch({
   value,
@@ -21,13 +20,22 @@ export function GlassSwitch({
   disabled,
   trackColor,
   accessibilityLabel,
+  size = 'md',
+  icon,
 }: {
   value: boolean;
   onValueChange?: (value: boolean) => void;
   disabled?: boolean;
   trackColor?: { false?: string; true?: string };
   accessibilityLabel?: string;
+  size?: keyof typeof SIZES;
+  // Ícone no trecho do trilho que o polegar não cobre: `on` à esquerda
+  // (aparece ligado), `off` à direita (desligado); troca junto com o polegar.
+  icon?: { on: ReactNode; off: ReactNode };
 }) {
+  const TRACK_W = SIZES[size].w;
+  const TRACK_H = SIZES[size].h;
+  const KNOB = TRACK_H - PAD * 2;
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
   const off = trackColor?.false ?? Colors.border;
@@ -37,6 +45,8 @@ export function GlassSwitch({
   const fillRef = useRef<View>(null);
   const thumbRef = useRef<View>(null);
   const lensRef = useRef<View>(null);
+  const iconOnRef = useRef<View>(null);
+  const iconOffRef = useRef<View>(null);
   const engine = useRef<ReturnType<typeof attachLiquidSlider> | null>(null);
   const latest = useRef({ value, onValueChange, disabled });
   useLayoutEffect(() => {
@@ -70,6 +80,10 @@ export function GlassSwitch({
       },
       onProgress: (p) => {
         fill.style.opacity = p.toFixed(3);
+        const on = iconOnRef.current as unknown as HTMLElement | null;
+        const offIcon = iconOffRef.current as unknown as HTMLElement | null;
+        if (on) on.style.opacity = p.toFixed(3);
+        if (offIcon) offIcon.style.opacity = (1 - p).toFixed(3);
       },
       disabled: () => !!latest.current.disabled,
     });
@@ -78,7 +92,7 @@ export function GlassSwitch({
       eng.destroy();
       engine.current = null;
     };
-  }, []);
+  }, [TRACK_W, KNOB]);
 
   useEffect(() => {
     engine.current?.setIndex(value ? 1 : 0);
@@ -105,11 +119,25 @@ export function GlassSwitch({
       accessibilityRole="switch"
       accessibilityState={{ checked: value, disabled }}
       accessibilityLabel={accessibilityLabel}
-      style={[styles.track, { backgroundColor: off }, disabled && styles.disabled]}
+      style={[
+        styles.track,
+        { width: TRACK_W, height: TRACK_H, borderRadius: TRACK_H / 2, backgroundColor: off },
+        disabled && styles.disabled,
+      ]}
     >
-      <View ref={fillRef} pointerEvents="none" style={[styles.fill, { backgroundColor: on }]} />
-      <View ref={thumbRef} pointerEvents="none" style={styles.knob} />
-      <View ref={lensRef} pointerEvents="none" style={styles.lens} />
+      <View ref={fillRef} pointerEvents="none" style={[styles.fill, { borderRadius: TRACK_H / 2, backgroundColor: on }]} />
+      {icon && (
+        <>
+          <View ref={iconOnRef} pointerEvents="none" style={[styles.icon, { left: 0, width: TRACK_W - KNOB - PAD, opacity: value ? 1 : 0 }]}>
+            {icon.on}
+          </View>
+          <View ref={iconOffRef} pointerEvents="none" style={[styles.icon, { right: 0, width: TRACK_W - KNOB - PAD, opacity: value ? 0 : 1 }]}>
+            {icon.off}
+          </View>
+        </>
+      )}
+      <View ref={thumbRef} pointerEvents="none" style={[styles.knob, { width: KNOB, height: KNOB, borderRadius: KNOB / 2 }]} />
+      <View ref={lensRef} pointerEvents="none" style={[styles.lens, { width: KNOB, height: KNOB, borderRadius: KNOB / 2 }]} />
     </Pressable>
   );
 }
@@ -117,21 +145,16 @@ export function GlassSwitch({
 const makeStyles = (Colors: Palette) =>
   StyleSheet.create({
     track: {
-      width: TRACK_W,
-      height: TRACK_H,
-      borderRadius: TRACK_H / 2,
       flexShrink: 0,
       userSelect: 'none',
     },
     disabled: { opacity: 0.5 },
-    fill: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: TRACK_H / 2, opacity: 0 },
+    fill: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0 },
+    icon: { position: 'absolute', top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
     knob: {
       position: 'absolute',
       top: PAD,
       left: PAD,
-      width: KNOB,
-      height: KNOB,
-      borderRadius: KNOB / 2,
       backgroundColor: '#fff',
       boxShadow: '0px 1px 3px rgba(15,23,42,0.25)',
     },
@@ -139,9 +162,6 @@ const makeStyles = (Colors: Palette) =>
       position: 'absolute',
       top: PAD,
       left: PAD,
-      width: KNOB,
-      height: KNOB,
-      borderRadius: KNOB / 2,
       opacity: 0,
       backgroundColor: Colors.glass.lensTint,
       borderWidth: 1,

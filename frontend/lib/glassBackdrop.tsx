@@ -16,9 +16,9 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useTheme } from './theme';
 
-// `interactive` só tem efeito na web (ver glassBackdrop.web.tsx) — aqui não há
-// reação ao toque.
-export function GlassBackdrop({ radius = 14 }: { radius?: number; interactive?: boolean }) {
+// Aqui não há reação ao toque; `interactive={false}` (diálogos) só troca pelo
+// vidro fosco quase opaco, igual à web (ver glassBackdrop.web.tsx).
+export function GlassBackdrop({ radius = 14, interactive = true }: { radius?: number; interactive?: boolean }) {
   const Colors = useTheme();
   const reducedMotion = useReducedMotion();
   const sweep = useSharedValue(reducedMotion ? 1 : 0);
@@ -30,6 +30,14 @@ export function GlassBackdrop({ radius = 14 }: { radius?: number; interactive?: 
     opacity: 1 - sweep.value,
     transform: [{ translateX: `${-100 + sweep.value * 200}%` }],
   }));
+  if (!interactive) {
+    return (
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: radius, overflow: 'hidden' }]}>
+        <BlurView intensity={30} tint={Colors.glass.blurTint} style={StyleSheet.absoluteFill} />
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: Colors.glass.dialogFill }]} />
+      </View>
+    );
+  }
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: radius, overflow: 'hidden' }]}>
       <BlurView intensity={40} tint={Colors.glass.blurTint} style={StyleSheet.absoluteFill} />

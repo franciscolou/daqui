@@ -28,6 +28,8 @@
 // Elementos sem a película global (regras `...-no-hover` em
 // globalStyles.web.ts, ::after com display:none) ficam de fora sozinhos, e
 // também os que têm outros clicáveis dentro (ver NESTED_INTERACTIVE).
+// Quem tem `-plain-hover` no id mantém a película comum, só sem a lente
+// (links de texto pequenos, ex.: "Remover voto"/"Alterar voto" da enquete).
 //
 // Dentro de um container que já faz o próprio gel (`data-glass-gel`: card
 // com GlassBackdrop, switch líquido) o elemento não estufa nem segue o
@@ -203,6 +205,7 @@ function init() {
     active = null;
     leaving = false;
     if (getComputedStyle(el, '::after').display === 'none') return;
+    if (el.id.includes('-plain-hover')) return;
     // Container de outras coisas clicáveis (card de diálogo, post inteiro
     // clicável com botões dentro): não é "um botão" — o vidro cobriria a
     // caixa toda. Fica só com a película de hover comum.

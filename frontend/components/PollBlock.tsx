@@ -170,11 +170,11 @@ export default function PollBlock({
         {mode === 'results' && !poll.closed && (
           <View style={styles.footerActions}>
             {poll.myVotes.length > 0 && (
-              <TouchableOpacity onPress={unvote} hitSlop={8} disabled={busy}>
+              <TouchableOpacity onPress={unvote} hitSlop={8} disabled={busy} style={styles.footerAction} id={`poll-unvote-plain-hover-${postId}`}>
                 <Text style={[styles.changeVote, { color: Colors.textTertiary }]}>{t('poll.removeVote')}</Text>
               </TouchableOpacity>
             )}
-            <TouchableOpacity onPress={startEdit} hitSlop={8}>
+            <TouchableOpacity onPress={startEdit} hitSlop={8} style={styles.footerAction} id={`poll-change-vote-plain-hover-${postId}`}>
               <Text style={[styles.changeVote, { color: accent }]}>
                 {poll.myVotes.length > 0 ? t('poll.changeVote') : t('poll.vote')}
               </Text>
@@ -256,6 +256,7 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     marginTop: 2,
   },
   footerText: { fontSize: 12, color: Colors.textTertiary, fontWeight: '500' },
-  footerActions: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  footerActions: { flexDirection: 'row', alignItems: 'center', gap: 6, marginRight: -8 },
+  footerAction: { borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3 },
   changeVote: { fontSize: 12, fontWeight: '800' },
 });
