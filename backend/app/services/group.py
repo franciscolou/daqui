@@ -16,7 +16,7 @@ from app.models.group import (
     GroupRole,
 )
 from app.models.user import User
-from app.schemas.attachment import AttachmentItem, MediaGalleryItem
+from app.schemas.attachment import AttachmentItem, AttachmentOut, MediaGalleryItem
 from app.schemas.group import (
     GroupConversationOut,
     GroupCreate,
@@ -476,11 +476,11 @@ def send_message(
     return out
 
 
-def upload_media(db: Session, user: User, group_id: int, base_url: str, file: UploadFile) -> AttachmentItem:
+def upload_media(db: Session, user: User, group_id: int, base_url: str, file: UploadFile) -> AttachmentOut:
     group = _require_group(db, group_id)
     _require_membership(db, group, user)
-    url, media_type = save_upload_media(base_url, file, prefix=f"group_{group.id}_{user.id}")
-    return AttachmentItem(url=url, type=media_type)
+    url, media_type = save_upload_media(base_url, file, prefix=f"group_{group.id}_{user.id}", private=True)
+    return AttachmentOut(url=url, type=media_type)
 
 
 def list_media(db: Session, user: User, group_id: int) -> list[MediaGalleryItem]:

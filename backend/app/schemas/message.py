@@ -2,11 +2,12 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from app.core.private_media import MediaUrlIn, MediaUrlOut
 from app.core.uploads import MediaType
 from app.models.mute import MuteKind
 from app.models.notification import NotificationType
 from app.models.post import PostCategory
-from app.schemas.attachment import AttachmentItem
+from app.schemas.attachment import AttachmentIn, AttachmentOut
 from app.schemas.user import UserPublic
 
 
@@ -48,9 +49,9 @@ class MessageCreate(BaseModel):
     content: str = ""
     # Foto ou vídeo anexado (opcional; ver services/message.py::upload_media).
     # Mensagem pode ser só mídia, sem texto.
-    media_url: str | None = None
+    media_url: MediaUrlIn | None = None
     media_type: MediaType | None = None
-    media: list[AttachmentItem] = Field(default_factory=list, max_length=10)
+    media: list[AttachmentIn] = Field(default_factory=list, max_length=10)
     shared_post_id: int | None = None
     shared_comment_id: int | None = None
     reply_to_id: int | None = None
@@ -77,9 +78,9 @@ class MessageReplyOut(BaseModel):
 class MessageOut(BaseModel):
     id: int
     content: str
-    media_url: str | None = None
+    media_url: MediaUrlOut | None = None
     media_type: MediaType | None = None
-    media: list[AttachmentItem] | None = None
+    media: list[AttachmentOut] | None = None
     read: bool
     delivered_at: datetime | None = None
     created_at: datetime

@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user, get_db
 from app.models.user import User
-from app.schemas.attachment import AttachmentItem, MediaGalleryItem
+from app.schemas.attachment import AttachmentOut, MediaGalleryItem
 from app.schemas.message import (
     ConversationOut,
     MessageCreate,
@@ -21,7 +21,7 @@ def upload_media(
     request: Request,
     file: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
-) -> AttachmentItem:
+) -> AttachmentOut:
     return message.upload_media(current_user, str(request.base_url), file)
 
 

@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user, get_db
 from app.models.user import User
-from app.schemas.attachment import AttachmentItem, MediaGalleryItem
+from app.schemas.attachment import AttachmentOut, MediaGalleryItem
 from app.schemas.group import (
     GroupAvatarUpdate,
     GroupConversationOut,
@@ -207,7 +207,7 @@ def upload_media(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
-) -> AttachmentItem:
+) -> AttachmentOut:
     return group_service.upload_media(db, current_user, group_id, str(request.base_url), file)
 
 

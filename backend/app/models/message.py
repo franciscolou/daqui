@@ -1,9 +1,10 @@
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.crypto import EncryptedText
 from app.database import Base
 
 
@@ -13,7 +14,8 @@ class Message(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     sender_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     receiver_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
-    content: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # Cifrado em repouso (core/crypto.py); filtro SQL no conteúdo não funciona.
+    content: Mapped[str] = mapped_column(EncryptedText, nullable=False, default="")
     # Foto ou vídeo anexado à mensagem (opcional; mensagem pode ser só mídia, sem texto).
     media_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     media_type: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)  # "image" | "video"

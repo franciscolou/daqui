@@ -6,7 +6,12 @@ from enum import StrEnum
 import boto3
 from fastapi import HTTPException, UploadFile
 
-from app.core.config import UPLOAD_DIR, settings
+from app.core.config import PRIVATE_UPLOAD_DIR, UPLOAD_DIR, settings
+
+# Valor gravado no banco para mídia privada (conversas): só o nome do arquivo,
+# nunca uma URL. Vira link assinado na hora de responder, ver
+# core/private_media.py.
+PRIVATE_REF_PREFIX = "private:"
 
 
 class MediaType(StrEnum):
@@ -63,6 +68,18 @@ def _store(base_url: str, filename: str, data: bytes, content_type: str) -> str:
     return f"{base_url.rstrip('/')}/uploads/{filename}"
 
 
+def _store_private(filename: str, data: bytes, content_type: str) -> str:
+    """Grava no bucket privado (ou em PRIVATE_UPLOAD_DIR, sem R2) e devolve a
+    referência `private:<arquivo>`, que só sai para o cliente como link assinado."""
+    if settings.R2_PRIVATE_BUCKET_NAME:
+        _r2_client().put_object(
+            Bucket=settings.R2_PRIVATE_BUCKET_NAME, Key=filename, Body=data, ContentType=content_type
+        )
+    else:
+        (PRIVATE_UPLOAD_DIR / filename).write_bytes(data)
+    return f"{PRIVATE_REF_PREFIX}{filename}"
+
+
 def save_data_url_image(base_url: str, data_url: str, prefix: str) -> str:
     """Decodifica um data URL base64, grava em UPLOAD_DIR e devolve a URL pública.
 
@@ -94,8 +111,13 @@ def save_data_url_image(base_url: str, data_url: str, prefix: str) -> str:
     return _store(base_url, filename, binary, mime)
 
 
-def save_upload_media(base_url: str, file: UploadFile, prefix: str) -> tuple[str, MediaType]:
+def save_upload_media(
+    base_url: str, file: UploadFile, prefix: str, private: bool = False
+) -> tuple[str, MediaType]:
     """Salva uma imagem ou vídeo enviado via multipart e devolve `(url_publica, tipo)`.
+
+    `private=True` (mídia de conversas) devolve a referência `private:<arquivo>`
+    no lugar da URL pública, ver `_store_private`.
 
     Lê em chunks pra cortar cedo se passar do limite, mas o resultado é
     bufferizado em memória (teto de 30 MB) — necessário pro R2, que recebe o
@@ -121,5 +143,8 @@ def save_upload_media(base_url: str, file: UploadFile, prefix: str) -> tuple[str
     if not data:
         raise HTTPException(status_code=400, detail="Arquivo vazio")
 
-    filename = f"{prefix}_{secrets.token_hex(8)}.{ext}"
+    # 128 bits no nome: a referência privada também não pode ser adivinhada.
+    filename = f"{prefix}_{secrets.token_hex(16 if private else 8)}.{ext}"
+    if private:
+        return _store_private(filename, bytes(data), mime), media_type
     return _store(base_url, filename, bytes(data), mime), media_type

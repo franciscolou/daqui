@@ -1,8 +1,9 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import and_, desc, func, or_, update
+from sqlalchemy import and_, desc, func, or_, select, update
 from sqlalchemy.orm import Session
 
+from app.core.text import fold
 from app.models.message import Message
 
 
@@ -28,18 +29,31 @@ def get_last_per_conversation(db: Session, user_id: int) -> list[Message]:
 
 
 def search(db: Session, user_id: int, query: str, limit: int = 30) -> list[Message]:
-    # Mensagens (enviadas ou recebidas pelo usuário) cujo conteúdo casa com a busca.
-    like = f"%{query}%"
-    return (
-        db.query(Message)
-        .filter(
+    # Mensagens (enviadas ou recebidas pelo usuário) cujo conteúdo casa com a
+    # busca, sem diferenciar acento nem caixa. O conteúdo é cifrado no banco
+    # (core/crypto.py), então o filtro não dá para ser em SQL: lê só id e
+    # texto das conversas do usuário, mais recentes primeiro, e para no limite.
+    needle = fold(query)
+    rows = db.execute(
+        select(Message.id, Message.content)
+        .where(
             or_(Message.sender_id == user_id, Message.receiver_id == user_id),
-            Message.content.ilike(like),
+            Message.content != "",
         )
         .order_by(desc(Message.created_at))
-        .limit(limit)
-        .all()
+        .execution_options(yield_per=500)
     )
+    ids: list[int] = []
+    for message_id, content in rows:
+        if needle in fold(content):
+            ids.append(message_id)
+            if len(ids) >= limit:
+                break
+    rows.close()
+    if not ids:
+        return []
+    found = {m.id: m for m in db.query(Message).filter(Message.id.in_(ids)).all()}
+    return [found[i] for i in ids if i in found]
 
 
 def get_thread(db: Session, user_id: int, other_id: int) -> list[Message]:

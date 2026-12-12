@@ -14,6 +14,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.crypto import EncryptedText
 from app.database import Base
 
 
@@ -114,7 +115,8 @@ class GroupMessage(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     group_id: Mapped[int] = mapped_column(ForeignKey("groups.id"), nullable=False, index=True)
     sender_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
-    content: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # Cifrado em repouso (core/crypto.py); filtro SQL no conteúdo não funciona.
+    content: Mapped[str] = mapped_column(EncryptedText, nullable=False, default="")
     # Foto ou vídeo anexado à mensagem (opcional; mensagem pode ser só mídia, sem texto).
     media_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     media_type: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)  # "image" | "video"

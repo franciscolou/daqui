@@ -2,7 +2,7 @@ from fastapi import APIRouter
 
 from app.controllers import group
 from app.core.rate_limit import rate_limit
-from app.schemas.attachment import AttachmentItem, MediaGalleryItem
+from app.schemas.attachment import AttachmentOut, MediaGalleryItem
 from app.schemas.group import (
     GroupConversationOut,
     GroupDetailOut,
@@ -25,7 +25,7 @@ router.get("/by-public-id/{public_id}", response_model=GroupDetailOut)(group.get
 router.get("/{group_id}", response_model=GroupDetailOut)(group.get_group)
 router.patch("/{group_id}", response_model=GroupDetailOut)(group.update_group)
 router.post("/{group_id}/avatar", response_model=GroupDetailOut)(group.set_group_avatar)
-router.post("/{group_id}/media", response_model=AttachmentItem, status_code=201, dependencies=[rate_limit("uploads")])(group.upload_media)
+router.post("/{group_id}/media", response_model=AttachmentOut, status_code=201, dependencies=[rate_limit("uploads")])(group.upload_media)
 router.get("/{group_id}/media", response_model=list[MediaGalleryItem])(group.list_media)
 router.delete("/{group_id}", status_code=204)(group.delete_group)
 

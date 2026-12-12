@@ -3,9 +3,10 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
+from app.core.private_media import MediaUrlIn, MediaUrlOut
 from app.core.uploads import MediaType
 from app.models.group import GroupPrivacy, GroupRole
-from app.schemas.attachment import AttachmentItem
+from app.schemas.attachment import AttachmentIn, AttachmentOut
 from app.schemas.message import MessageReplyOut
 from app.schemas.user import UserPublic
 
@@ -89,18 +90,18 @@ class GroupMessageCreate(BaseModel):
     content: str = ""
     # Foto ou vídeo anexado (opcional; ver services/group.py::upload_media).
     # Mensagem pode ser só mídia, sem texto.
-    media_url: str | None = None
+    media_url: MediaUrlIn | None = None
     media_type: MediaType | None = None
-    media: list[AttachmentItem] = Field(default_factory=list, max_length=10)
+    media: list[AttachmentIn] = Field(default_factory=list, max_length=10)
     reply_to_id: int | None = None
 
 
 class GroupMessageOut(BaseModel):
     id: int
     content: str
-    media_url: str | None = None
+    media_url: MediaUrlOut | None = None
     media_type: MediaType | None = None
-    media: list[AttachmentItem] | None = None
+    media: list[AttachmentOut] | None = None
     created_at: datetime
     sender: UserPublic
     reply_to: MessageReplyOut | None = None

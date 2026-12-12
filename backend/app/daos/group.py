@@ -310,11 +310,21 @@ def mark_delivered(db: Session, user_id: int) -> set[int]:
 
 
 def count_unread_for_user(db: Session, user_id: int) -> int:
-    total = 0
-    memberships = db.query(GroupMember).filter(GroupMember.user_id == user_id).all()
-    for member in memberships:
-        total += count_unread(db, member.group_id, user_id, member.last_read_message_id)
-    return total
+    """Soma das não lidas de todos os grupos do usuário numa query só (a
+    mesma regra de `count_unread`, por grupo, com o ponteiro de cada membro)."""
+    return (
+        db.query(func.count(GroupMessage.id))
+        .join(
+            GroupMember,
+            (GroupMember.group_id == GroupMessage.group_id) & (GroupMember.user_id == user_id),
+        )
+        .filter(
+            GroupMessage.sender_id != user_id,
+            GroupMessage.id > func.coalesce(GroupMember.last_read_message_id, 0),
+        )
+        .scalar()
+        or 0
+    )
 
 
 def new_messages_since(

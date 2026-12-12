@@ -12,7 +12,7 @@ from app.daos import user as user_dao
 from app.models.message import Message
 from app.models.mute import MuteKind
 from app.models.user import User
-from app.schemas.attachment import AttachmentItem, MediaGalleryItem
+from app.schemas.attachment import AttachmentOut, MediaGalleryItem
 from app.schemas.message import (
     ConversationOut,
     MessageCreate,
@@ -20,13 +20,14 @@ from app.schemas.message import (
     TypingPing,
 )
 from app.schemas.user import UserPublic
+from app.services import block as block_service
 from app.services import mutes as mute_service
 from app.services import push as push_service
 
 
-def upload_media(user: User, base_url: str, file: UploadFile) -> AttachmentItem:
-    url, media_type = save_upload_media(base_url, file, prefix=f"message_{user.id}")
-    return AttachmentItem(url=url, type=media_type)
+def upload_media(user: User, base_url: str, file: UploadFile) -> AttachmentOut:
+    url, media_type = save_upload_media(base_url, file, prefix=f"message_{user.id}", private=True)
+    return AttachmentOut(url=url, type=media_type)
 
 
 def list_media(db: Session, user: User, other_id: int) -> list[MediaGalleryItem]:
@@ -135,6 +136,8 @@ def send(db: Session, user: User, payload: MessageCreate) -> Message:
     receiver = user_dao.get_by_id(db, payload.receiver_id)
     if not receiver:
         raise HTTPException(status_code=404, detail="Destinatário não encontrado")
+    if block_service.is_blocked_between(db, user.id, receiver.id):
+        raise HTTPException(status_code=403, detail="Não é possível enviar mensagens para este usuário")
 
     content = payload.content.strip()
     if (

@@ -43,6 +43,9 @@ Vários itens abaixo dependem só disso. Sem domínio, ficam presos:
 | `EMAIL_FROM` | `Daqui <team.daqui@gmail.com>` | precisa ser um endereço do **domínio verificado** no Resend — não dá pra verificar `gmail.com` (não é seu), então isso muda quando tiver domínio próprio |
 | `R2_PUBLIC_URL` | `pub-....r2.dev` | conectar domínio customizado (`media.daqui.com` ou similar) no bucket R2 — `r2.dev` é rate-limited, não é pra produção |
 | `FRONTEND_URL` / `MODERATOR_URL` / `ADS_ADMIN_URL` | `localhost` | URLs de produção |
+| `MESSAGE_ENCRYPTION_KEY` | vazia (dev deriva do `SECRET_KEY`) | gerar 32 bytes aleatórios em base64 (comando no `.env.example`), **guardar uma cópia fora do servidor** (sem ela as mensagens ficam ilegíveis) e só então rodar `alembic upgrade head` em produção, que cifra o que já existir com essa chave. A API não sobe em produção sem ela |
+| `R2_PRIVATE_BUCKET_NAME` | vazio | criar um segundo bucket R2 **sem** acesso público, para fotos e vídeos de conversas (links assinados). A API não sobe em produção com R2 configurado e sem ele |
+| `PUBLIC_API_URL` | vazio (usa o host da requisição) | URL pública da API, para os links assinados de mídia saírem com o domínio certo atrás do proxy |
 | `SECRET_KEY` | valor real gerado | ✅ ok, só confirmar que é diferente entre ambientes se houver staging |
 | `HERE_API_KEY` | preenchida | ✅ ok — mas o free tier específico do plano de Geocoding & Search nunca foi confirmado por documentação; checar limite na conta antes de depender disso sob carga real |
 | `GOOGLE_WEB_CLIENT_ID` | preenchida | parece ok, mas **login com Google nunca foi testado de ponta a ponta** nesta sessão — vale validar antes do lançamento |
@@ -62,4 +65,7 @@ Vários itens abaixo dependem só disso. Sem domínio, ficam presos:
 
 - **Túnel ngrok pra testar checkout/webhook localmente**: não fizemos — decidimos esperar o domínio em vez de testar via túnel.
 - **Redis / múltiplas réplicas**: só necessário se o plano de infra mudar de "1 instância vertical" pra "múltiplas réplicas atrás de load balancer".
+- **Página pública do relatório de transparência**: o gerador existe (painel → Transparência, texto pronto em pt/en), mas ainda não há página pública para publicá-lo no app/site. O primeiro relatório só é devido depois de um ano de operação; um caminho simples é um terceiro tipo de documento no sistema dos termos (`legal.py`).
+- **Preservação legal só cobre conteúdo removido pela moderação**: se o próprio autor apagar um post que é objeto de ordem de preservação, ele some na hora (`daos/post.py::delete`). Raro, mas uma ordem que chegue antes da remoção exige remover/preservar pelo painel primeiro.
+- **Criptografia ponta a ponta das mensagens**: hoje o texto é cifrado em repouso pelo backend (protege contra vazamento do banco/backup, não contra quem opera o servidor). Plano completo e motivos do adiamento em `docs/e2ee-mensagens.md`.
 - **Fallback do Overpass pra HERE** (bairros vizinhos): avaliado e descartado — coalescência + retry já cobrem o cenário de concorrência sem custo de chamada paga extra.
