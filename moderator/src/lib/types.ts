@@ -27,6 +27,7 @@ export interface ReviewStats {
 
 export interface ReportPost {
   id: number;
+  public_id: string;
   title?: string | null;
   content: string;
   author: UserRef;
@@ -36,6 +37,8 @@ export interface ReportComment {
   id: number;
   content: string;
   post_id: number;
+  post_public_id?: string | null;
+  post_author_username?: string | null;
   author: UserRef;
 }
 
@@ -65,6 +68,7 @@ export interface Report {
   reported_user?: UserRef | null;
   ad?: ReportedAd | null;
   attachments?: Attachment[] | null;
+  target_removed?: boolean;
 }
 
 export interface CountStats {
@@ -75,6 +79,8 @@ export interface CountStats {
 export interface Ticket {
   id: number;
   status: string;
+  category: 'general' | 'appeal';
+  appeal_outcome?: 'reversed' | 'upheld' | null;
   subject: string;
   message: string;
   response?: string | null;
@@ -104,6 +110,8 @@ export interface AdminUser extends UserRef {
 
 export interface UserPost {
   id: number;
+  public_id: string;
+  author: UserRef;
   title?: string | null;
   content: string;
   category: string;
@@ -116,6 +124,8 @@ export interface UserComment {
   id: number;
   content: string;
   post_id: number;
+  post_public_id?: string | null;
+  post_author_username?: string | null;
   created_at: string;
 }
 
@@ -129,6 +139,11 @@ export interface TrashItem {
   expires_at: string;
   author: UserRef;
   deleted_by: UserRef;
+  action_id?: number | null;
+  reason?: string | null;
+  origin?: string | null;
+  legal_request_id?: number | null;
+  legal_hold: boolean;
 }
 
 export interface StaffAccount {
@@ -211,4 +226,86 @@ export interface AnalyticsOverview {
 export interface TwofaSetup {
   secret: string;
   otpauth_url: string;
+}
+
+/** Termos de uso / política de privacidade (GET|PUT /admin/legal/{kind}). */
+export type LegalKind = 'terms' | 'privacy';
+
+export interface LegalAdminDoc {
+  kind: LegalKind;
+  content_pt: string;
+  content_en: string;
+  updated_at: string;
+  /** Nulo enquanto vale o texto padrão (ninguém salvou ainda). */
+  updated_by?: UserRef | null;
+}
+
+export type ModerationContentType = 'post' | 'comment';
+
+/** Registro permanente de uma remoção (sem o conteúdo). */
+export interface ModerationAction {
+  id: number;
+  content_type: ModerationContentType;
+  content_id: number;
+  author: UserRef;
+  moderator: UserRef;
+  reason: string;
+  origin: string;
+  legal_request_id?: number | null;
+  legal_hold: boolean;
+  removed_at: string;
+  restored_at?: string | null;
+  purged_at?: string | null;
+}
+
+export interface LegalRequest {
+  id: number;
+  kind: 'court_order' | 'extrajudicial_notice';
+  subject: string;
+  status: string;
+  issuer: string;
+  reference: string;
+  received_on: string;
+  description: string;
+  response: string;
+  resolved_on?: string | null;
+  created_by: UserRef;
+  created_at: string;
+  updated_at: string;
+  removals: number;
+}
+
+export interface TransparencyReport {
+  start: string;
+  end: string;
+  reports: {
+    total: number;
+    by_target: Record<string, number>;
+    by_reason: Record<string, number>;
+    by_status: Record<string, number>;
+  };
+  removals: {
+    total: number;
+    by_content_type: Record<string, number>;
+    by_reason: Record<string, number>;
+    by_origin: Record<string, number>;
+    restored: number;
+    legal_holds: number;
+  };
+  accounts: { suspended: number; deleted: number };
+  appeals: { received: number; reversed: number; upheld: number; pending: number };
+  legal_requests: {
+    total: number;
+    by_kind: Record<string, number>;
+    by_subject: Record<string, number>;
+    by_status: Record<string, number>;
+    removals: number;
+  };
+  ads: {
+    campaigns: number;
+    impressions: number;
+    clicks: number;
+    impressions_by_format: Record<string, number>;
+    reports: number;
+  };
 }

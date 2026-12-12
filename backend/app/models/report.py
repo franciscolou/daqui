@@ -60,7 +60,12 @@ class ReportStatus(StrEnum):
 
 
 class Report(Base):
-    """Denúncia de post, comentário ou perfil, feita por um usuário do app Daqui."""
+    """Denúncia de post, comentário ou perfil, feita por um usuário do app Daqui.
+
+    No máximo um alvo: quando o conteúdo denunciado é eliminado de vez, a
+    referência vira nula e a denúncia continua existindo (tipo, motivo, data e
+    desfecho), para a contagem do relatório de transparência.
+    """
 
     __tablename__ = "reports"
     __table_args__ = (
@@ -71,7 +76,7 @@ class Report(Base):
             "(CASE WHEN post_id IS NOT NULL THEN 1 ELSE 0 END)"
             " + (CASE WHEN comment_id IS NOT NULL THEN 1 ELSE 0 END)"
             " + (CASE WHEN reported_user_id IS NOT NULL THEN 1 ELSE 0 END)"
-            " + (CASE WHEN ad_campaign_id IS NOT NULL THEN 1 ELSE 0 END) = 1",
+            " + (CASE WHEN ad_campaign_id IS NOT NULL THEN 1 ELSE 0 END) <= 1",
             name="report_single_target",
         ),
     )

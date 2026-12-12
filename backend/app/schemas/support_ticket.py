@@ -7,14 +7,19 @@ from app.core.config import (
     TICKET_MAX_MESSAGE_LENGTH,
     TICKET_MAX_RESPONSE_LENGTH,
     TICKET_MAX_SUBJECT_LENGTH,
-    REPORT_MAX_COMMENT_LENGTH,
 )
-from app.models.support_ticket import SupportTicketStatus
+from app.models.support_ticket import (
+    AppealOutcome,
+    SupportTicketCategory,
+    SupportTicketStatus,
+)
 from app.schemas.attachment import AttachmentItem
 from app.schemas.user import UserPublic
 
 
 class SupportTicketCreate(BaseModel):
+    # "appeal" = recurso contra remoção de conteúdo ou suspensão (seção 6 dos termos).
+    category: SupportTicketCategory = SupportTicketCategory.GENERAL
     subject: str
     message: str
     # Já enviados via POST /support-tickets/attachments, até MAX_ATTACHMENTS itens.
@@ -54,6 +59,8 @@ class SupportTicketCreate(BaseModel):
 
 class SupportTicketOut(BaseModel):
     id: int
+    category: SupportTicketCategory = SupportTicketCategory.GENERAL
+    appeal_outcome: AppealOutcome | None = None
     subject: str
     message: str
     attachments: list[AttachmentItem] = []
@@ -64,6 +71,13 @@ class SupportTicketOut(BaseModel):
 
     model_config = {"from_attributes": True}
 
+    @field_validator("attachments", mode="before")
+    @classmethod
+    def none_as_empty(cls, v):
+        # Coluna anulável (chamados do seed_bulk têm NULL); sem isso a lista
+        # inteira da moderação caía com 500.
+        return v or []
+
 
 class SupportTicketAdminOut(SupportTicketOut):
     user: UserPublic
@@ -71,6 +85,8 @@ class SupportTicketAdminOut(SupportTicketOut):
 
 class SupportTicketReply(BaseModel):
     response: str
+    # Obrigatório ao responder um recurso: a remoção/suspensão foi revertida ou mantida.
+    appeal_outcome: AppealOutcome | None = None
 
     @field_validator("response")
     @classmethod

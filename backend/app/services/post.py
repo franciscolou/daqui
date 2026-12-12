@@ -1,6 +1,7 @@
 import math
 import re
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
 from fastapi import HTTPException, UploadFile
@@ -38,10 +39,12 @@ from app.daos import message as message_dao
 from app.daos import post as post_dao
 from app.daos import user as user_dao
 from app.models.audit_log import AuditLogAction
+from app.models.moderation import ModerationContentType
 from app.models.notification import NotificationType
-from app.models.post import Post, PostCategory
+from app.models.post import AttendanceStatus, Post, PostCategory
 from app.models.user import User
 from app.schemas.message import SharedCommentOut, SharedPostOut
+from app.schemas.moderation import ModerationRemoval
 from app.schemas.post import (
     EventTypeRef,
     ImportantQuota,
@@ -55,8 +58,10 @@ from app.schemas.post import (
     PostUpdate,
 )
 from app.services import audit_log as audit_log_service
+from app.services import block as block_service
 from app.services import event_type as event_type_service
 from app.services import geo, mentions
+from app.services import moderation as moderation_service
 from app.services import notification as notification_service
 
 
@@ -65,10 +70,13 @@ def _aware(dt: datetime) -> datetime:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
 
 
-def _poll_schema(post: Post, viewer: User, db: Session) -> PollOut | None:
+def _poll_schema(
+    post: Post, viewer: User, db: Session, my_votes: list[int] | None = None
+) -> PollOut | None:
     if post.category != PostCategory.ENQUETE or post.poll_closes_at is None:
         return None
-    my_votes = post_dao.get_user_votes(db, post.id, viewer.id)
+    if my_votes is None:
+        my_votes = post_dao.get_user_votes(db, post.id, viewer.id)
     options = [
         PollOptionOut(id=o.id, text=o.text, votes_count=o.votes_count)
         for o in post.poll_options
@@ -84,6 +92,30 @@ def _poll_schema(post: Post, viewer: User, db: Session) -> PollOut | None:
     )
 
 
+@dataclass
+class _ViewerFlags:
+    """Estado do usuário logado em relação a um lote de posts, buscado com
+    uma query por tipo (ver `_viewer_flags`) em vez de uma por post."""
+
+    liked: set[int]
+    reposted: set[int]
+    attendance: dict[int, str]
+    votes: dict[int, list[int]]
+
+
+def _viewer_flags(db: Session, viewer: User, posts: list[Post]) -> _ViewerFlags:
+    ids = list({p.id for p in posts})
+    post_dao.preload_for_schema(db, ids)
+    if not ids:
+        return _ViewerFlags(set(), set(), {}, {})
+    return _ViewerFlags(
+        liked=post_dao.liked_post_ids(db, viewer.id, ids),
+        reposted=post_dao.reposted_post_ids(db, viewer.id, ids),
+        attendance=post_dao.attendance_by_post(db, viewer.id, ids),
+        votes=post_dao.votes_by_post(db, viewer.id, ids),
+    )
+
+
 def _to_schema(
     post: Post,
     viewer: User,
@@ -91,18 +123,35 @@ def _to_schema(
     *,
     reposted_by: User | None = None,
     reposted_at: datetime | None = None,
+    flags: _ViewerFlags | None = None,
 ) -> PostOut:
-    liked = post_dao.get_like(db, post.id, viewer.id) is not None
-    # "Repostado" cobre tanto o repost simples quanto já ter citado este post
-    # (estilo Twitter: o ícone acende nos dois casos).
-    reposted = post_dao.get_repost(db, post.id, viewer.id) is not None or (
-        post_dao.count_quotes_by_author(db, post.id, viewer.id) > 0
-    )
+    if flags is not None:
+        liked = post.id in flags.liked
+        reposted = post.id in flags.reposted
+        attendance_status = flags.attendance.get(post.id)
+        my_votes: list[int] | None = flags.votes.get(post.id, [])
+    else:
+        liked = post_dao.get_like(db, post.id, viewer.id) is not None
+        # "Repostado" cobre tanto o repost simples quanto já ter citado este post
+        # (estilo Twitter: o ícone acende nos dois casos).
+        reposted = post_dao.get_repost(db, post.id, viewer.id) is not None or (
+            post_dao.count_quotes_by_author(db, post.id, viewer.id) > 0
+        )
+        attendance = (
+            post_dao.get_attendance(db, post.id, viewer.id)
+            if post.category == PostCategory.EVENTO
+            else None
+        )
+        attendance_status = attendance.status if attendance else None
+        my_votes = None
+    if post.category != PostCategory.EVENTO:
+        attendance_status = None
     # Morador: o bairro atual do autor ainda é o mesmo em que o post foi publicado
     # (se o autor mudar de bairro depois, o selo some dos posts antigos). Autor
     # pode desativar o selo por completo em "Ocultar selo de morador".
     author_is_resident = (
-        not post.author.hide_resident_badge
+        not post.author.is_business
+        and not post.author.hide_resident_badge
         and bool(post.neighborhood)
         and post.author.neighborhood == post.neighborhood
     )
@@ -122,6 +171,9 @@ def _to_schema(
         longitude=post.longitude,
         likes_count=post.likes_count,
         impressions_count=post.impressions_count or 0,
+        going_count=post.going_count or 0,
+        interested_count=post.interested_count or 0,
+        my_attendance=attendance_status,
         comments_count=post.comments_count,
         shares_count=post.shares_count,
         important=post.important,
@@ -135,7 +187,7 @@ def _to_schema(
             SharedCommentOut.model_validate(post.quoted_comment) if post.quoted_comment else None
         ),
         quoted_ad_id=post.quoted_ad_id,
-        poll=_poll_schema(post, viewer, db),
+        poll=_poll_schema(post, viewer, db, my_votes),
         event_types=(
             [EventTypeRef.model_validate(t) for t in post.event_types]
             if post.category == PostCategory.EVENTO
@@ -226,6 +278,10 @@ def get_feed(
     # ("Perto de mim", resolvido pelo GPS atual).
     center = neighborhood or user.neighborhood
     neighborhoods = [center]
+    # Conta empresarial sem bairro de atuação tem um feed só, "perto de mim":
+    # o bairro onde o aparelho está + os vizinhos dele.
+    if user.is_business and not user.neighborhood:
+        include_nearby = True
     if include_nearby:
         # Para as redondezas precisamos de um ponto; usa o informado ou, na
         # falta, a localização cadastrada do usuário.
@@ -237,6 +293,9 @@ def get_feed(
             for name in nearby:
                 if name and name not in neighborhoods:
                     neighborhoods.append(name)
+    # Sem bairro nenhum (conta sem bairro e sem "perto de mim" resolvido),
+    # "" casaria com todo post/repost de quem também não tem bairro.
+    neighborhoods = [n for n in neighborhoods if n]
 
     # Reposts simples (sem citação) entram no feed igual um post normal, no
     # momento em que o vizinho reposta — ver post_dao.list_reposts_for_feed
@@ -247,6 +306,11 @@ def get_feed(
     # projeto por limitação do SQLite.
     own_posts = post_dao.list_feed_all(db, neighborhoods, category)
     reposts = post_dao.list_reposts_for_feed(db, neighborhoods, category)
+    # Bloqueio (qualquer sentido): nem o post, nem o repost de/por essa pessoa.
+    hidden = block_service.hidden_ids(db, user)
+    if hidden:
+        own_posts = [p for p in own_posts if p.author_id not in hidden]
+        reposts = [(p, r, at) for p, r, at in reposts if p.author_id not in hidden and r.id not in hidden]
 
     # Vendas com raio: estende o alcance além do bairro só pra quem já
     # explicitamente escolheu um raio na tela (ver SaleRadiusModal no front) —
@@ -255,9 +319,11 @@ def get_feed(
     # "public"` (ver _build_details) e fora do que a query de bairro já trouxe.
     if category == PostCategory.VENDA and sale_radius_km and latitude is not None and longitude is not None:
         exclude_ids = {p.id for p in own_posts}
-        own_posts = own_posts + post_dao.list_venda_public_radius(
-            db, latitude, longitude, sale_radius_km, exclude_ids
-        )
+        own_posts = own_posts + [
+            p
+            for p in post_dao.list_venda_public_radius(db, latitude, longitude, sale_radius_km, exclude_ids)
+            if p.author_id not in hidden
+        ]
 
     # Ranking personalizado: recência × popularidade × afinidade do usuário
     # logado com o autor/categoria (ver _score_post) — calculado uma vez por
@@ -267,20 +333,26 @@ def get_feed(
     now = datetime.now(timezone.utc)
     author_affinity, category_affinity = _build_personalization_signals(db, user)
 
-    items = [
-        (_to_schema(p, user, db), _score_post(p, p.created_at, author_affinity, category_affinity, now))
+    # Pontua tudo (barato: só colunas já carregadas), ordena, corta a página e
+    # só então monta o PostOut — que lê relações e o estado do usuário — para
+    # os itens da página, em lote. Converter o bairro inteiro antes de cortar
+    # fazia o custo de cada página crescer com o tamanho do bairro.
+    scored: list[tuple[float, Post, User | None, datetime | None]] = [
+        (_score_post(p, p.created_at, author_affinity, category_affinity, now), p, None, None)
         for p in own_posts
     ] + [
-        (
-            _to_schema(p, user, db, reposted_by=reposter, reposted_at=reposted_at),
-            _score_post(p, reposted_at, author_affinity, category_affinity, now),
-        )
+        (_score_post(p, reposted_at, author_affinity, category_affinity, now), p, reposter, reposted_at)
         for p, reposter, reposted_at in reposts
     ]
-    items.sort(key=lambda item: item[1], reverse=True)
-    total = len(items)
+    scored.sort(key=lambda item: item[0], reverse=True)
+    total = len(scored)
     offset = (page - 1) * page_size
-    page_items = [schema for schema, _ in items[offset : offset + page_size]]
+    page_slice = scored[offset : offset + page_size]
+    flags = _viewer_flags(db, user, [p for _, p, _, _ in page_slice])
+    page_items = [
+        _to_schema(p, user, db, reposted_by=reposter, reposted_at=reposted_at, flags=flags)
+        for _, p, reposter, reposted_at in page_slice
+    ]
     return PostFeed(
         items=page_items,
         total=total,
@@ -291,7 +363,7 @@ def get_feed(
 
 def get_top_important(db: Session, viewer: User) -> PostOut | None:
     post = post_dao.top_important(db, viewer.neighborhood)
-    if not post:
+    if not post or post.author_id in block_service.hidden_ids(db, viewer):
         return None
     return _to_schema(post, viewer, db)
 
@@ -305,8 +377,11 @@ def list_by_author(db: Session, author_id: int, viewer: User) -> list[PostOut]:
     author = user_dao.get_by_id(db, author_id)
     if not author:
         return []
+    hidden = block_service.hidden_ids(db, viewer)
+    if author_id in hidden:
+        return []
     own_posts = post_dao.list_by_author(db, author_id)
-    reposts = post_dao.list_reposted_by_author(db, author_id)
+    reposts = [(p, at) for p, at in post_dao.list_reposted_by_author(db, author_id) if p.author_id not in hidden]
     items = [(_to_schema(p, viewer, db), p.created_at) for p in own_posts]
     items += [
         (_to_schema(p, viewer, db, reposted_by=author, reposted_at=reposted_at), reposted_at)
@@ -350,14 +425,15 @@ def get_map_posts(
         near=near,
         limit=MAP_BOUNDS_LIMIT if bounds else MAP_SEARCH_LIMIT,
     )
-    return [_to_schema(p, viewer, db) for p in posts]
+    hidden = block_service.hidden_ids(db, viewer)
+    return [_to_schema(p, viewer, db) for p in posts if p.author_id not in hidden]
 
 
 def get_post(db: Session, post_id: int, viewer: User) -> PostOut:
     post = post_dao.get_by_id(db, post_id)
     # Qualquer usuário pode abrir qualquer post — o isolamento fica só no feed,
-    # que não exibe posts de outros bairros espontaneamente.
-    if not post:
+    # que não exibe posts de outros bairros espontaneamente. Exceção: bloqueio.
+    if not post or block_service.is_blocked_between(db, viewer.id, post.author_id):
         raise HTTPException(status_code=404, detail="Post não encontrado")
     return _to_schema(post, viewer, db)
 
@@ -367,7 +443,7 @@ def get_post_by_public_id(db: Session, public_id: str, viewer: User) -> PostOut:
     `username` no path é só decorativo (estilo Twitter), a busca é só pelo
     `public_id`, que já identifica o post de forma única."""
     post = post_dao.get_by_public_id(db, public_id)
-    if not post:
+    if not post or block_service.is_blocked_between(db, viewer.id, post.author_id):
         raise HTTPException(status_code=404, detail="Post não encontrado")
     return _to_schema(post, viewer, db)
 
@@ -611,6 +687,22 @@ def create_post(db: Session, user: User, payload: PostCreate, base_url: str) -> 
             latitude = geo_result["latitude"]
             longitude = geo_result["longitude"]
 
+    # Bairro do post: o do autor. Conta empresarial sem bairro de atuação não
+    # tem um — o post vai pro bairro do local marcado nele ou, sem local, pro
+    # bairro de destino que o app manda (o "perto de mim" do feed); nada disso
+    # fica gravado como moradia/localização atual da marca.
+    post_neighborhood = user.neighborhood
+    if not post_neighborhood and user.is_business:
+        if latitude is not None and longitude is not None:
+            post_neighborhood = geo.resolve_neighborhood(latitude, longitude, db).neighborhood
+        else:
+            post_neighborhood = (payload.target_neighborhood or "").strip()[:120]
+        if not post_neighborhood:
+            raise HTTPException(
+                status_code=400,
+                detail="Não foi possível definir o bairro da publicação. Marque um local ou ative a localização.",
+            )
+
     post = post_dao.create(
         db,
         author_id=user.id,
@@ -621,7 +713,7 @@ def create_post(db: Session, user: User, payload: PostCreate, base_url: str) -> 
         media=media,
         details=details,
         important=payload.important,
-        neighborhood=user.neighborhood,
+        neighborhood=post_neighborhood,
         location=location,
         latitude=latitude,
         longitude=longitude,
@@ -662,18 +754,18 @@ def create_post(db: Session, user: User, payload: PostCreate, base_url: str) -> 
         preview = (post.content or post.title or "")[:200]
         present_since = datetime.now(timezone.utc) - timedelta(hours=IMPORTANT_POST_PRESENCE_WINDOW_HOURS)
         recipients = user_dao.get_neighborhood_alert_recipients(
-            db, user.neighborhood, present_since, exclude_id=user.id
+            db, post.neighborhood, present_since, exclude_id=user.id
         )
         for neighbor in recipients:
             notification_service.notify(
                 db,
                 user_id=neighbor.id,
                 type_=NotificationType.NEIGHBORHOOD_ALERT,
-                content=f"novo aviso em {user.neighborhood}",
+                content=f"novo aviso em {post.neighborhood}",
                 target_text=preview,
                 post_id=post.id,
                 actor_id=user.id,
-                push_title=f"Aviso em {user.neighborhood}",
+                push_title=f"Aviso em {post.neighborhood}",
                 push_body=preview or "Novo aviso no seu bairro",
             )
 
@@ -870,6 +962,40 @@ def toggle_like(db: Session, post_id: int, user: User) -> PostOut:
     return _to_schema(post, user, db)
 
 
+def _bump_attendance(post: Post, status: str | None, delta: int) -> None:
+    if status == AttendanceStatus.GOING:
+        post.going_count = max(0, (post.going_count or 0) + delta)
+    elif status == AttendanceStatus.INTERESTED:
+        post.interested_count = max(0, (post.interested_count or 0) + delta)
+
+
+def set_attendance(db: Session, post_id: int, user: User, status: AttendanceStatus | None) -> PostOut:
+    """Marca "Vou"/"Quero ir" num evento (ou desmarca com None). Trocar de um
+    pro outro reaproveita a mesma linha. Evento encerrado não aceita mais."""
+    post = post_dao.get_by_id(db, post_id)
+    if not post:
+        raise HTTPException(status_code=404, detail="Post não encontrado")
+    if post.category != PostCategory.EVENTO:
+        raise HTTPException(status_code=400, detail="Só dá pra confirmar presença em eventos")
+    if post.event_ends_on is not None and post.event_ends_on < date.today():
+        raise HTTPException(status_code=400, detail="Este evento já terminou")
+
+    existing = post_dao.get_attendance(db, post.id, user.id)
+    previous = existing.status if existing else None
+    if previous != status:
+        _bump_attendance(post, previous, -1)
+        _bump_attendance(post, status, +1)
+        if status is None:
+            db.delete(existing)
+        elif existing:
+            existing.status = status
+        else:
+            post_dao.set_attendance(db, post.id, user.id, status)
+        db.commit()
+        db.refresh(post)
+    return _to_schema(post, user, db)
+
+
 def list_likers(db: Session, post_id: int) -> list[User]:
     """Quem curtiu o post — usado pelo dono no modal "Curtidas" da tela de detalhe."""
     post = post_dao.get_by_id(db, post_id)
@@ -957,7 +1083,7 @@ def admin_list_by_author(db: Session, author_id: int, moderator: User) -> list[P
     return [_to_schema(p, moderator, db) for p in posts]
 
 
-def admin_delete_post(db: Session, post_id: int, moderator: User) -> None:
+def admin_delete_post(db: Session, post_id: int, moderator: User, payload: ModerationRemoval) -> None:
     post = post_dao.get_by_id(db, post_id)
     if not post:
         raise HTTPException(status_code=404, detail="Post não encontrado")
@@ -972,7 +1098,10 @@ def admin_delete_post(db: Session, post_id: int, moderator: User) -> None:
         "created_at": post.created_at.isoformat(),
     }
     author = user_dao.get_by_id(db, author_id)
-    post.moderation_deleted_at = datetime.now(timezone.utc)
+    action = moderation_service.record_removal(
+        db, ModerationContentType.POST, post.id, author_id, moderator, payload
+    )
+    post.moderation_deleted_at = action.removed_at
     post.moderation_deleted_by_id = moderator.id
     db.flush()
     if author:
@@ -984,7 +1113,7 @@ def admin_delete_post(db: Session, post_id: int, moderator: User) -> None:
         if comment_author:
             comment_author.comments_count = comment_dao.count_by_author(db, comment_author_id)
     db.commit()
-    notification_service.notify(
+    notice = notification_service.notify(
         db,
         user_id=author_id,
         type_=NotificationType.POST_REMOVED,
@@ -994,4 +1123,7 @@ def admin_delete_post(db: Session, post_id: int, moderator: User) -> None:
         push_title="Aviso da moderação",
         push_body="Seu post foi removido por não seguir as diretrizes da comunidade.",
     )
-    audit_log_service.log(db, moderator, AuditLogAction.POST_DELETE, author_id, content_preview)
+    if notice:
+        action.notification_id = notice.id
+        db.commit()
+    audit_log_service.log(db, moderator, AuditLogAction.POST_DELETE, author_id, moderation_service.describe(action))

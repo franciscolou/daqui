@@ -1,24 +1,27 @@
 import { useState } from 'react';
 import { api, errorMessage } from '../lib/api';
-import { fmtDate, truncate } from '../lib/format';
+import { appPostPath, appUserPath, fmtDate, truncate } from '../lib/format';
 import {
   REPORT_REASON_LABEL,
   REPORT_STATUS_FILTERS,
   REPORT_STATUS_LABEL,
   REPORT_TARGET_LABEL,
   REPORT_TYPE_FILTERS,
+  REASON_FROM_REPORT,
   statusTone,
 } from '../lib/labels';
 import { CountStats, Report } from '../lib/types';
 import { useAsync } from '../lib/useAsync';
 import { useDialogs } from '../ui/dialogs';
 import { AppLink, Attachments, Avatar, UserLink } from '../ui/moderation';
+import { RemoveContentModal } from '../ui/RemoveContentModal';
 import { Badge, EmptyState, LoadingState, Stat, Tabs } from '../ui/primitives';
 
 export function Reports() {
   const dialogs = useDialogs();
   const [status, setStatus] = useState('');
   const [type, setType] = useState('');
+  const [removing, setRemoving] = useState<Report | null>(null);
 
   const stats = useAsync<CountStats>(() => api.get<CountStats>('/admin/reports/stats'));
   const list = useAsync<Report[]>(() => {
@@ -52,6 +55,21 @@ export function Reports() {
         <Stat value={stats.data?.total ?? '—'} label="denúncias" />
         <Stat value={stats.data?.pending ?? '—'} label="pendentes" />
       </div>
+
+      {removing && (
+        <RemoveContentModal
+          contentType={removing.target_type === 'post' ? 'post' : 'comment'}
+          contentId={removing.target_type === 'post' ? removing.post!.id : removing.comment_target!.id}
+          defaultReason={REASON_FROM_REPORT[removing.reason] ?? 'other'}
+          defaultOrigin="report"
+          reportId={removing.id}
+          onClose={() => setRemoving(null)}
+          onRemoved={() => {
+            setRemoving(null);
+            void Promise.all([list.reload(), stats.reload()]);
+          }}
+        />
+      )}
 
       <Tabs value={status} options={REPORT_STATUS_FILTERS} onChange={setStatus} />
       <Tabs value={type} options={REPORT_TYPE_FILTERS} onChange={setType} />
@@ -89,6 +107,7 @@ export function Reports() {
             </div>
 
             <ReportTarget report={r} />
+            {r.target_removed && <div className="card-sub" style={{ marginTop: 8 }}>Conteúdo já removido pela moderação (na lixeira).</div>}
 
             {r.comment ? (
               <div className="card-text">{r.comment}</div>
@@ -99,6 +118,12 @@ export function Reports() {
             <Attachments items={r.attachments} />
 
             <div className="actions" style={{ marginTop: 14 }}>
+              {!r.target_removed &&
+                ((r.target_type === 'post' && r.post) || (r.target_type === 'comment' && r.comment_target)) && (
+                <button type="button" className="btn danger" onClick={() => setRemoving(r)}>
+                  Remover conteúdo
+                </button>
+              )}
               <button
                 type="button"
                 className="btn primary"
@@ -148,7 +173,10 @@ function ReportTarget({ report: r }: { report: Report }) {
           {truncate(r.post.content, 280)}
         </div>
         <div style={{ marginTop: 10 }}>
-          <AppLink path={`/post/${r.post.id}`} label="Ver publicação no app" />
+          <AppLink
+            path={appPostPath(r.post.author.username, r.post.public_id)}
+            label="Ver publicação no app"
+          />
         </div>
       </div>
     );
@@ -168,7 +196,10 @@ function ReportTarget({ report: r }: { report: Report }) {
         <div className="content">{truncate(r.comment_target.content, 280)}</div>
         <div style={{ marginTop: 10 }}>
           <AppLink
-            path={`/post/${r.comment_target.post_id}`}
+            path={appPostPath(
+              r.comment_target.post_author_username,
+              r.comment_target.post_public_id,
+            )}
             label="Ver publicação do comentário"
           />
         </div>
@@ -205,7 +236,7 @@ function ReportTarget({ report: r }: { report: Report }) {
           <UserLink user={r.reported_user} /> · {r.reported_user.neighborhood || ''}
         </div>
         <div style={{ marginTop: 10 }}>
-          <AppLink path={`/user/${r.reported_user.id}`} label="Ver perfil no app" />
+          <AppLink path={appUserPath(r.reported_user.username)} label="Ver perfil no app" />
         </div>
       </div>
     );

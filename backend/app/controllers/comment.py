@@ -5,6 +5,7 @@ from app.core.deps import get_current_moderator, get_current_user, get_db
 from app.models.user import User
 from app.schemas.attachment import AttachmentItem
 from app.schemas.comment import CommentCreate, CommentOut
+from app.schemas.moderation import ModerationRemoval
 from app.services import comment
 
 
@@ -84,7 +85,8 @@ def admin_list_by_author(
 
 def admin_delete_comment(
     comment_id: int,
+    payload: ModerationRemoval,
     db: Session = Depends(get_db),
     _mod: User = Depends(get_current_moderator),
 ) -> None:
-    comment.admin_delete(db, comment_id, _mod)
+    comment.admin_delete(db, comment_id, _mod, payload)

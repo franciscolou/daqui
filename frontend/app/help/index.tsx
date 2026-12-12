@@ -13,7 +13,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Palette } from '../../constants/Colors';
 import { MAX_TICKET_MESSAGE, MAX_TICKET_SUBJECT } from '../../constants/config';
-import { api, ApiError, SupportTicket } from '../../lib/api';
+import { api, ApiError, SupportTicket, SupportTicketCategory } from '../../lib/api';
 import { goBack } from '../../lib/navigation';
 import { useTheme, useThemedStyles } from '../../lib/theme';
 import { useT } from '../../lib/i18n';
@@ -21,6 +21,7 @@ import { formatDate } from '../../lib/time';
 import FeedLayout from '../../components/FeedLayout';
 import AttachmentPicker, { AttachmentDraft } from '../../components/AttachmentPicker';
 import ImageViewerModal, { MediaItem } from '../../components/ImageViewerModal';
+import { GlassSegmented } from '../../components/GlassSegmented';
 import { ListRowSkeleton } from '../../components/Skeleton';
 
 type SectionKey = 'how' | 'faq' | 'tickets';
@@ -235,6 +236,7 @@ function TicketsSection() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const [composing, setComposing] = useState(false);
+  const [category, setCategory] = useState<SupportTicketCategory>('general');
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [attachments, setAttachments] = useState<AttachmentDraft[]>([]);
@@ -255,6 +257,7 @@ function TicketsSection() {
 
   const openForm = () => {
     setComposing(true);
+    setCategory('general');
     setSubject('');
     setMessage('');
     setAttachments([]);
@@ -273,7 +276,7 @@ function TicketsSection() {
       const attachmentPayload = attachments
         .filter((a) => a.url)
         .map((a) => ({ url: a.url as string, type: a.type }));
-      const created = await api.submitSupportTicket(subject.trim(), message.trim(), attachmentPayload);
+      const created = await api.submitSupportTicket(subject.trim(), message.trim(), attachmentPayload, category);
       setTickets((prev) => [created, ...prev]);
       setComposing(false);
       setFeedback({
@@ -307,6 +310,34 @@ function TicketsSection() {
       {composing && (
         <View style={styles.composeCard}>
           <Text style={styles.composeTitle}>{tr('help.tickets.new')}</Text>
+
+          <Text style={styles.fieldLabel}>{tr('help.tickets.type')}</Text>
+          <GlassSegmented
+            value={category}
+            onChange={setCategory}
+            radius={8}
+            accessibilityRole="radiogroup"
+            accessibilityLabel={tr('help.tickets.type')}
+            trackStyle={styles.typeSwitch}
+            optionStyle={styles.typeOption}
+            thumbStyle={styles.typeThumb}
+            items={(['general', 'appeal'] as const).map((key) => ({
+              key,
+              render: (active: boolean) => (
+                <>
+                  <Ionicons
+                    name={key === 'general' ? 'help-circle-outline' : 'refresh-circle-outline'}
+                    size={15}
+                    color={active ? Colors.primary : Colors.textTertiary}
+                  />
+                  <Text style={[styles.typeText, active && styles.typeTextActive]} numberOfLines={1}>
+                    {tr(key === 'general' ? 'help.tickets.typeGeneral' : 'help.tickets.typeAppeal')}
+                  </Text>
+                </>
+              ),
+            }))}
+          />
+          {category === 'appeal' && <Text style={styles.typeHint}>{tr('help.tickets.appealHint')}</Text>}
 
           <Text style={styles.fieldLabel}>{tr('help.tickets.subject')} <Text style={styles.required}>*</Text></Text>
           <TextInput
@@ -387,6 +418,17 @@ function TicketsSection() {
               </View>
               <View style={styles.ticketMetaRow}>
                 <Text style={styles.ticketNumber}>#{t.id}</Text>
+                {t.category === 'appeal' && (
+                  <Text style={styles.appealTag}>
+                    {tr(
+                      t.appealOutcome === 'reversed'
+                        ? 'help.tickets.appealReversed'
+                        : t.appealOutcome === 'upheld'
+                          ? 'help.tickets.appealUpheld'
+                          : 'help.tickets.appealBadge',
+                    )}
+                  </Text>
+                )}
                 <Text style={styles.ticketDate}>
                   {formatDate(t.createdAt)}
                 </Text>
@@ -612,6 +654,29 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   ticketSubject: { flex: 1, fontSize: 14, fontWeight: '700', color: Colors.text },
   ticketMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   ticketNumber: { fontSize: 11, fontWeight: '700', color: Colors.textSecondary },
+  appealTag: { fontSize: 11, fontWeight: '700', color: Colors.primary },
+  typeSwitch: {
+    flexDirection: 'row',
+    backgroundColor: Colors.surface,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
+    padding: 3,
+  },
+  typeOption: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    borderRadius: 8,
+  },
+  typeThumb: { backgroundColor: Colors.background, borderRadius: 8, ...Colors.shadow.sm },
+  typeText: { fontSize: 13, fontWeight: '700', color: Colors.textTertiary },
+  typeTextActive: { color: Colors.primary },
+  typeHint: { fontSize: 12, color: Colors.textSecondary, lineHeight: 17 },
   ticketDate: { fontSize: 11, color: Colors.textTertiary },
   statusBadge: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999 },
   statusPending: { backgroundColor: Colors.borderLight },

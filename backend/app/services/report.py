@@ -88,6 +88,8 @@ def _admin_out(report: Report) -> ReportAdminOut:
     out.comment_target = CommentOut.model_validate(report.comment_target) if report.comment_target else None
     out.reported_user = UserPublic.model_validate(report.reported_user) if report.reported_user else None
     out.ad = _reported_ad_out(report.ad_campaign) if report.ad_campaign else None
+    target = report.post or report.comment_target
+    out.target_removed = bool(target and target.moderation_deleted_at is not None)
     return out
 
 

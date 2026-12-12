@@ -1,4 +1,3 @@
-from datetime import datetime, timezone
 
 from fastapi import HTTPException, UploadFile
 from sqlalchemy.orm import Session
@@ -9,13 +8,17 @@ from app.daos import post as post_dao
 from app.daos import user as user_dao
 from app.models.audit_log import AuditLogAction
 from app.models.comment import Comment
+from app.models.moderation import ModerationContentType
 from app.models.notification import NotificationType
 from app.models.user import User
 from app.schemas.attachment import AttachmentItem
 from app.schemas.comment import CommentCreate, CommentOut
+from app.schemas.moderation import ModerationRemoval
 from app.schemas.user import UserPublic
 from app.services import audit_log as audit_log_service
+from app.services import block as block_service
 from app.services import mentions
+from app.services import moderation as moderation_service
 from app.services import notification as notification_service
 
 
@@ -27,8 +30,9 @@ def upload_media(user: User, base_url: str, file: UploadFile) -> AttachmentItem:
 def _visible_post_or_404(db: Session, post_id: int, viewer: User):
     post = post_dao.get_by_id(db, post_id)
     # Qualquer usuário pode ver e comentar qualquer post (o isolamento fica só
-    # no feed, que não exibe posts de outros bairros espontaneamente).
-    if not post:
+    # no feed, que não exibe posts de outros bairros espontaneamente) — menos
+    # com bloqueio entre quem vê e o autor.
+    if not post or block_service.is_blocked_between(db, viewer.id, post.author_id):
         raise HTTPException(status_code=404, detail="Post não encontrado")
     return post
 
@@ -39,7 +43,8 @@ def _to_schema(
     # Morador: o bairro atual do autor é o mesmo do post comentado (mesma regra do post).
     post_neighborhood = comment.post.neighborhood if comment.post else ""
     author_is_resident = (
-        not comment.author.hide_resident_badge
+        not comment.author.is_business
+        and not comment.author.hide_resident_badge
         and bool(post_neighborhood)
         and comment.author.neighborhood == post_neighborhood
     )
@@ -63,7 +68,10 @@ def _to_schema(
 
 
 def _serialize_many(db: Session, comments: list[Comment], viewer: User) -> list[CommentOut]:
-    """Serializa uma lista de comentários já com `liked` e a contagem de respostas."""
+    """Serializa uma lista de comentários já com `liked` e a contagem de
+    respostas — sem os de quem tem bloqueio com `viewer`."""
+    hidden = block_service.hidden_ids(db, viewer)
+    comments = [c for c in comments if c.author_id not in hidden]
     ids = [c.id for c in comments]
     liked_ids = comment_dao.liked_ids_among(db, ids, viewer.id)
     reposted_ids = comment_dao.reposted_ids_among(db, ids, viewer.id)
@@ -218,7 +226,7 @@ def admin_list_by_author(db: Session, author_id: int) -> list[Comment]:
     return comment_dao.list_by_author(db, author_id)
 
 
-def admin_delete(db: Session, comment_id: int, moderator: User) -> None:
+def admin_delete(db: Session, comment_id: int, moderator: User, payload: ModerationRemoval) -> None:
     comment = comment_dao.get_by_id(db, comment_id)
     if not comment:
         raise HTTPException(status_code=404, detail="Comentário não encontrado")
@@ -227,7 +235,10 @@ def admin_delete(db: Session, comment_id: int, moderator: User) -> None:
     author_id = comment.author_id
     content_preview = comment.content[:200]
     snapshot = {"content": comment.content, "created_at": comment.created_at.isoformat()}
-    deleted_at = datetime.now(timezone.utc)
+    action = moderation_service.record_removal(
+        db, ModerationContentType.COMMENT, comment.id, author_id, moderator, payload
+    )
+    deleted_at = action.removed_at
 
     def mark_subtree(node: Comment) -> set[int]:
         authors = {node.author_id}
@@ -250,7 +261,7 @@ def admin_delete(db: Session, comment_id: int, moderator: User) -> None:
             author.comments_count = comment_dao.count_by_author(db, affected_author_id)
     db.commit()
 
-    notification_service.notify(
+    notice = notification_service.notify(
         db,
         user_id=author_id,
         type_=NotificationType.COMMENT_REMOVED,
@@ -260,4 +271,7 @@ def admin_delete(db: Session, comment_id: int, moderator: User) -> None:
         push_title="Aviso da moderação",
         push_body="Seu comentário foi removido por não seguir as diretrizes da comunidade.",
     )
-    audit_log_service.log(db, moderator, AuditLogAction.COMMENT_DELETE, author_id, content_preview)
+    if notice:
+        action.notification_id = notice.id
+        db.commit()
+    audit_log_service.log(db, moderator, AuditLogAction.COMMENT_DELETE, author_id, moderation_service.describe(action))

@@ -1,5 +1,7 @@
 import { api, errorMessage } from '../lib/api';
+import { canManageStaff, useAuth } from '../lib/auth';
 import { fmtDate, truncate } from '../lib/format';
+import { MODERATION_ORIGIN_LABEL, MODERATION_REASON_LABEL } from '../lib/labels';
 import { TrashItem } from '../lib/types';
 import { useAsync } from '../lib/useAsync';
 import { useDialogs } from '../ui/dialogs';
@@ -12,6 +14,9 @@ function daysLeft(expiresAt: string): number {
 
 export function Trash() {
   const dialogs = useDialogs();
+  const { me } = useAuth();
+  // Preservação legal é decisão de Administrador/Owner (PUT .../legal-hold no backend).
+  const canHold = canManageStaff(me?.staff_role);
   const list = useAsync<TrashItem[]>(() => api.get<TrashItem[]>('/admin/trash/'));
 
   const restore = async (item: TrashItem) => {
@@ -30,10 +35,34 @@ export function Trash() {
     }
   };
 
+  const toggleHold = async (item: TrashItem) => {
+    if (!item.action_id) return;
+    const hold = !item.legal_hold;
+    const ok = await dialogs.confirm(
+      hold
+        ? 'O conteúdo não será eliminado após 60 dias enquanto a preservação estiver ligada. Use só quando houver determinação legal ou judicial.'
+        : 'Sem a preservação, o conteúdo volta a seguir o prazo normal e pode ser eliminado imediatamente se os 60 dias já passaram.',
+      {
+        title: hold ? 'Preservar por determinação legal?' : 'Encerrar a preservação?',
+        confirmLabel: hold ? 'Preservar' : 'Encerrar',
+        danger: !hold,
+      },
+    );
+    if (!ok) return;
+    try {
+      await api.put(`/admin/moderation/actions/${item.action_id}/legal-hold`, { legal_hold: hold });
+      await list.reload();
+    } catch (e) {
+      dialogs.alert(errorMessage(e), 'Erro');
+    }
+  };
+
   return (
     <div>
       <div className="card-text" style={{ marginBottom: 18 }}>
-        Itens removidos pela moderação são apagados definitivamente após 60 dias.
+        Itens removidos pela moderação são apagados definitivamente após 60 dias, salvo quando preservados por
+        determinação legal ou judicial. O registro da remoção (motivo, origem e autor, sem o conteúdo) continua
+        existindo depois disso.
       </div>
 
       {list.loading && <LoadingState />}
@@ -49,10 +78,17 @@ export function Trash() {
               <div className="grow">
                 <div className="card-title">
                   {item.type === 'post' ? 'Post' : 'Comentário'}{' '}
-                  <Badge tone="red">{daysLeft(item.expires_at)} dias restantes</Badge>
+                  {item.legal_hold ? (
+                    <Badge tone="amber">Preservado por determinação legal</Badge>
+                  ) : (
+                    <Badge tone="red">{daysLeft(item.expires_at)} dias restantes</Badge>
+                  )}
                 </div>
                 <div className="card-sub">
                   Removido em {fmtDate(item.deleted_at)} por @{item.deleted_by.username}
+                  {item.reason && <> · {MODERATION_REASON_LABEL[item.reason] || item.reason}</>}
+                  {item.origin && <> · {MODERATION_ORIGIN_LABEL[item.origin] || item.origin}</>}
+                  {item.legal_request_id && <> #{item.legal_request_id}</>}
                 </div>
               </div>
               <UserChip user={item.author} />
@@ -65,6 +101,11 @@ export function Trash() {
               <button type="button" className="btn primary" onClick={() => restore(item)}>
                 Restaurar
               </button>
+              {canHold && item.action_id && (
+                <button type="button" className="btn ghost" onClick={() => toggleHold(item)}>
+                  {item.legal_hold ? 'Encerrar preservação' : 'Preservar (ordem judicial)'}
+                </button>
+              )}
             </div>
           </div>
         ))}

@@ -11,10 +11,10 @@ def get_by_id(db: Session, ticket_id: int) -> SupportTicket | None:
 
 
 def create(
-    db: Session, user_id: int, subject: str, message: str, attachments: list[dict]
+    db: Session, user_id: int, subject: str, message: str, attachments: list[dict], category: str
 ) -> SupportTicket:
     ticket = SupportTicket(
-        user_id=user_id, subject=subject, message=message, attachments=attachments
+        user_id=user_id, subject=subject, message=message, attachments=attachments, category=category
     )
     db.add(ticket)
     db.commit()
@@ -47,8 +47,9 @@ def count(db: Session, status: SupportTicketStatus | None) -> int:
     return q.scalar() or 0
 
 
-def reply(db: Session, ticket: SupportTicket, response: str) -> SupportTicket:
+def reply(db: Session, ticket: SupportTicket, response: str, appeal_outcome: str | None) -> SupportTicket:
     ticket.response = response
+    ticket.appeal_outcome = appeal_outcome
     ticket.status = SupportTicketStatus.ANSWERED
     ticket.responded_at = datetime.now(timezone.utc)
     db.commit()

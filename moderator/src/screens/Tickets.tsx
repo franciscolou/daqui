@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { api, errorMessage } from '../lib/api';
 import { fmtDate } from '../lib/format';
-import { TICKET_STATUS_FILTERS, TICKET_STATUS_LABEL, statusTone } from '../lib/labels';
+import { APPEAL_OUTCOME_LABEL, TICKET_STATUS_FILTERS, TICKET_STATUS_LABEL, statusTone } from '../lib/labels';
 import { CountStats, Ticket } from '../lib/types';
 import { useAsync } from '../lib/useAsync';
 import { useDialogs } from '../ui/dialogs';
 import { Attachments, UserChip } from '../ui/moderation';
-import { Badge, EmptyState, LoadingState, Stat, Tabs } from '../ui/primitives';
+import { Badge, EmptyState, Field, LoadingState, Stat, Tabs } from '../ui/primitives';
 
 // Chamado é aberto pelo usuário quando "Como usar"/FAQ não resolveram a
 // dúvida. A moderação responde por aqui; a resposta aparece para o usuário em
@@ -48,6 +48,8 @@ export function Tickets() {
 function TicketCard({ ticket: t, onReplied }: { ticket: Ticket; onReplied: () => Promise<void> }) {
   const dialogs = useDialogs();
   const [response, setResponse] = useState(t.response ?? '');
+  const isAppeal = t.category === 'appeal';
+  const [outcome, setOutcome] = useState(t.appeal_outcome ?? '');
   const [busy, setBusy] = useState(false);
 
   const reply = async () => {
@@ -55,9 +57,16 @@ function TicketCard({ ticket: t, onReplied }: { ticket: Ticket; onReplied: () =>
       dialogs.alert('Escreva uma resposta antes de enviar.', 'Aviso');
       return;
     }
+    if (isAppeal && !outcome) {
+      dialogs.alert('Informe se o recurso foi aceito ou negado. Isso entra no relatório de transparência.', 'Aviso');
+      return;
+    }
     setBusy(true);
     try {
-      await api.patch(`/admin/support-tickets/${t.id}/reply`, { response: response.trim() });
+      await api.patch(`/admin/support-tickets/${t.id}/reply`, {
+        response: response.trim(),
+        appeal_outcome: isAppeal ? outcome : null,
+      });
       await onReplied();
     } catch (e) {
       dialogs.alert(errorMessage(e), 'Erro');
@@ -76,6 +85,7 @@ function TicketCard({ ticket: t, onReplied }: { ticket: Ticket; onReplied: () =>
       </div>
 
       <div className="tag-row">
+        {isAppeal && <Badge tone="amber">Recurso</Badge>}
         <span className="reason-tag">{t.subject}</span>
         <Badge tone={statusTone(t.status)}>{TICKET_STATUS_LABEL[t.status] || t.status}</Badge>
       </div>
@@ -91,12 +101,32 @@ function TicketCard({ ticket: t, onReplied }: { ticket: Ticket; onReplied: () =>
         </div>
       )}
 
+      {isAppeal && (
+        <div className="card-sub" style={{ marginTop: 12 }}>
+          Recurso contra remoção ou suspensão. Se aceitar, restaure o conteúdo na Lixeira ou reative a conta em
+          Usuários antes de responder.
+        </div>
+      )}
+
       <textarea
         className="reply-input"
         placeholder="Escreva uma resposta para o usuário..."
         value={response}
         onChange={(e) => setResponse(e.target.value)}
       />
+
+      {isAppeal && (
+        <Field label="Resultado do recurso">
+          <select value={outcome} onChange={(e) => setOutcome(e.target.value)}>
+            <option value="">Escolha…</option>
+            {Object.entries(APPEAL_OUTCOME_LABEL).map(([key, text]) => (
+              <option key={key} value={key}>
+                {text}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
 
       <div className="actions" style={{ marginTop: 12 }}>
         <button type="button" className="btn primary" disabled={busy} onClick={reply}>

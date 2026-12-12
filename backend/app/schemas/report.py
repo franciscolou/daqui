@@ -69,6 +69,13 @@ class ReportOut(BaseModel):
 
     model_config = {"from_attributes": True}
 
+    @field_validator("attachments", mode="before")
+    @classmethod
+    def none_as_empty(cls, v):
+        # A coluna é anulável (denúncias antigas e do seed_bulk têm NULL), e
+        # um único NULL derrubava a lista inteira da moderação com 500.
+        return v or []
+
 
 class ReportAdminOut(ReportOut):
     reporter: UserPublic
@@ -76,6 +83,8 @@ class ReportAdminOut(ReportOut):
     comment_target: CommentOut | None = None
     reported_user: UserPublic | None = None
     ad: ReportedAdOut | None = None
+    # O post/comentário denunciado está na lixeira da moderação.
+    target_removed: bool = False
 
 
 class ReportStatusUpdate(BaseModel):

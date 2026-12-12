@@ -2,7 +2,9 @@ from sqlalchemy import desc, func
 from sqlalchemy.orm import Session
 
 from app.models.comment import Comment, CommentLike, CommentRepost
+from app.models.message import Message
 from app.models.post import Post
+from app.models.report import Report
 
 
 def list_for_post(db: Session, post_id: int) -> list[Comment]:
@@ -101,7 +103,34 @@ def create(
     return comment
 
 
+def subtree_ids(comment: Comment) -> list[int]:
+    """O comentário e todas as respostas abaixo dele."""
+    ids = [comment.id]
+    for reply in comment.replies:
+        ids.extend(subtree_ids(reply))
+    return ids
+
+
+def clear_references(db: Session, comment_ids: list[int]) -> None:
+    """Desfaz o que aponta pros comentários sem ON DELETE no banco (curtidas, reposts,
+    DMs que encaminharam, citações em posts). Denúncias perdem a referência
+    mas continuam existindo, para o relatório de transparência. Sem commit."""
+    no_sync = {"synchronize_session": False}
+    db.query(CommentLike).filter(CommentLike.comment_id.in_(comment_ids)).delete(**no_sync)
+    db.query(CommentRepost).filter(CommentRepost.comment_id.in_(comment_ids)).delete(**no_sync)
+    db.query(Report).filter(Report.comment_id.in_(comment_ids)).update(
+        {Report.comment_id: None}, **no_sync
+    )
+    db.query(Message).filter(Message.shared_comment_id.in_(comment_ids)).update(
+        {Message.shared_comment_id: None}, **no_sync
+    )
+    db.query(Post).filter(Post.quoted_comment_id.in_(comment_ids)).update(
+        {Post.quoted_comment_id: None}, **no_sync
+    )
+
+
 def delete(db: Session, comment: Comment) -> None:
+    clear_references(db, subtree_ids(comment))
     db.delete(comment)
     db.commit()
 

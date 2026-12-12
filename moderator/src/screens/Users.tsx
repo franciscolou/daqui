@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, errorMessage } from '../lib/api';
-import { fmtDate, truncate } from '../lib/format';
-import { CATEGORY_LABEL } from '../lib/labels';
-import { AdminUser, UserComment, UserPost } from '../lib/types';
+import { appPostPath, fmtDate, truncate } from '../lib/format';
+import { CATEGORY_LABEL, MODERATION_ORIGIN_LABEL, MODERATION_REASON_LABEL } from '../lib/labels';
+import { AdminUser, ModerationAction, ModerationContentType, UserComment, UserPost } from '../lib/types';
 import { useDialogs } from '../ui/dialogs';
 import { Icon } from '../ui/Icon';
 import { AppLink, Avatar } from '../ui/moderation';
+import { RemoveContentModal } from '../ui/RemoveContentModal';
 import { Badge, EmptyState, Field, LoadingState, Modal, Tabs } from '../ui/primitives';
 
 // Busca um usuário e, na ficha dele, lista posts/comentários para exclusão
@@ -345,8 +346,9 @@ function SuspendModal({
 }
 
 function UserContent({ userId }: { userId: number }) {
-  const dialogs = useDialogs();
-  const [tab, setTab] = useState<'posts' | 'comments'>('posts');
+  const [tab, setTab] = useState<'posts' | 'comments' | 'removals'>('posts');
+  const [removing, setRemoving] = useState<{ type: ModerationContentType; id: number } | null>(null);
+  const [history, setHistory] = useState<ModerationAction[] | null>(null);
   const [posts, setPosts] = useState<UserPost[]>([]);
   const [comments, setComments] = useState<UserComment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -376,31 +378,22 @@ function UserContent({ userId }: { userId: number }) {
     };
   }, [userId]);
 
-  const deletePost = async (id: number) => {
-    const ok = await dialogs.confirm('Mover este post para a lixeira por 60 dias?', {
-      title: 'Mover post para a lixeira',
-      confirmLabel: 'Mover para a lixeira',
-    });
-    if (!ok) return;
-    try {
-      await api.del(`/admin/posts/${id}`);
-      setPosts((prev) => prev.filter((p) => p.id !== id));
-    } catch (e) {
-      dialogs.alert(errorMessage(e), 'Erro');
-    }
+  const removed = () => {
+    if (!removing) return;
+    const { type, id } = removing;
+    if (type === 'post') setPosts((prev) => prev.filter((p) => p.id !== id));
+    else setComments((prev) => prev.filter((c) => c.id !== id));
+    setHistory(null);
+    setRemoving(null);
   };
 
-  const deleteComment = async (id: number) => {
-    const ok = await dialogs.confirm('Mover este comentário e suas respostas para a lixeira por 60 dias?', {
-      title: 'Mover comentário para a lixeira',
-      confirmLabel: 'Mover para a lixeira',
-    });
-    if (!ok) return;
-    try {
-      await api.del(`/admin/comments/${id}`);
-      setComments((prev) => prev.filter((c) => c.id !== id));
-    } catch (e) {
-      dialogs.alert(errorMessage(e), 'Erro');
+  const openTab = (next: typeof tab) => {
+    setTab(next);
+    if (next === 'removals' && history === null) {
+      api
+        .get<ModerationAction[]>(`/admin/moderation/authors/${userId}/actions`)
+        .then(setHistory)
+        .catch(() => setHistory([]));
     }
   };
 
@@ -411,9 +404,21 @@ function UserContent({ userId }: { userId: number }) {
         options={[
           { key: 'posts' as const, label: 'Posts' },
           { key: 'comments' as const, label: 'Comentários' },
+          { key: 'removals' as const, label: 'Remoções' },
         ]}
-        onChange={setTab}
+        onChange={openTab}
       />
+
+      {removing && (
+        <RemoveContentModal
+          contentType={removing.type}
+          contentId={removing.id}
+          onClose={() => setRemoving(null)}
+          onRemoved={removed}
+        />
+      )}
+
+      {tab === 'removals' && <RemovalHistory actions={history} />}
 
       {loading && <LoadingState />}
       {!loading && error && <EmptyState>{error}</EmptyState>}
@@ -438,14 +443,14 @@ function UserContent({ userId }: { userId: number }) {
                 {p.likes_count} curtidas · {p.comments_count} comentários
               </div>
               <div className="actions" style={{ marginTop: 12 }}>
-                <AppLink path={`/post/${p.id}`} label="Ver no app" />
+                <AppLink path={appPostPath(p.author.username, p.public_id)} label="Ver no app" />
                 <button
                   type="button"
                   className="btn danger"
                   style={{ marginLeft: 'auto' }}
-                  onClick={() => deletePost(p.id)}
+                  onClick={() => setRemoving({ type: 'post', id: p.id })}
                 >
-                  Excluir post
+                  Remover post
                 </button>
               </div>
             </div>
@@ -467,14 +472,17 @@ function UserContent({ userId }: { userId: number }) {
               </div>
               <div className="card-text">{c.content}</div>
               <div className="actions" style={{ marginTop: 12 }}>
-                <AppLink path={`/post/${c.post_id}`} label="Ver publicação no app" />
+                <AppLink
+                  path={appPostPath(c.post_author_username, c.post_public_id)}
+                  label="Ver publicação no app"
+                />
                 <button
                   type="button"
                   className="btn danger"
                   style={{ marginLeft: 'auto' }}
-                  onClick={() => deleteComment(c.id)}
+                  onClick={() => setRemoving({ type: 'comment', id: c.id })}
                 >
-                  Excluir comentário
+                  Remover comentário
                 </button>
               </div>
             </div>
@@ -482,5 +490,40 @@ function UserContent({ userId }: { userId: number }) {
         )
       )}
     </div>
+  );
+}
+
+/** Remoções já sofridas pelo usuário (reincidência). Registro permanente, sem conteúdo. */
+function RemovalHistory({ actions }: { actions: ModerationAction[] | null }) {
+  if (actions === null) return <LoadingState />;
+  if (actions.length === 0) return <EmptyState>Nenhuma remoção registrada para este usuário.</EmptyState>;
+  return (
+    <>
+      {actions.map((a) => (
+        <div key={a.id} className="card">
+          <div className="card-head">
+            <div className="grow">
+              <div className="card-title">
+                {a.content_type === 'post' ? 'Post' : 'Comentário'} #{a.content_id}{' '}
+                {a.restored_at ? (
+                  <Badge tone="green">Restaurado</Badge>
+                ) : a.purged_at ? (
+                  <Badge tone="neutral">Eliminado</Badge>
+                ) : (
+                  <Badge tone="red">Na lixeira</Badge>
+                )}{' '}
+                {a.legal_hold && <Badge tone="amber">Preservado</Badge>}
+              </div>
+              <div className="card-sub">
+                {MODERATION_REASON_LABEL[a.reason] || a.reason} · {MODERATION_ORIGIN_LABEL[a.origin] || a.origin}
+              </div>
+            </div>
+            <div className="card-when">
+              {fmtDate(a.removed_at)} por @{a.moderator.username}
+            </div>
+          </div>
+        </div>
+      ))}
+    </>
   );
 }

@@ -29,6 +29,11 @@ class AuditLogAction(StrEnum):
     STAFF_SUSPEND = "staff_suspend"
     STAFF_UNSUSPEND = "staff_unsuspend"
     STAFF_DELETE = "staff_delete"
+    LEGAL_UPDATE = "legal_update"
+    LEGAL_REQUEST_CREATE = "legal_request_create"
+    LEGAL_REQUEST_UPDATE = "legal_request_update"
+    LEGAL_HOLD_SET = "legal_hold_set"
+    LEGAL_HOLD_RELEASE = "legal_hold_release"
 
 
 class AuditLog(Base):

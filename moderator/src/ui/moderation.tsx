@@ -108,8 +108,10 @@ export function Attachments({ items }: { items?: Attachment[] | null }) {
   );
 }
 
-export function AppLink({ path, label }: { path: string; label: string }) {
+export function AppLink({ path, label }: { path: string | null; label: string }) {
   const { appUrl } = useNavigation();
+  // Sem caminho (ex.: post pai já apagado) não há pra onde levar.
+  if (!path) return null;
   return (
     <a className="applink" href={`${appUrl}${path}`} target="_blank" rel="noopener noreferrer">
       {label}

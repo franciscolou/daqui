@@ -15,6 +15,20 @@ class SupportTicketStatus(StrEnum):
     ANSWERED = "answered"
 
 
+class SupportTicketCategory(StrEnum):
+    """Dúvida comum ou recurso contra uma remoção/suspensão (seção 6 dos termos)."""
+
+    GENERAL = "general"
+    APPEAL = "appeal"
+
+
+class AppealOutcome(StrEnum):
+    """Resultado de um recurso, registrado pela moderação ao responder."""
+
+    REVERSED = "reversed"
+    UPHELD = "upheld"
+
+
 class SupportTicket(Base):
     """Chamado aberto por um usuário quando Como usar/FAQ não resolveram sua dúvida.
 
@@ -35,6 +49,11 @@ class SupportTicket(Base):
     # Até MAX_ATTACHMENTS (ver core/config.py) imagens/vídeos anexados
     # pelo usuário: [{"url": ..., "type": "image"|"video"}, ...].
     attachments: Mapped[list[dict] | None] = mapped_column(JSON, nullable=True)
+    category: Mapped[SupportTicketCategory] = mapped_column(
+        String(20), default=SupportTicketCategory.GENERAL, server_default="general", index=True
+    )
+    # Só em recurso respondido (alimenta o relatório de transparência).
+    appeal_outcome: Mapped[AppealOutcome | None] = mapped_column(String(20), nullable=True)
     status: Mapped[SupportTicketStatus] = mapped_column(
         String(20), default=SupportTicketStatus.PENDING, index=True
     )

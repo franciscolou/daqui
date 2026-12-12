@@ -80,6 +80,11 @@ export const AUDIT_ACTION_FILTERS_PLATFORM = [
   { key: 'user_unsuspend', label: 'Reativação de conta' },
   { key: 'user_delete', label: 'Exclusão de conta' },
   { key: 'ticket_reply', label: 'Resposta de chamado' },
+  { key: 'legal_update', label: 'Termos e privacidade' },
+  { key: 'legal_request_create', label: 'Cadastro de solicitação legal' },
+  { key: 'legal_request_update', label: 'Atualização de solicitação legal' },
+  { key: 'legal_hold_set', label: 'Preservação legal' },
+  { key: 'legal_hold_release', label: 'Fim de preservação legal' },
 ];
 
 export const AUDIT_ACTION_FILTERS_STAFF = [
@@ -123,6 +128,8 @@ export const AUDIT_ACTION_VERB: Record<string, string> = {
   staff_suspend: 'suspendeu a conta de staff de',
   staff_unsuspend: 'reativou a conta de staff de',
   staff_delete: 'excluiu a conta de staff de',
+  legal_hold_set: 'preservou por determinação legal um conteúdo de',
+  legal_hold_release: 'encerrou a preservação legal de um conteúdo de',
 };
 
 export const AUDIT_ACTION_VERB_NO_TARGET: Record<string, string> = {
@@ -141,6 +148,11 @@ export const AUDIT_ACTION_VERB_NO_TARGET: Record<string, string> = {
   staff_suspend: 'suspendeu uma conta de staff',
   staff_unsuspend: 'reativou uma conta de staff',
   staff_delete: 'excluiu uma conta de staff',
+  legal_update: 'atualizou um documento legal',
+  legal_request_create: 'cadastrou uma solicitação legal',
+  legal_request_update: 'atualizou uma solicitação legal',
+  legal_hold_set: 'preservou um conteúdo por determinação legal',
+  legal_hold_release: 'encerrou a preservação legal de um conteúdo',
 };
 
 export const STAFF_RANK: Record<string, number> = {
@@ -244,3 +256,59 @@ export function statusTone(status: string): 'green' | 'amber' | 'red' | 'neutral
   if (status === 'dismissed' || status === 'rejected') return 'red';
   return 'neutral';
 }
+
+// ── Registro de moderação e transparência ─────────────────────────────
+// Motivos padronizados de remoção (espelham a seção 5 dos termos de uso e
+// models/moderation.py::ModerationReason no backend).
+export const MODERATION_REASON_LABEL: Record<string, string> = {
+  illegal: 'Conteúdo ilegal',
+  hate: 'Discriminação, ódio ou incitação à violência',
+  harassment: 'Ofensa, difamação ou assédio',
+  scam: 'Golpe ou fraude',
+  spam: 'Spam',
+  privacy: 'Privacidade ou imagem de terceiros',
+  impersonation: 'Falsa identidade',
+  malware: 'Vírus ou programa malicioso',
+  wrong_category: 'Categoria errada',
+  other: 'Outro motivo',
+};
+
+export const MODERATION_ORIGIN_LABEL: Record<string, string> = {
+  report: 'Denúncia',
+  proactive: 'Iniciativa da moderação',
+  court_order: 'Ordem judicial',
+  extrajudicial_notice: 'Notificação extrajudicial',
+};
+
+/** Motivo de remoção sugerido a partir do motivo da denúncia. */
+export const REASON_FROM_REPORT: Record<string, string> = {
+  offensive: 'harassment',
+  spam: 'spam',
+  harmful: 'hate',
+  wrong_category: 'wrong_category',
+};
+
+export const LEGAL_REQUEST_KIND_LABEL: Record<string, string> = {
+  court_order: 'Ordem judicial',
+  extrajudicial_notice: 'Notificação extrajudicial',
+};
+
+export const LEGAL_REQUEST_SUBJECT_LABEL: Record<string, string> = {
+  removal: 'Remoção de conteúdo',
+  data_disclosure: 'Fornecimento de dados',
+  preservation: 'Preservação de conteúdo ou dados',
+  other: 'Outro pedido',
+};
+
+export const LEGAL_REQUEST_STATUS_LABEL: Record<string, string> = {
+  pending: 'Pendente',
+  complied: 'Cumprida',
+  partially_complied: 'Cumprida em parte',
+  contested: 'Contestada',
+  rejected: 'Não atendida',
+};
+
+export const APPEAL_OUTCOME_LABEL: Record<string, string> = {
+  reversed: 'Aceito (medida revertida)',
+  upheld: 'Negado (medida mantida)',
+};

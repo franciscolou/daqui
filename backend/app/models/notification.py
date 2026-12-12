@@ -28,6 +28,12 @@ class NotificationType(StrEnum):
 
 
 MODERATION_NOTICE_TYPES = (NotificationType.POST_REMOVED, NotificationType.COMMENT_REMOVED)
+# Todos os avisos de moderação (remoção e restauração). Sobrevivem à
+# eliminação do conteúdo, só perdendo a cópia dele (daos/post.py::clear_references).
+MODERATION_NOTIFICATION_TYPES = MODERATION_NOTICE_TYPES + (
+    NotificationType.POST_RESTORED,
+    NotificationType.COMMENT_RESTORED,
+)
 
 
 class Notification(Base):
