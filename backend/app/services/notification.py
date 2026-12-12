@@ -9,6 +9,7 @@ from app.models.notification import (
     NotificationType,
 )
 from app.models.user import User
+from app.services import block as block_service
 from app.services import push as push_service
 
 # Tipos cobertos por uma preferência do destinatário (Configurações > Notificações
@@ -41,6 +42,9 @@ def notify(
     pra não duplicar essa sequência em cada service que cria uma notificação.
     Retorna None (sem criar nada) se o destinatário desativou a preferência
     correspondente a este tipo."""
+    # Bloqueio em qualquer sentido: quem age nunca notifica o outro.
+    if actor_id is not None and block_service.is_blocked_between(db, user_id, actor_id):
+        return None
     pref_attr = _PREFERENCE_BY_TYPE.get(type_)
     if pref_attr:
         recipient = db.get(User, user_id)

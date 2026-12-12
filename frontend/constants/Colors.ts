@@ -67,6 +67,13 @@ export const lightColors = {
   textTertiary: '#64748B',
   textInverse: '#FFFFFF',
 
+  // Nome de quem mandou a mensagem no chat de grupo — uma cor fixa por
+  // pessoa, sorteada pelo id (ver components/ChatView.tsx::senderColor).
+  chatSenderNames: [
+    '#DC2626', '#EA580C', '#B45309', '#15803D', '#0F766E', '#0369A1',
+    '#4F46E5', '#7C3AED', '#C026D3', '#DB2777', '#65A30D', '#0891B2',
+  ],
+
   // Material "liquid glass" de popovers, menus, tooltips e diálogos animados
   // (ver lib/glass.tsx): fundo translúcido + desfoque do que está atrás,
   // aro claro e um brilho na borda de cima, como vidro curvo.
@@ -91,6 +98,9 @@ export const lightColors = {
     // transparente — o que dá o vidro é a refração, um véu forte lavaria o
     // rótulo ampliado embaixo.
     lensTint: 'rgba(255,255,255,0.12)',
+    // Diálogos (GlassBackdrop interactive={false}): vidro fosco, quase
+    // opaco — sobre o fundo escurecido a lente/brilho lavavam o card.
+    dialogFill: 'rgba(255,255,255,0.95)',
   },
 
   shadow: {
@@ -128,6 +138,11 @@ export const darkColors: typeof lightColors = {
   textTertiary: '#8697AD',
   textInverse: '#0B1220',
 
+  chatSenderNames: [
+    '#F87171', '#FB923C', '#FBBF24', '#4ADE80', '#2DD4BF', '#38BDF8',
+    '#818CF8', '#A78BFA', '#E879F9', '#F472B6', '#A3E635', '#22D3EE',
+  ],
+
   glass: {
     fill: 'rgba(22,32,54,0.40)',
     fillNative: 'rgba(22,32,54,0.40)',
@@ -142,6 +157,7 @@ export const darkColors: typeof lightColors = {
     hoverEdge: 'rgba(255,255,255,0.06)',
     hoverSheen: 'rgba(255,255,255,0.06)',
     lensTint: 'rgba(255,255,255,0.05)',
+    dialogFill: 'rgba(17,26,46,0.95)',
   },
 
   shadow: {

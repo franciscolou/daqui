@@ -24,6 +24,7 @@ import { useT } from '../../../lib/i18n';
 import { useTheme, useThemedStyles } from '../../../lib/theme';
 import FeedLayout from '../../../components/FeedLayout';
 import ImageViewerModal from '../../../components/ImageViewerModal';
+import ConfirmModal from '../../../components/ConfirmModal';
 import NotificationMuteRow from '../../../components/NotificationMuteRow';
 import { ListRowSkeleton } from '../../../components/Skeleton';
 
@@ -52,6 +53,7 @@ export default function GroupInfoScreen() {
   const [avatarVisible, setAvatarVisible] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [leavingOrDeleting, setLeavingOrDeleting] = useState(false);
   const [pendingRemove, setPendingRemove] = useState<GroupMember | null>(null); // membro a confirmar remoção
 
   const apply = useCallback((g: GroupDetail) => {
@@ -234,23 +236,31 @@ export default function GroupInfoScreen() {
 
   const leave = async () => {
     if (!group) return;
+    setLeavingOrDeleting(true);
     try {
       await api.leaveGroup(group.id);
+      setConfirmLeave(false);
       router.dismissAll?.();
       router.replace('/(tabs)/messages' as any);
     } catch {
       setConfirmLeave(false);
+    } finally {
+      setLeavingOrDeleting(false);
     }
   };
 
   const remove = async () => {
     if (!group) return;
+    setLeavingOrDeleting(true);
     try {
       await api.deleteGroup(group.id);
+      setConfirmDelete(false);
       router.dismissAll?.();
       router.replace('/(tabs)/messages' as any);
     } catch {
       setConfirmDelete(false);
+    } finally {
+      setLeavingOrDeleting(false);
     }
   };
 
@@ -625,26 +635,22 @@ export default function GroupInfoScreen() {
             {isMember && !isOwner && (
               <TouchableOpacity
                 style={styles.dangerAction}
-                onPress={() => (confirmLeave ? leave() : setConfirmLeave(true))}
+                onPress={() => setConfirmLeave(true)}
                 activeOpacity={0.85}
               >
                 <Ionicons name="exit-outline" size={18} color={Colors.error} />
-                <Text style={styles.dangerActionText}>
-                  {t(confirmLeave ? 'groupInfo.confirmLeave' : 'groupInfo.leave')}
-                </Text>
+                <Text style={styles.dangerActionText}>{t('groupInfo.leave')}</Text>
               </TouchableOpacity>
             )}
 
             {isOwner && (
               <TouchableOpacity
                 style={styles.dangerAction}
-                onPress={() => (confirmDelete ? remove() : setConfirmDelete(true))}
+                onPress={() => setConfirmDelete(true)}
                 activeOpacity={0.85}
               >
                 <Ionicons name="trash-outline" size={18} color={Colors.error} />
-                <Text style={styles.dangerActionText}>
-                  {t(confirmDelete ? 'groupInfo.confirmDelete' : 'groupInfo.delete')}
-                </Text>
+                <Text style={styles.dangerActionText}>{t('groupInfo.delete')}</Text>
               </TouchableOpacity>
             )}
           </View>
@@ -658,6 +664,27 @@ export default function GroupInfoScreen() {
           onClose={() => setAvatarVisible(false)}
         />
       )}
+
+      <ConfirmModal
+        visible={confirmLeave}
+        title={t('groupInfo.leaveConfirmTitle')}
+        message={t('groupInfo.leaveConfirmMessage', { name: group?.name ?? '' })}
+        confirmLabel={t('groupInfo.leave')}
+        destructive
+        loading={leavingOrDeleting}
+        onConfirm={leave}
+        onClose={() => setConfirmLeave(false)}
+      />
+      <ConfirmModal
+        visible={confirmDelete}
+        title={t('groupInfo.deleteConfirmTitle')}
+        message={t('groupInfo.deleteConfirmMessage', { name: group?.name ?? '' })}
+        confirmLabel={t('groupInfo.delete')}
+        destructive
+        loading={leavingOrDeleting}
+        onConfirm={remove}
+        onClose={() => setConfirmDelete(false)}
+      />
 
       {/* Modal de confirmação para remover um membro */}
       <Modal

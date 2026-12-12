@@ -18,6 +18,7 @@ import { useTheme, useThemedStyles } from '../../../lib/theme';
 import FeedLayout from '../../../components/FeedLayout';
 import ImageViewerModal from '../../../components/ImageViewerModal';
 import NotificationMuteRow from '../../../components/NotificationMuteRow';
+import BlockUserModal from '../../../components/BlockUserModal';
 import VerifiedBadge from '../../../components/VerifiedBadge';
 import { ListRowSkeleton } from '../../../components/Skeleton';
 
@@ -35,6 +36,7 @@ export default function DmInfoScreen() {
   const [other, setOther] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [avatarVisible, setAvatarVisible] = useState(false);
+  const [blockVisible, setBlockVisible] = useState(false);
 
   const load = useCallback(async () => {
     if (!username) return;
@@ -125,8 +127,32 @@ export default function DmInfoScreen() {
           <View style={styles.gap} />
 
           <NotificationMuteRow kind="dm" id={other.id} />
+
+          <TouchableOpacity
+            style={[styles.row, styles.rowSpacing]}
+            activeOpacity={0.7}
+            onPress={() => setBlockVisible(true)}
+          >
+            <View style={[styles.iconWrap, !other.isBlocked && styles.iconWrapDanger]}>
+              <Ionicons
+                name={other.isBlocked ? 'checkmark-circle-outline' : 'ban-outline'}
+                size={18}
+                color={other.isBlocked ? Colors.primary : Colors.error}
+              />
+            </View>
+            <Text style={[styles.label, !other.isBlocked && styles.labelDanger]}>
+              {t(other.isBlocked ? 'block.menuUnblock' : 'block.menuBlock', { username: other.username })}
+            </Text>
+          </TouchableOpacity>
         </ScrollView>
       )}
+
+      <BlockUserModal
+        user={other}
+        visible={blockVisible}
+        onClose={() => setBlockVisible(false)}
+        onChange={(isBlocked) => setOther((u) => (u ? { ...u, isBlocked } : u))}
+      />
 
       {other && (
         <ImageViewerModal
@@ -188,4 +214,6 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     backgroundColor: Colors.primaryFaint,
   },
   label: { fontSize: 15, fontWeight: '600', color: Colors.text },
+  iconWrapDanger: { backgroundColor: Colors.error + '14' },
+  labelDanger: { color: Colors.error },
 });

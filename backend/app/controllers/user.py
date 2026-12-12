@@ -32,6 +32,29 @@ def list_popular(
     return user.get_popular(db, current_user)
 
 
+def block_user(
+    user_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> None:
+    user.block_user(db, current_user, user_id)
+
+
+def unblock_user(
+    user_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> None:
+    user.unblock_user(db, current_user, user_id)
+
+
+def list_blocked(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[UserPublic]:
+    return user.list_blocked(db, current_user)
+
+
 def get_user(
     user_id: int,
     db: Session = Depends(get_db),

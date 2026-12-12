@@ -12,7 +12,7 @@ import { useLocalSearchParams, router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Palette } from '../../constants/Colors';
 import { DESKTOP_BREAKPOINT } from '../../constants/config';
-import { Post, User, postListKey } from '../../data/mock';
+import { Post, PostCategory, User, postListKey } from '../../data/mock';
 import { api } from '../../lib/api';
 import { Ad, adsApi } from '../../lib/adsApi';
 import { useAuth } from '../../lib/auth';
@@ -22,8 +22,10 @@ import PostCard from '../../components/PostCard';
 import AdPostCard from '../../components/AdPostCard';
 import FeedLayout from '../../components/FeedLayout';
 import ProfileHeader from '../../components/ProfileHeader';
+import ProfileCategoryFilter, { effectiveProfileCategory } from '../../components/ProfileCategoryFilter';
 import ActionMenu from '../../components/ActionMenu';
 import ReportModal from '../../components/ReportModal';
+import BlockUserModal from '../../components/BlockUserModal';
 import { useT } from '../../lib/i18n';
 import { ProfileSkeleton } from '../../components/Skeleton';
 
@@ -48,7 +50,9 @@ export default function UserScreen() {
   const [loading, setLoading] = useState(true);
   const [menuVisible, setMenuVisible] = useState(false);
   const [reportVisible, setReportVisible] = useState(false);
+  const [blockVisible, setBlockVisible] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [category, setCategory] = useState<PostCategory | null>(null);
 
   const isMe = !!me && me.username === username;
 
@@ -57,17 +61,26 @@ export default function UserScreen() {
   }, []);
 
   const timelineItems = useMemo(() => {
-    const items: { key: string; date: string; searchText: string; node: React.ReactNode }[] = [
+    const items: {
+      key: string;
+      date: string;
+      searchText: string;
+      category: PostCategory | null;
+      node: React.ReactNode;
+    }[] = [
       ...userPosts.map((post) => ({
         key: postListKey(post),
         date: post.createdAt,
         searchText: [post.title, post.content, post.location, post.category].filter(Boolean).join(' '),
+        category: post.category,
         node: <PostCard key={postListKey(post)} post={post} onDeleted={handlePostDeleted} />,
       })),
       ...linkedAds.map((ad) => ({
         key: `ad-${ad.id}`,
         date: ad.createdAt ?? '',
         searchText: [ad.title, ad.content].filter(Boolean).join(' '),
+        // Anúncio assentado não tem categoria: só aparece em "Todos".
+        category: null,
         node: (
           <AdPostCard
             key={`ad-${ad.id}`}
@@ -82,11 +95,16 @@ export default function UserScreen() {
     return items.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }, [userPosts, linkedAds, me?.id, handlePostDeleted]);
 
+  const activeCategory = effectiveProfileCategory(userPosts, category);
+
   const visibleTimelineItems = useMemo(() => {
     const query = normalizeSearch(searchQuery);
-    if (!query) return timelineItems;
-    return timelineItems.filter((item) => normalizeSearch(item.searchText).includes(query));
-  }, [timelineItems, searchQuery]);
+    return timelineItems.filter(
+      (item) =>
+        (!activeCategory || item.category === activeCategory) &&
+        (!query || normalizeSearch(item.searchText).includes(query)),
+    );
+  }, [timelineItems, searchQuery, activeCategory]);
 
   const load = useCallback(async () => {
     if (!username) return;
@@ -115,9 +133,9 @@ export default function UserScreen() {
 
   if (loading) {
     return (
-      <SafeAreaView style={styles.container} edges={['top']}>
+      <FeedLayout showMobileMenu={isMe}>
         <ProfileSkeleton />
-      </SafeAreaView>
+      </FeedLayout>
     );
   }
 
@@ -142,9 +160,9 @@ export default function UserScreen() {
         isWide={isWide}
         onBack={() => goBack('/')}
         onMenu={!isMe ? () => setMenuVisible(true) : undefined}
-        onSearchChange={!user.locked ? setSearchQuery : undefined}
+        onSearchChange={!user.locked && !user.isBlocked ? setSearchQuery : undefined}
         actions={
-          !user.locked ? (
+          !user.locked && !user.isBlocked ? (
             isMe ? (
               <TouchableOpacity
                 style={[styles.actionBtn, styles.actionBtnEdit]}
@@ -168,7 +186,23 @@ export default function UserScreen() {
         }
       />
 
-      {user.locked ? (
+      {user.isBlocked ? (
+        /* Bloqueado por quem vê: nada da timeline, só o aviso + desfazer. */
+        <View style={styles.lockedCard}>
+          <View style={styles.lockedIcon}>
+            <Ionicons name="ban-outline" size={24} color={Colors.textSecondary} />
+          </View>
+          <Text style={styles.lockedTitle}>{t('block.profileTitle')}</Text>
+          <Text style={styles.lockedDesc}>{t('block.profileDesc', { name: user.name })}</Text>
+          <TouchableOpacity
+            style={[styles.lockedMessageBtn, { marginTop: 16 }]}
+            activeOpacity={0.85}
+            onPress={() => setBlockVisible(true)}
+          >
+            <Text style={styles.lockedMessageBtnText}>{t('block.unblock')}</Text>
+          </TouchableOpacity>
+        </View>
+      ) : user.locked ? (
         /* Perfil bloqueado: de outro bairro. Só nome, @username, foto e nº de
            posts — mas ainda é possível iniciar uma conversa. */
         <View style={styles.lockedCard}>
@@ -198,15 +232,16 @@ export default function UserScreen() {
             <Text style={styles.timelineTitle}>
               {isMe ? t('profile.myPosts') : t('profile.posts')}
             </Text>
+            <ProfileCategoryFilter posts={userPosts} selected={activeCategory} onChange={setCategory} />
             {visibleTimelineItems.length === 0 ? (
               <View style={styles.noPosts}>
                 <Ionicons
-                  name={searchQuery ? 'search-outline' : 'document-text-outline'}
+                  name={searchQuery || activeCategory ? 'search-outline' : 'document-text-outline'}
                   size={32}
                   color={Colors.textTertiary}
                 />
                 <Text style={styles.noPostsText}>
-                  {searchQuery ? t('profile.noSearchResults') : t('profile.noPosts')}
+                  {searchQuery || activeCategory ? t('profile.noSearchResults') : t('profile.noPosts')}
                 </Text>
               </View>
             ) : (
@@ -236,6 +271,13 @@ export default function UserScreen() {
         onClose={() => setMenuVisible(false)}
         options={[
           {
+            key: 'block',
+            label: t(user.isBlocked ? 'block.menuUnblock' : 'block.menuBlock', { username: user.username }),
+            icon: user.isBlocked ? 'checkmark-circle-outline' : 'ban-outline',
+            destructive: !user.isBlocked,
+            onPress: () => setBlockVisible(true),
+          },
+          {
             key: 'report',
             label: t('report.titles.user'),
             icon: 'flag-outline',
@@ -243,6 +285,17 @@ export default function UserScreen() {
             onPress: () => setReportVisible(true),
           },
         ]}
+      />
+      <BlockUserModal
+        user={user}
+        visible={blockVisible}
+        onClose={() => setBlockVisible(false)}
+        // Bloqueado: a timeline some (ramo isBlocked acima). Desbloqueado: o
+        // backend volta a entregar os posts — busca de novo, sem skeleton.
+        onChange={(isBlocked) => {
+          setUser((u) => (u ? { ...u, isBlocked } : u));
+          if (!isBlocked) api.getUserPosts(user.id).then(setUserPosts).catch(() => {});
+        }}
       />
       <ReportModal
         visible={reportVisible}

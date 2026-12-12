@@ -15,7 +15,7 @@ import {
   TextInputContentSizeChangeEventData,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Animated, {
@@ -43,6 +43,7 @@ import SharedAdPreview from './SharedAdPreview';
 import MentionInput from './MentionInput';
 import MentionText from './MentionText';
 import ActionMenu from './ActionMenu';
+import BlockUserModal from './BlockUserModal';
 import ImageViewerModal, { MediaItem } from './ImageViewerModal';
 import VideoPlayer from './VideoPlayer';
 import { useT } from '../lib/i18n';
@@ -63,9 +64,20 @@ type MediaDraft = {
 export type ChatTarget = { kind: 'dm' | 'group'; id: string };
 
 type ChatItem =
-  | { type: 'msg'; msg: ChatMessage }
+  // `continued`: mesma pessoa da mensagem anterior (no mesmo dia) — o nome
+  // dela não se repete no balão.
+  | { type: 'msg'; msg: ChatMessage; continued: boolean }
   | { type: 'divider'; id: string; label: string }
   | { type: 'typing' };
+
+// Cor do nome de cada pessoa no chat de grupo (como no WhatsApp): fixa por
+// usuário, sorteada pelo hash (FNV-1a) do id na paleta do tema.
+function senderColor(Colors: Palette, userId: string | number): string {
+  let h = 0x811c9dc5;
+  for (const ch of String(userId)) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193);
+  const names = Colors.chatSenderNames;
+  return names[(h >>> 0) % names.length];
+}
 
 // Balão de mensagem. Definido no módulo (não dentro de ChatView) para não remontar
 // a cada render — assim a animação de entrada roda só uma vez, na mensagem recém-enviada.
@@ -74,6 +86,7 @@ function MessageBubble({
   msg,
   mine,
   showSender,
+  continued,
   highlighted,
   animateIn,
   linkMentions,
@@ -85,6 +98,9 @@ function MessageBubble({
   msg: ChatMessage;
   mine: boolean;
   showSender: boolean;
+  // Mesma pessoa da mensagem anterior (ver ChatItem): no grupo, balão mais
+  // colado no de cima, sem repetir nome nem avatar.
+  continued: boolean;
   highlighted: boolean;
   animateIn: boolean;
   // Menções só existem em grupos (ver checkout com o usuário — DMs não têm
@@ -110,7 +126,11 @@ function MessageBubble({
   // Foto/vídeo anexado tem o mesmo tratamento visual: sem fundo/padding do
   // balão (a própria mídia preenche o espaço).
   const hasMedia = msg.media.length > 0;
-  const hasRich = hasShared || hasMedia;
+  // Mídia ou encaminhado com legenda: volta a ter balão, com o conteúdo
+  // emoldurado dentro dele e a legenda/horário logo abaixo (estilo WhatsApp)
+  // — sem isso o texto ficava solto embaixo da imagem/do card.
+  const captioned = (hasMedia || hasShared) && !!msg.content;
+  const hasRich = (hasShared || hasMedia) && !captioned;
   // Anúncio encaminhado só traz o id (ver lib/api.ts::ChatMessage.sharedAdId)
   // — o próprio ads-backend é quem tem os dados, então resolve no client.
   const [sharedAd, setSharedAd] = useState<Ad | null>(null);
@@ -152,19 +172,23 @@ function MessageBubble({
   return (
     <Animated.View style={animStyle}>
       <View style={[styles.bubbleRow, mine ? styles.bubbleRowMine : styles.bubbleRowTheirs]}>
-        {showSender && (
-          <TouchableOpacity
-            style={styles.senderAvatarBtn}
-            onPress={() => router.push(`/user/${msg.sender.username}` as any)}
-          >
-            <Image source={{ uri: msg.sender.avatar }} style={styles.senderAvatar} />
-          </TouchableOpacity>
-        )}
+        {showSender &&
+          (continued ? (
+            <View style={styles.senderAvatarSpacer} />
+          ) : (
+            <TouchableOpacity
+              style={styles.senderAvatarBtn}
+              onPress={() => router.push(`/user/${msg.sender.username}` as any)}
+            >
+              <Image source={{ uri: msg.sender.avatar }} style={styles.senderAvatar} />
+            </TouchableOpacity>
+          ))}
         <Pressable
           style={[
             styles.bubbleTapArea,
             mine ? styles.bubbleRowMine : styles.bubbleRowTheirs,
             showSender && styles.bubbleTapAreaAfterAvatar,
+            continued && styles.bubbleTapAreaContinued,
           ]}
           onPress={handlePress}
           onHoverIn={() => setHovered(true)}
@@ -186,11 +210,18 @@ function MessageBubble({
             styles.bubble,
             mine ? styles.bubbleMine : styles.bubbleTheirs,
             hasRich && styles.bubbleShared,
+            captioned && styles.bubbleCaptioned,
+            captioned && hasShared && styles.bubbleCaptionedShared,
             highlighted && styles.bubbleHighlight,
           ]}
         >
-          {showSender && (
-            <Text style={styles.senderName} numberOfLines={1}>{msg.sender.name}</Text>
+          {showSender && !continued && (
+            <Text
+              style={[styles.senderName, captioned && styles.captionInset, { color: senderColor(Colors, msg.sender.id) }]}
+              numberOfLines={1}
+            >
+              {msg.sender.name}
+            </Text>
           )}
           {!!msg.replyTo && (
             <TouchableOpacity
@@ -236,9 +267,9 @@ function MessageBubble({
                   style={msg.media.length > 1 ? styles.messageMediaCell : undefined}
                 >
                   {item.type === 'video' ? (
-                    <VideoPlayer uri={item.url} style={[styles.messageMedia, msg.media.length > 1 && styles.messageMediaGridItem]} contentFit="cover" />
+                    <VideoPlayer uri={item.url} style={[styles.messageMedia, msg.media.length > 1 && styles.messageMediaGridItem, captioned && styles.messageMediaCaptioned]} contentFit="cover" />
                   ) : (
-                    <Image source={{ uri: item.url }} style={[styles.messageMedia, msg.media.length > 1 && styles.messageMediaGridItem]} resizeMode="cover" />
+                    <Image source={{ uri: item.url }} style={[styles.messageMedia, msg.media.length > 1 && styles.messageMediaGridItem, captioned && styles.messageMediaCaptioned]} resizeMode="cover" />
                   )}
                 </Pressable>
               ))}
@@ -246,7 +277,7 @@ function MessageBubble({
           )}
           {!!msg.content && (
             <MentionText
-              style={[styles.bubbleText, mine && !hasRich && styles.bubbleTextMine]}
+              style={[styles.bubbleText, mine && !hasRich && styles.bubbleTextMine, captioned && styles.captionText, captioned && hasMedia && !hasShared && styles.captionTextMedia]}
               linkStyle={mine && !hasRich ? styles.bubbleMention : undefined}
               mentionsEnabled={linkMentions}
             >
@@ -258,6 +289,7 @@ function MessageBubble({
               styles.bubbleTime,
               mine && !hasRich && styles.bubbleTimeMine,
               hasRich && styles.bubbleTimeShared,
+              captioned && styles.captionInset,
             ]}
           >
             {formatMessageTime(msg.createdAt)}
@@ -447,6 +479,16 @@ export default function ChatView({
       });
     }, 600);
   }, []);
+
+  // Bloquear/desbloquear acontece nos detalhes da conversa (outra tela) —
+  // ao voltar, relê o outro usuário pra trocar o composer pelo aviso.
+  const [unblockVisible, setUnblockVisible] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (kind !== 'dm' || !id) return;
+      api.getUser(id).then(setOther).catch(() => {});
+    }, [kind, id]),
+  );
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -762,13 +804,16 @@ export default function ChatView({
   const data = useMemo<ChatItem[]>(() => {
     const items: ChatItem[] = [];
     let lastDay = '';
+    let lastSender: ChatMessage['sender']['id'] | null = null;
     for (const m of messages) {
       const day = new Date(m.createdAt).toDateString();
       if (day !== lastDay) {
         items.push({ type: 'divider', id: `d-${day}`, label: formatDayDivider(m.createdAt) });
         lastDay = day;
+        lastSender = null;
       }
-      items.push({ type: 'msg', msg: m });
+      items.push({ type: 'msg', msg: m, continued: m.sender.id === lastSender });
+      lastSender = m.sender.id;
     }
     const reversed = items.reverse();
     return typingUsers.length ? [{ type: 'typing' }, ...reversed] : reversed;
@@ -915,6 +960,7 @@ export default function ChatView({
                   msg={item.msg}
                   mine={!!me && item.msg.sender.id === me.id}
                   showSender={kind === 'group' && !(!!me && item.msg.sender.id === me.id)}
+                  continued={kind === 'group' && item.continued}
                   highlighted={item.msg.id === highlightId}
                   animateIn={enteringIds.has(item.msg.id)}
                   linkMentions={kind === 'group'}
@@ -1018,6 +1064,15 @@ export default function ChatView({
 
           {/* Composer — @menção só existe em grupos (só membros podem ser
               mencionados; numa DM já é só o outro participante, sem sentido). */}
+          {kind === 'dm' && other?.isBlocked ? (
+            <View style={styles.blockedBar}>
+              <Ionicons name="ban-outline" size={16} color={Colors.textTertiary} />
+              <Text style={styles.blockedText}>{t('block.chatBanner', { name: other.name })}</Text>
+              <TouchableOpacity onPress={() => setUnblockVisible(true)} hitSlop={6}>
+                <Text style={styles.blockedAction}>{t('block.unblock')}</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
           <View style={styles.composer}>
             {kind === 'group' ? (
               <MentionInput
@@ -1073,8 +1128,16 @@ export default function ChatView({
               )}
             </TouchableOpacity>
           </View>
+          )}
         </KeyboardAvoidingView>
       )}
+
+      <BlockUserModal
+        user={kind === 'dm' ? other : null}
+        visible={unblockVisible}
+        onClose={() => setUnblockVisible(false)}
+        onChange={(isBlocked) => setOther((u) => (u ? { ...u, isBlocked } : u))}
+      />
 
       <ActionMenu
         visible={attachMenuVisible}
@@ -1148,6 +1211,8 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   bubbleTapArea: { flex: 1, flexDirection: 'row', alignSelf: 'stretch', alignItems: 'flex-end', paddingHorizontal: 14, paddingVertical: 4 },
   // Com avatar (grupo), a folga da esquerda fica com ele.
   bubbleTapAreaAfterAvatar: { paddingLeft: 0 },
+  // Continuação de uma sequência da mesma pessoa (grupo): quase sem folga em cima.
+  bubbleTapAreaContinued: { paddingTop: 1 },
   // Botão de responder: aparece ao lado de qualquer balão (inclusive os
   // próprios) — alternativa visível ao duplo toque, que sozinho não é óbvio.
   replyIconBtn: { alignSelf: 'center', padding: 6, borderRadius: 12, marginHorizontal: 2 },
@@ -1156,7 +1221,10 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   replyIconBtnHidden: { opacity: 0 },
   // bubbleRow usa alignItems:"flex-end" (não stretch), então já fica do
   // tamanho do conteúdo — só falta o borderRadius pro hover não vazar quadrado.
-  senderAvatarBtn: { borderRadius: 9, marginLeft: 14, marginBottom: 4 },
+  // Avatar só na primeira mensagem da sequência, alinhado ao topo dela (junto
+  // do nome); nas seguintes, o espaçador mantém os balões na mesma coluna.
+  senderAvatarBtn: { borderRadius: 9, marginLeft: 14, marginTop: 4, alignSelf: 'flex-start' },
+  senderAvatarSpacer: { width: 28, marginLeft: 14 },
   senderAvatar: { width: 28, height: 28, borderRadius: 9, backgroundColor: Colors.border },
   bubble: { maxWidth: '78%', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 8 },
   replyQuote: {
@@ -1164,13 +1232,13 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     borderLeftColor: Colors.primary,
     backgroundColor: Colors.background,
     borderRadius: 6,
-    paddingVertical: 4,
+    paddingVertical: 7,
     paddingHorizontal: 8,
     marginBottom: 6,
   },
   replyQuoteMine: { backgroundColor: 'rgba(255,255,255,0.14)', borderLeftColor: '#fff' },
   replyQuoteSender: { fontSize: 12, fontWeight: '700', color: Colors.primary },
-  replyQuoteText: { fontSize: 12, color: Colors.textSecondary, marginTop: 1 },
+  replyQuoteText: { fontSize: 12, color: Colors.textSecondary, marginTop: 2 },
   replyQuoteTextMine: { color: 'rgba(255,255,255,0.85)' },
   bubbleShared: {
     maxWidth: '86%',
@@ -1186,6 +1254,18 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   messageMediaCell: { width: 108, height: 108 },
   messageMedia: { width: 220, height: 220, borderRadius: 14, backgroundColor: Colors.border },
   messageMediaGridItem: { width: 108, height: 108, borderRadius: 10 },
+  // Mídia/encaminhado com legenda: o balão emoldura com 4px de folga (raio
+  // interno 12 = 16 do balão − 4, cantos concêntricos). paddingHorizontal/
+  // Vertical explícitos porque no RN eles vencem o `padding` genérico, e o
+  // `bubble` base já define os dois. A legenda da mídia tem o mesmo teto de
+  // largura dela e quebra linha em vez de esticar o balão.
+  bubbleCaptioned: { paddingHorizontal: 4, paddingVertical: 4 },
+  // Encaminhado: mesma largura do balão "shared" sem legenda.
+  bubbleCaptionedShared: { maxWidth: '86%', minWidth: 248 },
+  messageMediaCaptioned: { borderRadius: 12 },
+  captionText: { paddingHorizontal: 8, paddingTop: 5 },
+  captionTextMedia: { maxWidth: 220 },
+  captionInset: { marginHorizontal: 8 },
   bubbleTimeShared: { color: Colors.textTertiary, marginRight: 2 },
   senderName: { fontSize: 12, fontWeight: '700', color: Colors.primary, marginBottom: 2 },
   bubbleMine: { backgroundColor: Colors.primaryDeep, borderBottomRightRadius: 4 },
@@ -1218,14 +1298,14 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 12,
     backgroundColor: Colors.surface,
     borderTopWidth: 1,
     borderTopColor: Colors.borderLight,
   },
   replyBarAccent: { width: 3, alignSelf: 'stretch', borderRadius: 2, backgroundColor: Colors.primary },
   replyBarSender: { fontSize: 12, fontWeight: '700', color: Colors.primary },
-  replyBarText: { fontSize: 12, color: Colors.textSecondary, marginTop: 1 },
+  replyBarText: { fontSize: 12, color: Colors.textSecondary, marginTop: 3 },
   mediaPreviewScroller: {
     flexGrow: 0,
     height: 84,
@@ -1278,6 +1358,18 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     paddingTop: 6,
     backgroundColor: Colors.surface,
   },
+  blockedBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderTopWidth: 1,
+    borderTopColor: Colors.borderLight,
+    backgroundColor: Colors.surface,
+  },
+  blockedText: { flex: 1, fontSize: 13, color: Colors.textSecondary },
+  blockedAction: { fontSize: 13, fontWeight: '700', color: Colors.primary },
   composer: {
     flexDirection: 'row',
     alignItems: 'flex-end',
