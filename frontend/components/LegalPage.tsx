@@ -1,32 +1,87 @@
+import { useCallback, useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Palette } from '../constants/Colors';
-import {
-  LEGAL_UPDATED_AT, LegalSection,
-  PRIVACY_INTRO, PRIVACY_SECTIONS,
-  TERMS_INTRO, TERMS_SECTIONS,
-} from '../constants/legal';
+import { api } from '../lib/api';
+import { LegalBlock, LegalDoc, ParsedLegal, parseLegal } from '../lib/legal';
 import { goBack } from '../lib/navigation';
 import { useTheme, useThemedStyles } from '../lib/theme';
-import { useT } from '../lib/i18n';
+import { useLanguage, useT } from '../lib/i18n';
 import { formatDate } from '../lib/time';
+import { Skeleton, SkeletonGroup } from './Skeleton';
 
-export type LegalDoc = 'terms' | 'privacy';
+export type { LegalDoc };
 
 const DOCS: LegalDoc[] = ['terms', 'privacy'];
+
+interface Loaded {
+  key: string;
+  doc: ParsedLegal;
+  updatedAt: string;
+}
 
 export default function LegalPage({ doc }: { doc: LegalDoc }) {
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
   const { t } = useT();
+  const { language } = useLanguage();
   const { width } = useWindowDimensions();
   const isWide = width >= 700;
 
-  const intro = doc === 'terms' ? TERMS_INTRO : PRIVACY_INTRO;
-  const sections = doc === 'terms' ? TERMS_SECTIONS : PRIVACY_SECTIONS;
+  // O texto vem do servidor (editável pelo Owner no painel de moderação).
+  // `key` amarra a resposta ao documento/idioma pedido, pra uma troca rápida
+  // não mostrar o texto anterior.
+  const key = `${doc}:${language}`;
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    setFailedKey(null);
+    api.getLegalDocument(doc, language).then(
+      (r) => setLoaded({ key, doc: parseLegal(r.content), updatedAt: r.updatedAt }),
+      () => setFailedKey(key),
+    );
+  }, [doc, language, key]);
+
+  useEffect(load, [load]);
+
+  const current = loaded?.key === key ? loaded : null;
   const title = t(`legal.docs.${doc}`);
+
+  const renderBlock = (block: LegalBlock, i: number, introStyle = false) =>
+    block.type === 'p' ? (
+      <Text key={i} style={introStyle ? styles.intro : styles.paragraph}>{block.text}</Text>
+    ) : block.type === 'table' ? (
+      <View key={i} style={styles.table}>
+        {[block.header, ...block.rows].map((cells, r) => (
+          <View key={r} style={[styles.tableRow, r === 0 && styles.tableHeadRow]}>
+            {cells.map((cell, c) => (
+              <Text
+                key={c}
+                style={[
+                  styles.tableCell,
+                  c === 0 ? styles.tableFirstCell : styles.tableNumCell,
+                  r === 0 && styles.tableHeadCell,
+                ]}
+              >
+                {cell}
+              </Text>
+            ))}
+          </View>
+        ))}
+      </View>
+    ) : (
+      <View key={i} style={styles.bulletList}>
+        {block.items.map((item, j) => (
+          <View key={j} style={styles.bulletRow}>
+            <Text style={styles.bulletDash}>–</Text>
+            <Text style={styles.bulletText}>{item}</Text>
+          </View>
+        ))}
+      </View>
+    );
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -58,31 +113,44 @@ export default function LegalPage({ doc }: { doc: LegalDoc }) {
         <View style={[styles.page, isWide && styles.pageWide]}>
           <Text style={styles.kicker}>{t('legal.kicker')}</Text>
           <Text style={styles.docTitle}>{title}</Text>
-          <Text style={styles.updatedAt}>{t('legal.updatedAt', { date: formatDate(LEGAL_UPDATED_AT) })}</Text>
+          {current ? (
+            <Text style={styles.updatedAt}>{t('legal.updatedAt', { date: formatDate(current.updatedAt) })}</Text>
+          ) : (
+            <Skeleton width={180} height={13} />
+          )}
 
           <View style={styles.hr} />
 
-          <Text style={styles.intro}>{t(`legal.content.${doc}.intro`, { defaultValue: intro })}</Text>
-
-          {sections.map((section: LegalSection, sectionIndex) => (
-            <View key={section.title} style={styles.section}>
-              <Text style={styles.sectionTitle}>{t(`legal.content.${doc}.sections.${sectionIndex}.title`, { defaultValue: section.title })}</Text>
-              {section.blocks.map((block, i) =>
-                block.type === 'p' ? (
-                  <Text key={i} style={styles.paragraph}>{t(`legal.content.${doc}.sections.${sectionIndex}.blocks.${i}.text`, { defaultValue: block.text })}</Text>
-                ) : (
-                  <View key={i} style={styles.bulletList}>
-                    {block.items.map((item, j) => (
-                      <View key={j} style={styles.bulletRow}>
-                        <Text style={styles.bulletDash}>–</Text>
-                        <Text style={styles.bulletText}>{t(`legal.content.${doc}.sections.${sectionIndex}.blocks.${i}.items.${j}`, { defaultValue: item })}</Text>
-                      </View>
-                    ))}
-                  </View>
-                ),
-              )}
+          {current ? (
+            <>
+              {current.doc.intro.map((block, i) => renderBlock(block, i, true))}
+              {current.doc.sections.map((section, sectionIndex) => (
+                <View key={sectionIndex} style={styles.section}>
+                  <Text style={styles.sectionTitle}>{section.title}</Text>
+                  {section.blocks.map((block, i) => renderBlock(block, i))}
+                </View>
+              ))}
+            </>
+          ) : failedKey === key ? (
+            <View style={styles.errorBox}>
+              <Text style={styles.paragraph}>{t('legal.loadError')}</Text>
+              <TouchableOpacity style={styles.retryBtn} onPress={load}>
+                <Text style={styles.retryText}>{t('common.retry')}</Text>
+              </TouchableOpacity>
             </View>
-          ))}
+          ) : (
+            <SkeletonGroup style={styles.skeleton}>
+              <Skeleton height={14} />
+              <Skeleton height={14} width="85%" />
+              <Skeleton height={17} width="45%" style={styles.skeletonTitle} />
+              <Skeleton height={14} />
+              <Skeleton height={14} />
+              <Skeleton height={14} width="70%" />
+              <Skeleton height={17} width="50%" style={styles.skeletonTitle} />
+              <Skeleton height={14} />
+              <Skeleton height={14} width="80%" />
+            </SkeletonGroup>
+          )}
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -182,8 +250,35 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     marginBottom: 10,
   },
 
+  table: {
+    marginTop: 2,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
+  tableRow: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: Colors.borderLight },
+  tableHeadRow: { borderTopWidth: 0, backgroundColor: Colors.surface },
+  tableCell: { fontSize: 13.5, color: Colors.textSecondary, lineHeight: 20, paddingVertical: 8, paddingHorizontal: 10 },
+  tableFirstCell: { flex: 1 },
+  tableNumCell: { width: 96, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  tableHeadCell: { fontWeight: '700', color: Colors.text },
+
   bulletList: { marginBottom: 10, marginTop: 2 },
   bulletRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginBottom: 6 },
   bulletDash: { fontSize: 14.5, color: Colors.textTertiary, lineHeight: 23 },
   bulletText: { flex: 1, fontSize: 14.5, color: Colors.textSecondary, lineHeight: 23 },
+
+  skeleton: { gap: 10 },
+  skeletonTitle: { marginTop: 18 },
+  errorBox: { alignItems: 'flex-start', gap: 6 },
+  retryBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  retryText: { fontSize: 13.5, fontWeight: '600', color: Colors.text },
 });

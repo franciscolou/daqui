@@ -11,6 +11,9 @@ import { Analytics } from './Analytics';
 import { Audit } from './Audit';
 import { Reports } from './Reports';
 import { Reviews } from './Reviews';
+import { LegalRequests } from './LegalRequests';
+import { Settings } from './Settings';
+import { Transparency } from './Transparency';
 import { Staff } from './Staff';
 import { Tickets } from './Tickets';
 import { Trash } from './Trash';
@@ -25,6 +28,8 @@ interface Section {
   icon: IconName;
   title: string;
   subtitle?: string;
+  /** Usa quase toda a largura da tela (editor lado a lado das Configurações). */
+  full?: boolean;
 }
 
 const BASE_SECTIONS: Section[] = [
@@ -100,6 +105,36 @@ const ANALYTICS_SECTION: Section = {
   subtitle: 'Frequência de uso, permanência por tela e ações mais feitas pelos vizinhos',
 };
 
+// Ordens judiciais e notificações extrajudiciais — Administrador/Owner
+// (cadastrar/editar é get_current_admin no backend), logo após a Lixeira.
+const LEGAL_REQUESTS_SECTION: Section = {
+  key: 'legal-requests',
+  label: 'Solicitações legais',
+  icon: 'briefcase',
+  title: 'Solicitações legais',
+  subtitle: 'Ordens judiciais e notificações extrajudiciais recebidas',
+};
+
+// Relatório anual de transparência — Owner, junto de Analytics.
+const TRANSPARENCY_SECTION: Section = {
+  key: 'transparency',
+  label: 'Transparência',
+  icon: 'fileText',
+  title: 'Relatório de transparência',
+  subtitle: 'Números anuais de denúncias, remoções, recursos, solicitações legais e anúncios',
+};
+
+// Configurações do Daqui (por ora, termos de uso e política de privacidade) —
+// restrita ao Owner, como o PUT /admin/legal/{kind} no backend.
+const SETTINGS_SECTION: Section = {
+  key: 'settings',
+  label: 'Configurações',
+  icon: 'settings',
+  title: 'Configurações',
+  subtitle: 'Termos de uso e política de privacidade mostrados no app',
+  full: true,
+};
+
 export function Shell() {
   const { me, appUrl, signOut } = useAuth();
   const [active, setActive] = useState('reviews');
@@ -120,9 +155,12 @@ export function Shell() {
     // ver Auditoria, Analytics e Equipe em sequência.
     if (isOwner(me?.staff_role)) {
       const idx = list.findIndex((s) => s.key === 'account');
-      list = [...list.slice(0, idx), ANALYTICS_SECTION, ...list.slice(idx)];
+      list = [...list.slice(0, idx), ANALYTICS_SECTION, TRANSPARENCY_SECTION, ...list.slice(idx)];
+      list = [...list, SETTINGS_SECTION];
     }
     if (canManageStaff(me?.staff_role)) {
+      const trashIdx = list.findIndex((s) => s.key === 'trash');
+      list = [...list.slice(0, trashIdx + 1), LEGAL_REQUESTS_SECTION, ...list.slice(trashIdx + 1)];
       const idx = list.findIndex((s) => s.key === 'account');
       list = [...list.slice(0, idx), STAFF_SECTION, ...list.slice(idx)];
     }
@@ -152,6 +190,12 @@ export function Shell() {
         return <Staff />;
       case 'account':
         return <Account />;
+      case 'settings':
+        return <Settings />;
+      case 'legal-requests':
+        return <LegalRequests />;
+      case 'transparency':
+        return <Transparency />;
       default:
         return null;
     }
@@ -216,7 +260,7 @@ export function Shell() {
               {section.subtitle && <div className="sub">{section.subtitle}</div>}
             </div>
           </header>
-          <div className="container">{renderSection()}</div>
+          <div className={`container${section.full ? ' full' : ''}`}>{renderSection()}</div>
         </div>
       </div>
     </NavigationProvider>

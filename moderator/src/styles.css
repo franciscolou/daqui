@@ -734,6 +734,10 @@ input[type='file'] {
   max-width: 1180px;
 }
 
+.container.full {
+  max-width: 1680px;
+}
+
 @media (max-width: 760px) {
   .shell {
     flex-direction: column;
@@ -2413,4 +2417,283 @@ textarea.reply-input {
       "summary"
       "action";
   }
+}
+
+/* ── Configurações: editor de termos e privacidade (screens/Settings.tsx) ── */
+.legal-steps {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+.legal-step.active {
+  color: var(--primary-ink);
+}
+
+.legal-step.done {
+  color: var(--text-2);
+}
+
+.legal-step-sep {
+  width: 28px;
+  height: 1px;
+  background: var(--border);
+}
+
+.legal-hint {
+  display: block;
+  margin-bottom: 10px;
+  line-height: 1.5;
+}
+
+.legal-hint code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--surface-hover);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+textarea.legal-textarea {
+  min-height: 520px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.legal-diff {
+  margin-bottom: 4px;
+}
+
+.legal-hunk {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-light);
+}
+
+.legal-hunk-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.legal-hunk-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.legal-hunk-index {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-2);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.legal-hunk-text {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--primary-faint);
+  border-left: 3px solid var(--primary);
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+
+.legal-hunk-text.removed {
+  background: var(--danger-bg);
+  border-left-color: var(--danger);
+  text-decoration: line-through;
+}
+
+.legal-hunk-text.muted {
+  background: var(--surface-hover);
+  border-left-color: var(--border);
+  color: var(--text-2);
+}
+
+.legal-hunk-en {
+  margin-top: 8px;
+}
+
+.legal-hunk-label {
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+.legal-warning {
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--gold-tint);
+  color: var(--gold-ink);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* Passo 1 (português) segue com largura de leitura; o passo 2 usa a tela toda. */
+.legal-narrow {
+  max-width: 920px;
+}
+
+/* Passo 2: trechos alterados à esquerda, versão em inglês à direita, cada
+   painel com a altura da janela e rolagem própria. */
+.legal-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 16px;
+}
+
+.legal-split.single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.legal-split > .card + .card {
+  margin-top: 0;
+}
+
+.legal-pane {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 300px);
+  min-height: 460px;
+}
+
+.legal-pane-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.legal-pane-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 -18px -18px;
+  padding: 0 18px 18px;
+}
+
+.legal-pane-body .legal-hunk:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+textarea.legal-pane-textarea {
+  flex: 1;
+  min-height: 0;
+  resize: none;
+}
+
+@media (max-width: 1000px) {
+  .legal-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .legal-pane {
+    height: auto;
+    min-height: 0;
+  }
+
+  .legal-pane-body {
+    overflow: visible;
+  }
+
+  textarea.legal-pane-textarea {
+    min-height: 520px;
+  }
+}
+
+/* ── Remoção com motivo, solicitações legais e transparência ── */
+.form-grid.two {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+@media (max-width: 560px) {
+  .form-grid.two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.legal-hold-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.legal-hold-check input {
+  width: auto;
+  margin-top: 2px;
+}
+
+.transparency-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.transparency-grid > .card + .card {
+  margin-top: 0;
+}
+
+.transparency-table {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.transparency-table td {
+  padding: 5px 0;
+  border-top: 1px solid var(--border-light);
+  color: var(--text-2);
+}
+
+.transparency-table td + td {
+  padding-left: 10px;
+  text-align: right;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.transparency-table td.pct {
+  width: 56px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.transparency-text {
+  margin: 12px 0 0;
+  padding: 14px;
+  max-height: 460px;
+  overflow: auto;
+  border-radius: var(--r-sm);
+  background: var(--surface-hover);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
