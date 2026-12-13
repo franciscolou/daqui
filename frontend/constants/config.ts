@@ -388,6 +388,9 @@ export const MAX_TICKET_MESSAGE = 2000;
 // ── Visualizador de mídia (ver components/ImageViewerModal.tsx) ──────
 // Distância (px) de swipe pra trocar/fechar a mídia em tela cheia.
 export const IMAGE_VIEWER_SWIPE_THRESHOLD = 50;
+// Desktop: painel à direita da foto em tela cheia com o resumo do post e os
+// comentários (estilo Twitter) — ver components/PostMediaSidePanel.tsx.
+export const IMAGE_VIEWER_SIDE_PANEL_WIDTH = 380;
 
 // ── Onboarding (ver app/(auth)/welcome.tsx) ──────────────────────────
 // Abaixo desse total de contas, expor o número exato faria a rede parecer

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Image,
@@ -12,7 +12,8 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { IMAGE_VIEWER_SWIPE_THRESHOLD } from '../constants/config';
+import { usePathname } from 'expo-router';
+import { DESKTOP_BREAKPOINT, IMAGE_VIEWER_SIDE_PANEL_WIDTH, IMAGE_VIEWER_SWIPE_THRESHOLD } from '../constants/config';
 import VideoPlayer from './VideoPlayer';
 
 export interface MediaItem {
@@ -26,15 +27,33 @@ interface ImageViewerModalProps {
   initialIndex?: number;
   visible: boolean;
   onClose: () => void;
+  /** Desktop: painel à direita da mídia (resumo do post + comentários, estilo
+   * Twitter), com botão pra recolher. Ignorado abaixo do breakpoint. */
+  sidePanel?: ReactNode;
 }
 
 /** Visualizador de mídia em tela cheia (fotos e vídeos, mesma interface pros
  * dois). Troca de item por transposição simples (crossfade), não por slide —
  * via botões, teclado ou swipe. */
-export default function ImageViewerModal({ media, initialIndex = 0, visible, onClose }: ImageViewerModalProps) {
-  const { width, height } = useWindowDimensions();
+export default function ImageViewerModal({ media, initialIndex = 0, visible, onClose, sidePanel }: ImageViewerModalProps) {
+  const { width } = useWindowDimensions();
   const [index, setIndex] = useState(initialIndex);
   const [opacity] = useState(() => new Animated.Value(1));
+  const [panelOpen, setPanelOpen] = useState(true);
+  const showPanel = !!sidePanel && width >= DESKTOP_BREAKPOINT;
+
+  // Tocar num perfil/menção dentro do painel navega — o modal (montado na
+  // tela de baixo) fecharia por cima da página nova; fecha ao trocar de rota.
+  const pathname = usePathname();
+  const openedAtRef = useRef(pathname);
+  useEffect(() => {
+    // Só no abrir: a rota de referência é a do momento em que abriu.
+    if (visible) openedAtRef.current = pathname;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible]);
+  useEffect(() => {
+    if (visible && pathname !== openedAtRef.current) onClose();
+  }, [visible, pathname, onClose]);
 
   useEffect(() => {
     if (visible) {
@@ -57,6 +76,10 @@ export default function ImageViewerModal({ media, initialIndex = 0, visible, onC
   useEffect(() => {
     if (!visible || Platform.OS !== 'web') return;
     const onKeyDown = (e: KeyboardEvent) => {
+      // Digitando um comentário no painel: as setas movem o cursor, não a foto.
+      const target = e.target as HTMLElement | null;
+      const typing = !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+      if (typing && e.key !== 'Escape') return;
       if (e.key === 'ArrowRight') goTo(index + 1);
       else if (e.key === 'ArrowLeft') goTo(index - 1);
       else if (e.key === 'Escape') onClose();
@@ -103,7 +126,8 @@ export default function ImageViewerModal({ media, initialIndex = 0, visible, onC
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.overlay}>
+      <View style={[styles.overlay, showPanel && styles.overlayRow]}>
+        <View style={styles.mediaArea}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} tabIndex={-1} />
 
         <View style={styles.header} pointerEvents="box-none">
@@ -113,9 +137,18 @@ export default function ImageViewerModal({ media, initialIndex = 0, visible, onC
           <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={12}>
             <Ionicons name="close" size={26} color="#fff" />
           </Pressable>
+          {showPanel && (
+            <Pressable
+              style={[styles.closeBtn, styles.panelToggle]}
+              onPress={() => setPanelOpen((v) => !v)}
+              hitSlop={12}
+            >
+              <Ionicons name={panelOpen ? 'chevron-forward' : 'chevron-back'} size={22} color="#fff" />
+            </Pressable>
+          )}
         </View>
 
-        <View style={{ width, height }} {...panResponder.panHandlers}>
+        <View style={StyleSheet.absoluteFill} {...panResponder.panHandlers}>
           <Pressable style={[styles.page, StyleSheet.absoluteFill]} onPress={handlePageTap} tabIndex={-1}>
             <Animated.View style={[styles.image, { opacity }]}>
               {current?.type === 'video' ? (
@@ -149,6 +182,8 @@ export default function ImageViewerModal({ media, initialIndex = 0, visible, onC
             ))}
           </View>
         )}
+        </View>
+        {showPanel && panelOpen && <View style={styles.sidePanel}>{sidePanel}</View>}
       </View>
     </Modal>
   );
@@ -159,6 +194,10 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.95)',
   },
+  overlayRow: { flexDirection: 'row' },
+  mediaArea: { flex: 1, position: 'relative' },
+  sidePanel: { width: IMAGE_VIEWER_SIDE_PANEL_WIDTH, height: '100%' },
+  panelToggle: { marginLeft: 10 },
   header: {
     position: 'absolute',
     top: 0,

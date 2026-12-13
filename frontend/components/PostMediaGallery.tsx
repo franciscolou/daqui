@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Post } from '../data/mock';
 import ImageViewerModal, { MediaItem } from './ImageViewerModal';
+import PostMediaSidePanel from './PostMediaSidePanel';
 import VideoPlayer from './VideoPlayer';
 
 const GALLERY_HEIGHT = 200;
@@ -9,7 +11,17 @@ const MAX_VISIBLE = 4;
 /** Mosaico de fotos/vídeos do post (1 a 10), no estilo Twitter/Instagram —
  * toca em qualquer item para abrir o visualizador em tela cheia, já no item
  * tocado. Vídeos tocam sozinhos (sem som) quando visíveis, como no feed. */
-export default function PostMediaGallery({ media }: { media: MediaItem[] }) {
+export default function PostMediaGallery({
+  media,
+  post,
+  onLikeChange,
+}: {
+  media: MediaItem[];
+  // Com o post, o visualizador no desktop ganha o painel com o resumo e os
+  // comentários ao lado da foto (PostMediaSidePanel).
+  post?: Post;
+  onLikeChange?: (liked: boolean, likesCount: number) => void;
+}) {
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
 
   if (media.length === 0) return null;
@@ -63,6 +75,9 @@ export default function PostMediaGallery({ media }: { media: MediaItem[] }) {
         initialIndex={viewerIndex ?? 0}
         visible={viewerIndex !== null}
         onClose={() => setViewerIndex(null)}
+        sidePanel={
+          post && viewerIndex !== null ? <PostMediaSidePanel post={post} onLikeChange={onLikeChange} /> : undefined
+        }
       />
     </>
   );
