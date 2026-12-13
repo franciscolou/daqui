@@ -10,3 +10,4 @@ venv/
 # Uploads (fotos de perfil etc.)
 uploads/
 private_uploads/
+seed_media/

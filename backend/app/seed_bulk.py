@@ -23,10 +23,12 @@ import unicodedata
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import delete, insert, or_, select
+from sqlalchemy import delete, insert, or_, select, text
 
+from app import seed_images
 from app.core.security import hash_password
 from app.database import SessionLocal
+from app.models.ad import AdComment, AdCreative, AdLike, AdRepost
 from app.models.analytics import AnalyticsEvent, AnalyticsEventType
 from app.models.block import UserBlock
 from app.models.comment import Comment, CommentLike
@@ -385,8 +387,8 @@ TICKET_ANSWERS = ["Olá! Você pode alterar em Configurações → Perfil. Qualq
                   "Obrigado pela sugestão! Encaminhamos para o time de produto."]
 SEARCHES = ["padaria", "eletricista", "feira", "cachorro perdido", "show", "yoga", "vende bicicleta", "encanador",
             "festa junina", "praia", "café", "veterinário", "corrida", "aluguel", "segurança", "pizza", "brechó"]
-SCREENS = [("(tabs)/index", 55), ("(tabs)/map", 12), ("(tabs)/messages", 10), ("[username]/post/[publicId]", 9),
-           ("(tabs)/notifications", 6), ("(tabs)/search", 4), ("user/[username]", 4), ("messages/[username]/index", 6),
+SCREENS = [("(tabs)/index", 55), ("(tabs)/map", 12), ("(tabs)/messages", 10), ("[handle]/post/[publicId]", 9),
+           ("(tabs)/notifications", 6), ("(tabs)/search", 4), ("[handle]/index", 4), ("messages/[username]/index", 6),
            ("groups/index", 3), ("groups/[publicId]/index", 4), ("neighborhoods/index", 2), ("(tabs)/publish", 3),
            ("(tabs)/profile", 3), ("settings", 1)]
 CLICKS = ["like_post", "comment_post", "repost_post", "publish_post", "send_message", "send_group_message",
@@ -430,7 +432,8 @@ def streets(nb: str) -> list[str]:
 
 
 def image(tag: str) -> dict:
-    return {"url": f"https://loremflickr.com/800/600/{tag}?lock={rng.randint(1, 99999)}", "type": "image"}
+    """Foto temática (ver app/seed_images.py — rode `python -m app.seed_images` antes pra baixá-las)."""
+    return {"url": seed_images.pick(tag, rng.randint(0, 99999)), "type": "image"}
 
 
 def weighted_users(users: list[User], nb: str, k: int, exclude: set[int] = frozenset()) -> list[User]:
@@ -735,12 +738,12 @@ def make_dms(db, everyone: list[User], hub: list[User], posts: list[Post]) -> No
         sender_first = rng.choice([a, b])
         prev = None
         unread_tail = rng.random() < 0.3
-        for i, text in enumerate(script):
+        for i, body in enumerate(script):
             sender = sender_first if i % 2 == 0 else (b if sender_first is a else a)
             receiver = b if sender is a else a
             t = after(t, 6)
             last = i == len(script) - 1
-            m = Message(sender_id=sender.id, receiver_id=receiver.id, content=text, created_at=t,
+            m = Message(sender_id=sender.id, receiver_id=receiver.id, content=body, created_at=t,
                         read=not (last and unread_tail), delivered_at=t + timedelta(seconds=rng.randint(1, 300)),
                         reply_to_id=prev.id if prev and rng.random() < 0.08 else None)
             if i == 0 and rng.random() < 0.15:
@@ -913,20 +916,27 @@ def make_misc(db, everyone: list[User], new_users: list[User], posts: list[Post]
         db.execute(insert(AnalyticsEvent), rows[i:i + 5000])
 
 
-def reset(db) -> None:
-    """Apaga tudo que pertence aos usuários deste seed (e o que referencia esses dados)."""
-    ids = [i for (i,) in db.execute(select(User.id).where(User.email.like(f"%@{EMAIL_DOMAIN}")))]
+def reset(db, email_domain: str = EMAIL_DOMAIN, prefix: str = SEED_PREFIX) -> None:
+    """Apaga tudo que pertence aos usuários deste seed (e o que referencia esses dados).
+    `email_domain`/`prefix` deixam o seed de empresas (`seed_businesses`) reaproveitar."""
+    ids = [i for (i,) in db.execute(select(User.id).where(User.email.like(f"%@{email_domain}")))]
     if not ids:
         print("Nada a apagar.")
         return
     post_ids = [i for (i,) in db.execute(select(Post.id).where(or_(
-        Post.author_id.in_(ids), Post.public_id.like(f"{SEED_PREFIX}%"))))]
+        Post.author_id.in_(ids), Post.public_id.like(f"{prefix}%"))))]
     group_ids = [i for (i,) in db.execute(select(Group.id).where(or_(
-        Group.owner_id.in_(ids), Group.public_id.like(f"{SEED_PREFIX}%"))))]
+        Group.owner_id.in_(ids), Group.public_id.like(f"{prefix}%"))))]
     comment_ids = [i for (i,) in db.execute(select(Comment.id).where(or_(
         Comment.author_id.in_(ids), Comment.post_id.in_(post_ids))))]
+    # Respostas de outras pessoas (ex.: francisco) a um comentário que vai sair.
+    frontier = comment_ids
+    while frontier:
+        frontier = [i for (i,) in db.execute(select(Comment.id).where(
+            Comment.parent_id.in_(frontier), Comment.id.notin_(comment_ids)))]
+        comment_ids += frontier
     stmts = [
-        delete(AnalyticsEvent).where(or_(AnalyticsEvent.user_id.in_(ids), AnalyticsEvent.session_id.like(f"{SEED_PREFIX}-%"))),
+        delete(AnalyticsEvent).where(or_(AnalyticsEvent.user_id.in_(ids), AnalyticsEvent.session_id.like(f"{prefix}-%"))),
         delete(Notification).where(or_(Notification.user_id.in_(ids), Notification.actor_id.in_(ids),
                                        Notification.extra_actor_id.in_(ids), Notification.post_id.in_(post_ids))),
         delete(Report).where(or_(Report.reporter_id.in_(ids), Report.reported_user_id.in_(ids),
@@ -951,6 +961,9 @@ def reset(db) -> None:
         delete(PostLike).where(or_(PostLike.user_id.in_(ids), PostLike.post_id.in_(post_ids))),
         delete(CommentLike).where(or_(CommentLike.user_id.in_(ids), CommentLike.comment_id.in_(comment_ids))),
         delete(PostEventType).where(PostEventType.post_id.in_(post_ids)),
+        delete(AdLike).where(AdLike.user_id.in_(ids)),
+        delete(AdComment).where(AdComment.user_id.in_(ids)),
+        delete(AdRepost).where(AdRepost.user_id.in_(ids)),
     ]
     for s in stmts:
         db.execute(s)
@@ -961,10 +974,30 @@ def reset(db) -> None:
     # apagar o lote inteiro de uma vez resolve pai/filho sem ordenar.
     db.execute(delete(Comment).where(Comment.id.in_(comment_ids)))
     db.execute(delete(Post).where(Post.id.in_(post_ids)))
+    db.query(AdCreative).filter(AdCreative.linked_user_id.in_(ids)).update(
+        {AdCreative.linked_user_id: None}, synchronize_session=False)
+    _clear_user_references(db, ids)
     db.execute(delete(User).where(User.id.in_(ids)))
     recount(db, db.query(User).all())
     db.commit()
     print(f"🗑  Apagados {len(ids)} usuários, {len(post_ids)} posts e {len(group_ids)} grupos do seed.")
+
+
+def _clear_user_references(db, ids: list[int]) -> None:
+    """Qualquer outra FK pra users (sessões de quem logou com a conta, push
+    tokens, logs...): apaga a linha se a coluna é obrigatória, anula se é opcional."""
+    rows = db.execute(text("""
+        SELECT cl.relname, att.attname, att.attnotnull
+        FROM pg_constraint con
+        JOIN pg_class cl ON cl.oid = con.conrelid
+        JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = ANY(con.conkey)
+        WHERE con.contype = 'f' AND con.confrelid = 'users'::regclass AND cl.relname <> 'users'
+    """)).all()
+    for table, column, not_null in rows:
+        if not_null:
+            db.execute(text(f'DELETE FROM "{table}" WHERE "{column}" = ANY(:ids)'), {"ids": ids})
+        else:
+            db.execute(text(f'UPDATE "{table}" SET "{column}" = NULL WHERE "{column}" = ANY(:ids)'), {"ids": ids})
 
 
 def recount(db, users: list[User]) -> None:

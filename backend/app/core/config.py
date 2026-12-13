@@ -12,6 +12,11 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 PRIVATE_UPLOAD_DIR = Path(__file__).resolve().parent.parent.parent / "private_uploads"
 PRIVATE_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
+# Fotos dos seeds de desenvolvimento (`python -m app.seed_images`), baixadas uma
+# vez e servidas em /api/v1/seed-media só em development (ver main.py).
+SEED_MEDIA_DIR = Path(__file__).resolve().parent.parent.parent / "seed_media"
+SEED_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+
 # Posts (ver services/post.py)
 # Post importante notifica na hora os moradores do bairro e quem está nele
 # agora — limite pra não virar spam de notificação (ver contagem em

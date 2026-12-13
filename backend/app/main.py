@@ -12,6 +12,7 @@ from app.core import crypto, private_media
 from app.core.config import (
     EXPIRE_CAMPAIGNS_INTERVAL_SECONDS,
     GZIP_MIN_SIZE_BYTES,
+    SEED_MEDIA_DIR,
     UPLOAD_DIR,
     settings,
 )
@@ -184,6 +185,12 @@ app.include_router(ad_geo.admin_router, prefix="/api/v1")
 # direto pro bucket.
 if not settings.R2_BUCKET_NAME:
     app.mount("/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")
+
+# Fotos dos seeds (app/seed_images.py): o loremflickr caiu e o Commons barra
+# rajadas de miniaturas, então elas ficam no disco. Sob /api/v1 pra passar
+# pelo gateway e pela URL de API do nativo; nunca fora de development.
+if settings.ENVIRONMENT == "development":
+    app.mount("/api/v1/seed-media", StaticFiles(directory=str(SEED_MEDIA_DIR)), name="seed-media")
 
 
 @app.get("/")
