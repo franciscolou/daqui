@@ -27,6 +27,7 @@ import SharedAdPreview from '../../components/SharedAdPreview';
 import MentionInput from '../../components/MentionInput';
 import { useT } from '../../lib/i18n';
 import { PostCardSkeleton } from '../../components/Skeleton';
+import { postPath } from '../../lib/routes';
 
 // Converte o Post/Comment completo na prévia compacta usada no card citado
 // (mesmos conversores de app/forward/[postId].tsx).
@@ -84,7 +85,7 @@ export default function QuoteScreen() {
     if (!postId) return;
     try {
       if (quotingAd) {
-        setAd(await adsApi.getAdById(Number(postId), { userId: user ? Number(user.id) : undefined }));
+        setAd(await adsApi.getAdById(Number(postId)));
       } else if (commentId) {
         setComment(await api.getComment(commentId));
       } else {
@@ -97,7 +98,7 @@ export default function QuoteScreen() {
     } finally {
       setLoading(false);
     }
-  }, [postId, commentId, quotingAd, user]);
+  }, [postId, commentId, quotingAd]);
 
   useEffect(() => {
     if (!authLoading) load();
@@ -106,12 +107,12 @@ export default function QuoteScreen() {
   const notFound = quotingAd ? !ad : quotingComment ? !comment : !post;
 
   // Alvo do "voltar": post pai do comentário citado, ou o próprio post —
-  // ambos com a URL pública `/post/{username}/status/{publicId}`.
+  // ambos com a URL pública `/@{username}/post/{publicId}` (lib/routes.ts).
   const postBackHref =
     quotingComment && comment?.postAuthorUsername && comment?.postPublicId
-      ? `/${comment.postAuthorUsername}/post/${comment.postPublicId}`
+      ? postPath(comment.postAuthorUsername, comment.postPublicId)
       : !quotingComment && post
-        ? `/${post.author.username}/post/${post.publicId}`
+        ? postPath(post.author.username, post.publicId)
         : '/';
 
   const publish = async () => {
@@ -131,10 +132,10 @@ export default function QuoteScreen() {
       // (serviço separado), então o client bate os dois endpoints.
       if (quotingAd && ad && !ad.reposted && user) {
         adsApi
-          .toggleAdRepost(Number(postId), { userId: Number(user.id), creativeId: ad.creativeId })
+          .toggleAdRepost(Number(postId), { creativeId: ad.creativeId })
           .catch(() => {});
       }
-      router.replace(`/${created.author.username}/post/${created.publicId}` as any);
+      router.replace(postPath(created.author.username, created.publicId) as any);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : t('quote.error'));
       setPosting(false);

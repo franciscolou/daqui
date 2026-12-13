@@ -129,7 +129,7 @@ function UserScreen({ username }: { username: string }) {
       const u = await api.getUserByUsername(username);
       const [posts, ads] = await Promise.all([
         api.getUserPosts(u.id).catch(() => [] as Post[]),
-        adsApi.getLinkedPosts(u.id, me?.id).catch(() => [] as Ad[]),
+        adsApi.getLinkedPosts(u.id).catch(() => [] as Ad[]),
       ]);
       setUser(u);
       setUserPosts(posts);

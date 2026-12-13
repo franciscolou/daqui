@@ -73,7 +73,7 @@ export default function AdPostCard({
     setLiked(!prevLiked);
     setLikesCount(prevLiked ? prevCount - 1 : prevCount + 1);
     adsApi
-      .toggleAdLike(ad.id, { userId: Number(viewerUserId), creativeId: ad.creativeId })
+      .toggleAdLike(ad.id, { creativeId: ad.creativeId })
       .then((updated) => {
         setLiked(updated.liked);
         setLikesCount(updated.likesCount);
@@ -91,7 +91,7 @@ export default function AdPostCard({
     setReposted(!prevReposted);
     setRepostsCount(prevReposted ? prevCount - 1 : prevCount + 1);
     adsApi
-      .toggleAdRepost(ad.id, { userId: Number(viewerUserId), creativeId: ad.creativeId })
+      .toggleAdRepost(ad.id, { creativeId: ad.creativeId })
       .then((updated) => {
         setReposted(updated.reposted);
         setRepostsCount(updated.repostsCount);
@@ -251,7 +251,9 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 14,
     paddingBottom: 6,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    // 1 e não hairlineWidth: no Android de alta densidade o hairline vira
+    // ~0,3dp e a divisão entre posts quase some (na web os dois dão 1px).
+    borderBottomWidth: 1,
     borderBottomColor: Colors.border,
   },
   // Sem `transition` de propósito — troca de cor de uma vez só ao passar o

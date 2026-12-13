@@ -13,6 +13,7 @@ from app.models.ad_admin import AdAdmin, AdAdminRole
 from app.models.user import StaffRole, User
 
 bearer = HTTPBearer()
+optional_bearer = HTTPBearer(auto_error=False)
 
 
 def get_db():
@@ -72,6 +73,21 @@ def get_current_user(
             )
         user.current_session_id = session.id
     return user
+
+
+def get_optional_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(optional_bearer),
+    db: Session = Depends(get_db),
+) -> User | None:
+    """Rotas públicas que só personalizam a resposta pra quem está logado (ex.:
+    "curti este anúncio"): sem token, ou com token inválido/sessão encerrada,
+    segue como visitante em vez de recusar."""
+    if credentials is None:
+        return None
+    try:
+        return get_current_user(credentials, db)
+    except HTTPException:
+        return None
 
 
 def get_current_moderator(user: User = Depends(get_current_user)) -> User:

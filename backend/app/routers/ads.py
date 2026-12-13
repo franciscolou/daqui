@@ -12,6 +12,7 @@ from app.schemas.ad import (
     CreativeOut,
     GlobalAnalyticsOut,
     MediaUploadOut,
+    MyAdsExportTicketOut,
     MyCampaignOut,
     QuoteResponse,
 )
@@ -43,6 +44,9 @@ router.post(
 )(ad.submit_my_campaign_content)
 # "Meus anúncios" na sidebar do app Daqui (usuário logado, escopado por
 # e-mail) — dashboard comparativo entre as campanhas do próprio anunciante.
+router.post(
+    "/my-campaigns/export-ticket", response_model=MyAdsExportTicketOut
+)(ad.create_my_campaigns_export_ticket)
 router.get("/my-campaigns/export")(ad.export_my_campaigns)
 router.get("/my-campaigns", response_model=GlobalAnalyticsOut)(
     ad.get_my_campaigns_analytics
@@ -62,19 +66,31 @@ router.post("/{campaign_id}/impression", status_code=204)(ad.track_impression)
 # tela app/ad/[id].tsx. Rotas dinâmicas "/{campaign_id}/..." coexistem com
 # as estáticas acima sem conflito (segmentos diferentes).
 router.get("/{campaign_id}", response_model=AdOut)(ad.get_ad_detail)
-router.post("/{campaign_id}/like", response_model=AdOut)(ad.toggle_ad_like)
-router.post("/{campaign_id}/repost", response_model=AdOut)(ad.toggle_ad_repost)
+router.post(
+    "/{campaign_id}/like", response_model=AdOut, dependencies=[rate_limit("reactions")]
+)(ad.toggle_ad_like)
+router.post(
+    "/{campaign_id}/repost", response_model=AdOut, dependencies=[rate_limit("reactions")]
+)(ad.toggle_ad_repost)
 router.get("/{campaign_id}/comments", response_model=list[AdCommentOut])(
     ad.list_ad_comments
 )
 router.post(
-    "/{campaign_id}/comments", response_model=AdCommentOut, status_code=201
+    "/{campaign_id}/comments",
+    response_model=AdCommentOut,
+    status_code=201,
+    dependencies=[rate_limit("comments.create")],
 )(ad.create_ad_comment)
+router.post(
+    "/{campaign_id}/comments/{comment_id}/like",
+    response_model=AdCommentOut,
+    dependencies=[rate_limit("reactions")],
+)(ad.toggle_ad_comment_like)
 router.delete("/{campaign_id}/comments/{comment_id}", status_code=204)(
     ad.delete_ad_comment
 )
 
-# Painel de anúncios (ads-admin/): gerido pelo time interno, autenticado via
+# Painel de anúncios (/ads no app, frontend/panels/ads): gerido pelo time interno, autenticado via
 # /ads-admin/auth/login (get_current_ad_admin) — conta AdAdmin própria, sem
 # relação com o User/is_moderator do Daqui.
 admin_router = APIRouter(prefix="/admin/ads", tags=["ads-admin"])

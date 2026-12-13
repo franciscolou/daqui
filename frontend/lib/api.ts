@@ -186,7 +186,7 @@ async function requestMultipart<T>(
 // ─────────────────────────────────────────────────────────────
 // Tipos do backend (snake_case)
 // ─────────────────────────────────────────────────────────────
-interface BackendUser {
+export interface BackendUser {
   id: number;
   username: string;
   name: string;

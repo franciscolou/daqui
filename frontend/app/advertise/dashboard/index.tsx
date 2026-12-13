@@ -123,7 +123,7 @@ export default function MyCampaignsDashboard() {
 
   useEffect(() => {
     if (!email) return;
-    adsApi.getMyCampaignsAnalytics(email, {})
+    adsApi.getMyCampaignsAnalytics()
       .then((data) => setAllCampaigns(data.campaigns))
       .catch(() => setError(true))
       .finally(() => setMasterLoaded(true));
@@ -144,7 +144,7 @@ export default function MyCampaignsDashboard() {
     const ids = filterIds;
     setLoading(true);
     setError(false);
-    adsApi.getMyCampaignsAnalytics(email, { campaignIds: ids.length ? ids : undefined })
+    adsApi.getMyCampaignsAnalytics({ campaignIds: ids.length ? ids : undefined })
       .then(setAnalytics)
       .catch(() => setError(true))
       .finally(() => setLoading(false));
@@ -219,7 +219,7 @@ export default function MyCampaignsDashboard() {
           {!!email && allCampaigns.length > 0 && (
             <AdExportButton
               urlFor={(format) =>
-                adsApi.myCampaignsExportUrl(email, format, { campaignIds: filterIds.length ? filterIds : undefined })
+                adsApi.myCampaignsExportUrl(format, { campaignIds: filterIds.length ? filterIds : undefined })
               }
             />
           )}

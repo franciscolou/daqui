@@ -7,10 +7,12 @@
 
 import { Platform } from 'react-native';
 import { notifyRateLimited } from './rateLimit';
+import { DEFAULT_API_URL } from './apiUrl';
+import { BackendUser, loadToken, mapUser } from './api';
+import type { User } from '../data/mock';
 
 export const ADS_API_URL =
-  process.env.EXPO_PUBLIC_ADS_API_URL?.replace(/\/$/, '') ??
-  'http://localhost:8000/api/v1';
+  process.env.EXPO_PUBLIC_ADS_API_URL?.replace(/\/$/, '') ?? DEFAULT_API_URL;
 
 export class AdsApiError extends Error {
   status: number;
@@ -25,11 +27,18 @@ async function request<T>(
   options: { method?: string; body?: unknown } = {},
 ): Promise<T> {
   const { method = 'GET', body } = options;
+  // Com sessão, manda o token do Daqui: curtir/comentar/repostar e "Meus
+  // anúncios" identificam o usuário por ele (nunca por um id no corpo), e as
+  // leituras públicas usam pra marcar "curti/repostei". Sem sessão, segue
+  // anônimo (checkout, painel do anunciante por token, anúncio ativo).
+  const token = await loadToken();
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
   let res: Response;
   try {
     res = await fetch(`${ADS_API_URL}${path}`, {
       method,
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch {
@@ -143,7 +152,7 @@ export interface Ad {
   // pelo frontend via api.getUser(id) pra renderizar como um post real.
   linkedUserId?: number;
   // Engajamento estilo post (ver app/ad/[id].tsx) — `liked`/`reposted`
-  // refletem o `userId` (real, autenticado no Daqui) passado na requisição.
+  // refletem o usuário do token da requisição (falsos sem sessão).
   likesCount: number;
   commentsCount: number;
   repostsCount: number;
@@ -178,20 +187,34 @@ function mapAd(b: BackendAd): Ad {
   };
 }
 
+// Mesmo formato de comentário de post (thread, foto, curtidas) — a tela do
+// anúncio usa a mesma UI de comentários (components/CommentRow.tsx).
 export interface AdComment {
   id: number;
   campaignId: number;
   userId: number;
+  parentId?: number; // comentário respondido; ausente = comentário de topo
   content: string;
+  imageUrl?: string;
   createdAt: string;
+  author: User | null;
+  likesCount: number;
+  liked: boolean;
+  repliesCount: number;
 }
 
 interface BackendAdComment {
   id: number;
   campaign_id: number;
   user_id: number;
+  parent_id: number | null;
   content: string;
+  image_url: string | null;
   created_at: string;
+  author: BackendUser | null;
+  likes_count: number;
+  liked: boolean;
+  replies_count: number;
 }
 
 function mapAdComment(b: BackendAdComment): AdComment {
@@ -199,8 +222,14 @@ function mapAdComment(b: BackendAdComment): AdComment {
     id: b.id,
     campaignId: b.campaign_id,
     userId: b.user_id,
+    parentId: b.parent_id ?? undefined,
     content: b.content,
+    imageUrl: b.image_url ?? undefined,
     createdAt: b.created_at,
+    author: b.author ? mapUser(b.author) : null,
+    likesCount: b.likes_count,
+    liked: b.liked,
+    repliesCount: b.replies_count,
   };
 }
 
@@ -714,7 +743,6 @@ export const adsApi = {
       engagement?: 'any' | 'active';
       recency?: 'new' | 'returning';
       viewerId?: string;
-      userId?: number;
     } = {},
   ): Promise<Ad | null> {
     const qs = new URLSearchParams();
@@ -728,7 +756,6 @@ export const adsApi = {
     if (params.engagement) qs.set('engagement', params.engagement);
     if (params.recency) qs.set('recency', params.recency);
     if (params.viewerId) qs.set('viewer_id', params.viewerId);
-    if (params.userId != null) qs.set('user_id', String(params.userId));
     const query = qs.toString();
     const r = await request<BackendAd | null>(`/ads/active/${format}${query ? `?${query}` : ''}`);
     return r ? mapAd(r) : null;
@@ -902,23 +929,25 @@ export const adsApi = {
     return `${ADS_API_URL}/ads/my-campaign/${encodeURIComponent(token)}/export?format=${format}&group_by=${groupBy}`;
   },
 
-  myCampaignsExportUrl(
-    email: string,
+  // O agregado de "Meus anúncios" exige login, mas o arquivo abre como link
+  // (sem header) — então pede antes um ticket curto e o põe na URL.
+  async myCampaignsExportUrl(
     format: ExportFormat,
     params: { campaignIds?: number[]; dateFrom?: string; dateTo?: string } = {},
-  ): string {
-    const qs = new URLSearchParams({ email, format });
+  ): Promise<string> {
+    const { ticket } = await request<{ ticket: string }>('/ads/my-campaigns/export-ticket', { method: 'POST' });
+    const qs = new URLSearchParams({ ticket, format });
     if (params.campaignIds?.length) qs.set('campaign_ids', params.campaignIds.join(','));
     if (params.dateFrom) qs.set('date_from', params.dateFrom);
     if (params.dateTo) qs.set('date_to', params.dateTo);
     return `${ADS_API_URL}/ads/my-campaigns/export?${qs.toString()}`;
   },
 
+  // Campanhas do e-mail da conta logada (o backend tira do token).
   async getMyCampaignsAnalytics(
-    email: string,
     params: { campaignIds?: number[]; dateFrom?: string; dateTo?: string } = {},
   ): Promise<MyCampaignsAnalytics> {
-    const qs = new URLSearchParams({ email });
+    const qs = new URLSearchParams();
     if (params.campaignIds?.length) qs.set('campaign_ids', params.campaignIds.join(','));
     if (params.dateFrom) qs.set('date_from', params.dateFrom);
     if (params.dateTo) qs.set('date_to', params.dateTo);
@@ -969,24 +998,18 @@ export const adsApi = {
   // Posts de anúncios expirados vinculados a esta conta — o que
   // user/[id].tsx e (tabs)/profile.tsx mesclam na timeline como post normal
   // (a campanha já não impulsiona mais nada, ver AdPostCard `sponsored`).
-  async getLinkedPosts(userId: string, viewerUserId?: string): Promise<Ad[]> {
-    const qs = new URLSearchParams();
-    if (viewerUserId) qs.set('viewer_user_id', viewerUserId);
-    const query = qs.toString();
-    const r = await request<BackendAd[]>(
-      `/ads/linked-posts/${encodeURIComponent(userId)}${query ? `?${query}` : ''}`,
-    );
+  async getLinkedPosts(userId: string): Promise<Ad[]> {
+    const r = await request<BackendAd[]>(`/ads/linked-posts/${encodeURIComponent(userId)}`);
     return r.map(mapAd);
   },
 
   // ── Engajamento estilo post (ver app/ad/[id].tsx) ─────────────────────
   async getAdById(
     campaignId: number,
-    params: { creativeId?: number; userId?: number } = {},
+    params: { creativeId?: number } = {},
   ): Promise<Ad> {
     const qs = new URLSearchParams();
     if (params.creativeId != null) qs.set('creative_id', String(params.creativeId));
-    if (params.userId != null) qs.set('user_id', String(params.userId));
     const query = qs.toString();
     const r = await request<BackendAd>(`/ads/${campaignId}${query ? `?${query}` : ''}`);
     return mapAd(r);
@@ -994,44 +1017,62 @@ export const adsApi = {
 
   async toggleAdLike(
     campaignId: number,
-    params: { userId: number; creativeId?: number },
+    params: { creativeId?: number } = {},
   ): Promise<Ad> {
     const r = await request<BackendAd>(`/ads/${campaignId}/like`, {
       method: 'POST',
-      body: { user_id: params.userId, creative_id: params.creativeId },
+      body: { creative_id: params.creativeId },
     });
     return mapAd(r);
   },
 
   async toggleAdRepost(
     campaignId: number,
-    params: { userId: number; creativeId?: number },
+    params: { creativeId?: number } = {},
   ): Promise<Ad> {
     const r = await request<BackendAd>(`/ads/${campaignId}/repost`, {
       method: 'POST',
-      body: { user_id: params.userId, creative_id: params.creativeId },
+      body: { creative_id: params.creativeId },
     });
     return mapAd(r);
   },
 
-  async listAdComments(campaignId: number): Promise<AdComment[]> {
-    const r = await request<BackendAdComment[]>(`/ads/${campaignId}/comments`);
+  // Comentários de topo, ou as respostas de `parentId` (sob demanda).
+  async listAdComments(
+    campaignId: number,
+    params: { parentId?: number } = {},
+  ): Promise<AdComment[]> {
+    const qs = new URLSearchParams();
+    if (params.parentId != null) qs.set('parent_id', String(params.parentId));
+    const query = qs.toString();
+    const r = await request<BackendAdComment[]>(`/ads/${campaignId}/comments${query ? `?${query}` : ''}`);
     return r.map(mapAdComment);
   },
 
   async addAdComment(
     campaignId: number,
-    params: { userId: number; content: string },
+    params: { content: string; parentId?: number; imageUrl?: string },
   ): Promise<AdComment> {
     const r = await request<BackendAdComment>(`/ads/${campaignId}/comments`, {
       method: 'POST',
-      body: { user_id: params.userId, content: params.content },
+      body: {
+        content: params.content,
+        parent_id: params.parentId ?? null,
+        image_url: params.imageUrl ?? null,
+      },
     });
     return mapAdComment(r);
   },
 
-  async deleteAdComment(campaignId: number, commentId: number, userId: number): Promise<void> {
-    await request<void>(`/ads/${campaignId}/comments/${commentId}?user_id=${userId}`, {
+  async toggleAdCommentLike(campaignId: number, commentId: number): Promise<AdComment> {
+    const r = await request<BackendAdComment>(`/ads/${campaignId}/comments/${commentId}/like`, {
+      method: 'POST',
+    });
+    return mapAdComment(r);
+  },
+
+  async deleteAdComment(campaignId: number, commentId: number): Promise<void> {
+    await request<void>(`/ads/${campaignId}/comments/${commentId}`, {
       method: 'DELETE',
     });
   },

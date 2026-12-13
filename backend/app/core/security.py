@@ -84,6 +84,26 @@ def decode_email_verify_ticket(token: str) -> str:
     return payload["sub"]
 
 
+# Exportação de "Meus anúncios" (CSV/PDF): o app abre o arquivo como link
+# (Linking.openURL), sem como mandar o header Authorization — então pede um
+# ticket curto (logado) e o põe na URL, em vez do JWT de sessão (que ficaria
+# em histórico/log de proxy por horas). Escopo próprio: não vale como sessão.
+_MY_ADS_EXPORT_TICKET_MINUTES = 5
+
+
+def create_my_ads_export_ticket(subject: Any) -> str:
+    expire = datetime.now(timezone.utc) + timedelta(minutes=_MY_ADS_EXPORT_TICKET_MINUTES)
+    payload = {"sub": str(subject), "scope": "my_ads_export", "exp": expire}
+    return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+
+
+def decode_my_ads_export_ticket(token: str) -> str:
+    payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+    if payload.get("scope") != "my_ads_export":
+        raise JWTError("Ticket de exportação inválido")
+    return payload["sub"]
+
+
 # Token enviado por e-mail (link de redefinição de senha) — vale por 20 min.
 _PASSWORD_RESET_TOKEN_MINUTES = 20
 

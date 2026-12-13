@@ -6,7 +6,6 @@ import {
   Image,
   TextInput,
   FlatList,
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Linking,
@@ -14,7 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { Palette } from '../../constants/Colors';
 import { User } from '../../data/mock';
 import { api } from '../../lib/api';
@@ -22,10 +21,11 @@ import { Ad, AdComment, adsApi } from '../../lib/adsApi';
 import { useAuth } from '../../lib/auth';
 import { goBack } from '../../lib/navigation';
 import { useTheme, useThemedStyles } from '../../lib/theme';
-import { submitOnEnter } from '../../lib/keyboard';
 import { useT } from '../../lib/i18n';
 import WideLayout from '../../components/WideLayout';
-import HoverTime from '../../components/HoverTime';
+import CommentRow from '../../components/CommentRow';
+import CommentComposer from '../../components/CommentComposer';
+import ImageViewerModal from '../../components/ImageViewerModal';
 import ActionMenu from '../../components/ActionMenu';
 import ConfirmModal from '../../components/ConfirmModal';
 import ReportModal from '../../components/ReportModal';
@@ -33,6 +33,7 @@ import VerifiedBadge from '../../components/VerifiedBadge';
 import VideoPlayer from '../../components/VideoPlayer';
 import { PostDetailSkeleton } from '../../components/Skeleton';
 import { LikeHeart } from '../../components/LikeHeart';
+import { profilePath } from '../../lib/routes';
 
 export default function AdDetailScreen() {
   const { t } = useT();
@@ -45,10 +46,15 @@ export default function AdDetailScreen() {
   const [ad, setAd] = useState<Ad | null>(null);
   const [linkedUser, setLinkedUser] = useState<User | null>(null);
   const [comments, setComments] = useState<AdComment[]>([]);
-  const [authors, setAuthors] = useState<Record<number, User>>({});
   const [loading, setLoading] = useState(true);
-  const [text, setText] = useState('');
-  const [sending, setSending] = useState(false);
+  // Mesmo esquema da tela de post: respostas carregadas sob demanda por
+  // comentário + quais estão expandidas/carregando.
+  const [repliesByParent, setRepliesByParent] = useState<Record<number, AdComment[]>>({});
+  const [expanded, setExpanded] = useState<Set<number>>(new Set());
+  const [loadingReplies, setLoadingReplies] = useState<Set<number>>(new Set());
+  const [replyingTo, setReplyingTo] = useState<AdComment | null>(null);
+  const [commentMenu, setCommentMenu] = useState<AdComment | null>(null);
+  const [viewerImage, setViewerImage] = useState<string | null>(null);
   const [liked, setLiked] = useState(false);
   const [likesCount, setLikesCount] = useState(0);
   const [reposted, setReposted] = useState(false);
@@ -67,7 +73,7 @@ export default function AdDetailScreen() {
     if (!campaignId) return;
     try {
       const [a, c] = await Promise.all([
-        adsApi.getAdById(campaignId, { creativeId: parsedCreativeId, userId: viewerUserId }),
+        adsApi.getAdById(campaignId, { creativeId: parsedCreativeId }),
         adsApi.listAdComments(campaignId),
       ]);
       setAd(a);
@@ -81,24 +87,14 @@ export default function AdDetailScreen() {
       } else {
         setLinkedUser(null);
       }
-      const uniqueIds = [...new Set(c.map((item) => item.userId))];
-      const resolved = await Promise.all(
-        uniqueIds.map((uid) => api.getUser(String(uid)).catch(() => null)),
-      );
-      setAuthors((prev) => {
-        const next = { ...prev };
-        uniqueIds.forEach((uid, i) => {
-          const resolvedUser = resolved[i];
-          if (resolvedUser) next[uid] = resolvedUser;
-        });
-        return next;
-      });
+      setRepliesByParent({});
+      setExpanded(new Set());
     } catch {
       setAd(null);
     } finally {
       setLoading(false);
     }
-  }, [campaignId, parsedCreativeId, viewerUserId]);
+  }, [campaignId, parsedCreativeId]);
 
   useEffect(() => {
     load();
@@ -112,7 +108,6 @@ export default function AdDetailScreen() {
     setLikesCount(prevLiked ? prevCount - 1 : prevCount + 1);
     try {
       const updated = await adsApi.toggleAdLike(campaignId, {
-        userId: viewerUserId,
         creativeId: ad.creativeId,
       });
       setLiked(updated.liked);
@@ -131,7 +126,6 @@ export default function AdDetailScreen() {
     setRepostsCount(prevReposted ? prevCount - 1 : prevCount + 1);
     try {
       const updated = await adsApi.toggleAdRepost(campaignId, {
-        userId: viewerUserId,
         creativeId: ad.creativeId,
       });
       setReposted(updated.reposted);
@@ -148,23 +142,107 @@ export default function AdDetailScreen() {
     Linking.openURL(ad.targetUrl);
   };
 
-  const submit = async () => {
-    const content = text.trim();
-    if (!content || sending || !campaignId || viewerUserId == null) return;
-    setSending(true);
-    try {
-      const created = await adsApi.addAdComment(campaignId, { userId: viewerUserId, content });
-      setText('');
-      setComments((prev) => [created, ...prev]);
-      setAd((prev) => (prev ? { ...prev, commentsCount: prev.commentsCount + 1 } : prev));
-      if (user && !authors[created.userId]) {
-        setAuthors((prev) => ({ ...prev, [created.userId]: user }));
+  // Atualiza um comentário onde quer que ele esteja (topo ou respostas).
+  const updateComment = (commentId: number, updater: (c: AdComment) => AdComment) => {
+    setComments((prev) => prev.map((c) => (c.id === commentId ? updater(c) : c)));
+    setRepliesByParent((prev) => {
+      const next: Record<number, AdComment[]> = {};
+      for (const [key, arr] of Object.entries(prev)) {
+        next[Number(key)] = arr.map((c) => (c.id === commentId ? updater(c) : c));
       }
+      return next;
+    });
+  };
+
+  const submit = async (content: string, imageUrl?: string): Promise<boolean> => {
+    if (!campaignId || viewerUserId == null) return false;
+    try {
+      const created = await adsApi.addAdComment(campaignId, {
+        content,
+        parentId: replyingTo?.id,
+        imageUrl,
+      });
+      setAd((prev) => (prev ? { ...prev, commentsCount: prev.commentsCount + 1 } : prev));
+      if (created.parentId != null) {
+        const parentId = created.parentId;
+        // Conta a nova resposta no pai e abre a thread com ela.
+        updateComment(parentId, (c) => ({ ...c, repliesCount: c.repliesCount + 1 }));
+        const alreadyLoaded = !!repliesByParent[parentId];
+        if (alreadyLoaded) {
+          setRepliesByParent((prev) => ({ ...prev, [parentId]: [...prev[parentId], created] }));
+        }
+        setExpanded((prev) => new Set(prev).add(parentId));
+        if (!alreadyLoaded) {
+          adsApi
+            .listAdComments(campaignId, { parentId })
+            .then((replies) => setRepliesByParent((prev) => ({ ...prev, [parentId]: replies })))
+            .catch(() => {});
+        }
+      } else {
+        setComments((prev) => [created, ...prev]);
+      }
+      setReplyingTo(null);
+      return true;
     } catch {
-      // mantém o texto para nova tentativa
-    } finally {
-      setSending(false);
+      return false;
     }
+  };
+
+  const startReply = (comment: AdComment) => {
+    setReplyingTo(comment);
+    inputRef.current?.focus();
+  };
+
+  // Carrega/oculta as respostas. Só busca do backend no primeiro clique.
+  const expandReplies = async (comment: AdComment) => {
+    if (!campaignId) return;
+    if (expanded.has(comment.id)) {
+      setExpanded((prev) => {
+        const next = new Set(prev);
+        next.delete(comment.id);
+        return next;
+      });
+      return;
+    }
+    if (repliesByParent[comment.id]) {
+      setExpanded((prev) => new Set(prev).add(comment.id));
+      return;
+    }
+    setLoadingReplies((prev) => new Set(prev).add(comment.id));
+    try {
+      const replies = await adsApi.listAdComments(campaignId, { parentId: comment.id });
+      setRepliesByParent((prev) => ({ ...prev, [comment.id]: replies }));
+      setExpanded((prev) => new Set(prev).add(comment.id));
+    } catch {
+      // silencioso — o botão continua disponível para nova tentativa
+    } finally {
+      setLoadingReplies((prev) => {
+        const next = new Set(prev);
+        next.delete(comment.id);
+        return next;
+      });
+    }
+  };
+
+  const toggleCommentLike = async (comment: AdComment) => {
+    if (!campaignId || viewerUserId == null) return;
+    const nextLiked = !comment.liked;
+    updateComment(comment.id, (c) => ({ ...c, liked: nextLiked, likesCount: c.likesCount + (nextLiked ? 1 : -1) }));
+    try {
+      const updated = await adsApi.toggleAdCommentLike(campaignId, comment.id);
+      updateComment(comment.id, (c) => ({ ...c, liked: updated.liked, likesCount: updated.likesCount }));
+    } catch {
+      updateComment(comment.id, (c) => ({ ...c, liked: comment.liked, likesCount: comment.likesCount }));
+    }
+  };
+
+  // Ids da sub-árvore (comentário + respostas já carregadas).
+  const collectSubtreeIds = (commentId: number): Set<number> => {
+    const ids = new Set<number>([commentId]);
+    for (const child of repliesByParent[commentId] ?? []) {
+      for (const cid of collectSubtreeIds(child.id)) ids.add(cid);
+    }
+    return ids;
   };
 
   const doDeleteComment = async () => {
@@ -172,10 +250,26 @@ export default function AdDetailScreen() {
     if (!comment || deleting || !campaignId || viewerUserId == null) return;
     setDeleting(true);
     try {
-      await adsApi.deleteAdComment(campaignId, comment.id, viewerUserId);
-      setComments((prev) => prev.filter((c) => c.id !== comment.id));
-      setAd((prev) => (prev ? { ...prev, commentsCount: Math.max(0, prev.commentsCount - 1) } : prev));
+      await adsApi.deleteAdComment(campaignId, comment.id);
+      const removed = collectSubtreeIds(comment.id);
+      setComments((prev) => prev.filter((c) => !removed.has(c.id)));
+      setRepliesByParent((prev) => {
+        const next: Record<number, AdComment[]> = {};
+        for (const [key, arr] of Object.entries(prev)) {
+          if (removed.has(Number(key))) continue;
+          next[Number(key)] = arr.filter((c) => !removed.has(c.id));
+        }
+        return next;
+      });
+      if (comment.parentId != null) {
+        updateComment(comment.parentId, (c) => ({ ...c, repliesCount: Math.max(0, c.repliesCount - 1) }));
+      }
       setConfirmDeleteComment(null);
+      // Reconcilia o total com o backend (respostas não carregadas saem em cascata).
+      adsApi
+        .getAdById(campaignId, { creativeId: parsedCreativeId })
+        .then((a) => setAd((prev) => (prev ? { ...prev, commentsCount: a.commentsCount } : prev)))
+        .catch(() => {});
     } catch {
       // mantém o modal aberto para nova tentativa
     } finally {
@@ -186,53 +280,22 @@ export default function AdDetailScreen() {
   const mediaUrl = ad?.videoUrl || ad?.imageUrl;
   const mediaType: 'image' | 'video' = ad?.videoUrl ? 'video' : 'image';
 
-  const renderComment = ({ item }: { item: AdComment }) => {
-    const author = authors[item.userId];
-    const isOwn = viewerUserId === item.userId;
-    return (
-      <View style={styles.comment}>
-        <TouchableOpacity
-          style={styles.commentAvatarBtn}
-          onPress={() => author && router.push(`/user/${author.username}` as any)}
-        >
-          {author ? (
-            <Image source={{ uri: author.avatar }} style={styles.commentAvatar} />
-          ) : (
-            <View style={[styles.commentAvatar, styles.commentAvatarFallback]} />
-          )}
-        </TouchableOpacity>
-        <View style={styles.commentMain}>
-          <View style={styles.commentBubble}>
-            <View style={styles.commentHead}>
-              <TouchableOpacity
-                onPress={() => author && router.push(`/user/${author.username}` as any)}
-                activeOpacity={0.7}
-                focusable={false}
-              >
-                <Text style={styles.commentAuthor} numberOfLines={1}>
-                  {author?.name ?? 'Usuário'}
-                </Text>
-              </TouchableOpacity>
-              {!!author?.username && (
-                <Text style={styles.commentUsername} numberOfLines={1}>@{author.username}</Text>
-              )}
-              <HoverTime iso={item.createdAt} style={styles.commentTime} />
-              {isOwn && (
-                <TouchableOpacity
-                  style={[styles.iconBtn, styles.commentMenuBtn]}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  onPress={() => setConfirmDeleteComment(item)}
-                >
-                  <Ionicons name="trash-outline" size={14} color={Colors.textTertiary} />
-                </TouchableOpacity>
-              )}
-            </View>
-            <Text style={styles.commentText}>{item.content}</Text>
-          </View>
-        </View>
-      </View>
-    );
-  };
+  // Mesma linha de comentário da tela de post (components/CommentRow.tsx).
+  const renderComment = (comment: AdComment, depth: number): ReactElement => (
+    <CommentRow
+      key={comment.id}
+      comment={comment}
+      depth={depth}
+      expanded={expanded.has(comment.id)}
+      loadingReplies={loadingReplies.has(comment.id)}
+      replies={(repliesByParent[comment.id] ?? []).map((r) => renderComment(r, depth + 1))}
+      onToggleReplies={() => expandReplies(comment)}
+      onLike={() => toggleCommentLike(comment)}
+      onReply={() => startReply(comment)}
+      onMenu={viewerUserId === comment.userId ? () => setCommentMenu(comment) : undefined}
+      onViewImage={setViewerImage}
+    />
+  );
 
   const header = ad && (
     <View>
@@ -241,7 +304,7 @@ export default function AdDetailScreen() {
           <View style={styles.headerRow}>
             <TouchableOpacity
               style={styles.headerRowLeft}
-              onPress={() => router.push(`/user/${linkedUser.username}` as any)}
+              onPress={() => router.push(profilePath(linkedUser.username) as any)}
               activeOpacity={0.8}
             >
               <Image source={{ uri: linkedUser.avatar }} style={styles.avatar} />
@@ -288,10 +351,10 @@ export default function AdDetailScreen() {
             <LikeHeart liked={liked} size={20} />
             <Text style={[styles.actionCount, liked && { color: Colors.error }]}>{likesCount}</Text>
           </TouchableOpacity>
-          <View style={styles.actionBtn}>
+          <TouchableOpacity style={styles.actionBtn} onPress={() => inputRef.current?.focus()}>
             <Ionicons name="chatbubble-outline" size={18} color={Colors.textTertiary} />
             <Text style={styles.actionCount}>{ad.commentsCount}</Text>
-          </View>
+          </TouchableOpacity>
           <TouchableOpacity style={styles.actionBtn} onPress={() => setRepostMenuVisible(true)}>
             <Ionicons
               name="repeat-outline"
@@ -311,7 +374,9 @@ export default function AdDetailScreen() {
         </View>
       </View>
 
-      <Text style={styles.commentsTitle}>Comentários</Text>
+      <Text style={styles.commentsTitle}>
+        {t('postDetail.commentCount', { count: ad.commentsCount })}
+      </Text>
     </View>
   );
 
@@ -352,35 +417,18 @@ export default function AdDetailScreen() {
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={{ paddingBottom: 16 }}
                 ListEmptyComponent={
-                  <Text style={styles.noComments}>Nenhum comentário ainda.</Text>
+                  <Text style={styles.noComments}>{t('postDetail.noComments')}</Text>
                 }
-                renderItem={renderComment}
+                renderItem={({ item }) => renderComment(item, 0)}
               />
 
-              <View style={styles.composer}>
-                <Image source={{ uri: user?.avatar }} style={styles.composerAvatar} />
-                <TextInput
-                  ref={inputRef}
-                  style={styles.composerInput}
-                  placeholder="Comente..."
-                  placeholderTextColor={Colors.textTertiary}
-                  value={text}
-                  onChangeText={setText}
-                  multiline
-                  onKeyPress={submitOnEnter(submit)}
-                />
-                <TouchableOpacity
-                  onPress={submit}
-                  disabled={!text.trim() || sending}
-                  style={[styles.sendBtn, (!text.trim() || sending) && styles.sendBtnDisabled]}
-                >
-                  {sending ? (
-                    <ActivityIndicator color="#fff" size="small" />
-                  ) : (
-                    <Ionicons name="send" size={16} color="#fff" />
-                  )}
-                </TouchableOpacity>
-              </View>
+              <CommentComposer
+                avatar={user?.avatar}
+                inputRef={inputRef}
+                replyingToName={replyingTo?.author?.name}
+                onCancelReply={() => setReplyingTo(null)}
+                onSubmit={submit}
+              />
             </KeyboardAvoidingView>
           )}
         </View>
@@ -425,11 +473,29 @@ export default function AdDetailScreen() {
         targetId={campaignId ? String(campaignId) : ''}
       />
 
+      <ActionMenu
+        visible={!!commentMenu}
+        onClose={() => setCommentMenu(null)}
+        options={[
+          {
+            key: 'delete',
+            label: t('postDetail.deleteComment'),
+            icon: 'trash-outline',
+            destructive: true,
+            onPress: () => commentMenu && setConfirmDeleteComment(commentMenu),
+          },
+        ]}
+      />
+      <ImageViewerModal
+        visible={!!viewerImage}
+        media={viewerImage ? [{ url: viewerImage, type: 'image' }] : []}
+        onClose={() => setViewerImage(null)}
+      />
       <ConfirmModal
         visible={!!confirmDeleteComment}
-        title="Apagar comentário"
-        message="Tem certeza que deseja apagar este comentário?"
-        confirmLabel="Apagar"
+        title={t('postDetail.deleteCommentTitle')}
+        message={t('postDetail.deleteCommentMessage')}
+        confirmLabel={t('post.deleteConfirm')}
         destructive
         loading={deleting}
         onConfirm={doDeleteComment}
@@ -522,58 +588,4 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     paddingVertical: 32,
   },
 
-  comment: {
-    flexDirection: 'row',
-    gap: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
-  commentAvatarBtn: { borderRadius: 17, alignSelf: 'flex-start' },
-  commentAvatar: { width: 34, height: 34, borderRadius: 17 },
-  commentAvatarFallback: { backgroundColor: Colors.borderLight },
-  commentMain: { flex: 1, minWidth: 0 },
-  commentBubble: {
-    backgroundColor: Colors.background,
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-  },
-  commentHead: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 },
-  commentAuthor: { fontSize: 13, fontWeight: '700', color: Colors.text, flexShrink: 1 },
-  commentUsername: { fontSize: 12, color: Colors.textTertiary, fontWeight: '500', flexShrink: 1 },
-  commentTime: { fontSize: 11, color: Colors.textTertiary },
-  commentText: { fontSize: 14, color: Colors.textSecondary, lineHeight: 19 },
-  commentMenuBtn: { marginLeft: 'auto' },
-
-  composer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Colors.border,
-    backgroundColor: Colors.surface,
-  },
-  composerAvatar: { width: 32, height: 32, borderRadius: 16 },
-  composerInput: {
-    flex: 1,
-    maxHeight: 100,
-    backgroundColor: Colors.background,
-    borderRadius: 18,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    fontSize: 14,
-    color: Colors.text,
-    outlineStyle: 'none',
-  } as any,
-  sendBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: Colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sendBtnDisabled: { backgroundColor: Colors.textTertiary, opacity: 0.5 },
 });

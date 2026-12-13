@@ -20,6 +20,7 @@ from app.daos import ad_settings as settings_dao
 from app.models.ad import (
     AdCampaign,
     AdCampaignStatus,
+    AdComment,
     AdEventType,
     AdFormat,
     AdObjective,
@@ -64,6 +65,7 @@ from app.schemas.ad import (
     _check_map_has_pin,
 )
 from app.schemas.ad_settings import AdSettingsOut, AdSettingsUpdate
+from app.schemas.user import UserPublic
 from app.services import ad_audit_log as audit_log_service
 from app.services import ad_pricing
 
@@ -495,57 +497,119 @@ def get_ad_detail(
     return _to_ad_out(db, campaign, creative, user_id)
 
 
-def toggle_ad_like(db: Session, campaign_id: int, payload: AdEngagementIn) -> AdOut:
+def toggle_ad_like(
+    db: Session, campaign_id: int, payload: AdEngagementIn, user_id: int
+) -> AdOut:
     campaign = ad_dao.get_campaign(db, campaign_id)
     if not campaign or not _is_publicly_visible(campaign):
         raise HTTPException(status_code=404, detail="Anúncio não encontrado")
-    existing = ad_dao.get_like(db, campaign_id, payload.user_id)
+    existing = ad_dao.get_like(db, campaign_id, user_id)
     if existing:
         ad_dao.remove_like(db, existing)
         campaign.likes_count = max(0, campaign.likes_count - 1)
     else:
-        ad_dao.add_like(db, campaign_id, payload.user_id)
+        ad_dao.add_like(db, campaign_id, user_id)
         campaign.likes_count += 1
     db.commit()
     db.refresh(campaign)
-    return get_ad_detail(db, campaign_id, payload.creative_id, payload.user_id)
+    return get_ad_detail(db, campaign_id, payload.creative_id, user_id)
 
 
-def toggle_ad_repost(db: Session, campaign_id: int, payload: AdEngagementIn) -> AdOut:
+def toggle_ad_repost(
+    db: Session, campaign_id: int, payload: AdEngagementIn, user_id: int
+) -> AdOut:
     campaign = ad_dao.get_campaign(db, campaign_id)
     if not campaign or not _is_publicly_visible(campaign):
         raise HTTPException(status_code=404, detail="Anúncio não encontrado")
-    existing = ad_dao.get_repost(db, campaign_id, payload.user_id)
+    existing = ad_dao.get_repost(db, campaign_id, user_id)
     if existing:
         ad_dao.remove_repost(db, existing)
         campaign.reposts_count = max(0, campaign.reposts_count - 1)
     else:
-        ad_dao.add_repost(db, campaign_id, payload.user_id)
+        ad_dao.add_repost(db, campaign_id, user_id)
         campaign.reposts_count += 1
     db.commit()
     db.refresh(campaign)
-    return get_ad_detail(db, campaign_id, payload.creative_id, payload.user_id)
+    return get_ad_detail(db, campaign_id, payload.creative_id, user_id)
 
 
-def list_ad_comments(db: Session, campaign_id: int) -> list[AdCommentOut]:
+def _visible_campaign_or_404(db: Session, campaign_id: int) -> AdCampaign:
     campaign = ad_dao.get_campaign(db, campaign_id)
     if not campaign or not _is_publicly_visible(campaign):
         raise HTTPException(status_code=404, detail="Anúncio não encontrado")
-    comments = ad_dao.list_comments(db, campaign_id)
-    return [AdCommentOut.model_validate(c) for c in comments]
+    return campaign
+
+
+def _comments_out(
+    db: Session, comments: list[AdComment], viewer_user_id: int | None
+) -> list[AdCommentOut]:
+    liked = (
+        ad_dao.liked_comment_ids(db, viewer_user_id, [c.id for c in comments])
+        if viewer_user_id is not None
+        else set()
+    )
+    out = []
+    for c in comments:
+        item = AdCommentOut.model_validate(c)
+        item.author = UserPublic.model_validate(c.user) if c.user else None
+        item.liked = c.id in liked
+        out.append(item)
+    return out
+
+
+def list_ad_comments(
+    db: Session,
+    campaign_id: int,
+    viewer_user_id: int | None = None,
+    parent_id: int | None = None,
+) -> list[AdCommentOut]:
+    """Comentários de topo, ou as respostas de `parent_id` (sob demanda,
+    como nos comentários de post)."""
+    _visible_campaign_or_404(db, campaign_id)
+    comments = ad_dao.list_comments(db, campaign_id, parent_id)
+    return _comments_out(db, comments, viewer_user_id)
 
 
 def create_ad_comment(
-    db: Session, campaign_id: int, payload: AdCommentIn
+    db: Session, campaign_id: int, payload: AdCommentIn, user_id: int
 ) -> AdCommentOut:
-    campaign = ad_dao.get_campaign(db, campaign_id)
-    if not campaign or not _is_publicly_visible(campaign):
-        raise HTTPException(status_code=404, detail="Anúncio não encontrado")
-    comment = ad_dao.add_comment(db, campaign_id, payload.user_id, payload.content)
+    campaign = _visible_campaign_or_404(db, campaign_id)
+    if payload.parent_id is not None:
+        parent = ad_dao.get_comment(db, payload.parent_id)
+        if not parent or parent.campaign_id != campaign_id:
+            raise HTTPException(status_code=404, detail="Comentário não encontrado")
+        parent.replies_count += 1
+    comment = ad_dao.add_comment(
+        db,
+        campaign_id,
+        user_id,
+        payload.content,
+        parent_id=payload.parent_id,
+        image_url=payload.image_url,
+    )
     campaign.comments_count += 1
     db.commit()
     db.refresh(comment)
-    return AdCommentOut.model_validate(comment)
+    return _comments_out(db, [comment], user_id)[0]
+
+
+def toggle_ad_comment_like(
+    db: Session, campaign_id: int, comment_id: int, user_id: int
+) -> AdCommentOut:
+    _visible_campaign_or_404(db, campaign_id)
+    comment = ad_dao.get_comment(db, comment_id)
+    if not comment or comment.campaign_id != campaign_id:
+        raise HTTPException(status_code=404, detail="Comentário não encontrado")
+    existing = ad_dao.get_comment_like(db, comment_id, user_id)
+    if existing:
+        ad_dao.remove_comment_like(db, existing)
+        comment.likes_count = max(0, comment.likes_count - 1)
+    else:
+        ad_dao.add_comment_like(db, comment_id, user_id)
+        comment.likes_count += 1
+    db.commit()
+    db.refresh(comment)
+    return _comments_out(db, [comment], user_id)[0]
 
 
 def delete_ad_comment(
@@ -557,9 +621,15 @@ def delete_ad_comment(
     if comment.user_id != user_id:
         raise HTTPException(status_code=403, detail="Sem permissão para apagar este comentário")
     campaign = ad_dao.get_campaign(db, campaign_id)
+    # As respostas saem junto (ON DELETE CASCADE) — o contador desconta todas.
+    removed = ad_dao.count_subtree(db, comment.id)
+    if comment.parent_id is not None:
+        parent = ad_dao.get_comment(db, comment.parent_id)
+        if parent:
+            parent.replies_count = max(0, parent.replies_count - 1)
     ad_dao.delete_comment(db, comment)
     if campaign:
-        campaign.comments_count = max(0, campaign.comments_count - 1)
+        campaign.comments_count = max(0, campaign.comments_count - removed)
     db.commit()
 
 
@@ -1122,10 +1192,11 @@ def get_my_campaigns_analytics(
     date_to: datetime | None,
 ) -> GlobalAnalyticsOut:
     """Mesmo motor de `admin_get_global_analytics`, mas escopado às campanhas
-    do próprio anunciante logado no Daqui — a igualdade exata de e-mail (não
-    um `campaign_ids` cru vindo do cliente) é o que garante que ninguém veja
-    analytics de campanha alheia: mesmo que `campaign_ids` seja adulterado,
-    o filtro final é sempre a interseção com as campanhas do próprio e-mail."""
+    do próprio anunciante logado no Daqui. `email` é sempre o da conta
+    autenticada (o controller tira do token — nunca da query: a resposta traz
+    o `access_token` de cada campanha, que dá edição total do painel dela).
+    `campaign_ids` vindo do cliente só restringe: o filtro final é sempre a
+    interseção com as campanhas desse e-mail."""
     owned = ad_dao.list_campaigns_by_email(db, email)
     if campaign_ids is not None:
         wanted = set(campaign_ids)

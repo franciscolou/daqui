@@ -16,6 +16,7 @@ from app.models.ad import (
     PaymentProvider,
     UserRecency,
 )
+from app.schemas.user import UserPublic
 
 
 def _check_formats(v: list[AdFormat]) -> list[AdFormat]:
@@ -514,31 +515,50 @@ class ImpressionIn(BaseModel):
 
 
 class AdEngagementIn(BaseModel):
-    user_id: int
+    # Quem curte/reposta vem do token (get_current_user), nunca do corpo.
     creative_id: int | None = None
 
 
 class AdCommentIn(BaseModel):
-    user_id: int
-    content: str
+    # Autor vem do token (get_current_user), nunca do corpo.
+    content: str = ""
+    # Comentário respondido (thread). Nulo = comentário de topo.
+    parent_id: int | None = None
+    # Foto anexada (opcional, mesmo upload dos comentários de post) — pode ser
+    # só imagem, sem texto.
+    image_url: str | None = None
 
     @field_validator("content")
     @classmethod
-    def _content_not_blank(cls, v: str) -> str:
-        v = v.strip()
-        if not v:
+    def _strip_content(cls, v: str) -> str:
+        return v.strip()
+
+    @model_validator(mode="after")
+    def _content_or_image(self) -> "AdCommentIn":
+        if not self.content and not self.image_url:
             raise ValueError("Comentário não pode ser vazio")
-        return v
+        return self
 
 
 class AdCommentOut(BaseModel):
     id: int
     campaign_id: int
     user_id: int
+    parent_id: int | None = None
     content: str
+    image_url: str | None = None
     created_at: datetime
+    # Autor embutido (como em CommentOut) — a tela não precisa resolver cada id.
+    author: UserPublic | None = None
+    likes_count: int = 0
+    liked: bool = False  # curtido por quem está logado
+    replies_count: int = 0
 
     model_config = {"from_attributes": True}
+
+
+class MyAdsExportTicketOut(BaseModel):
+    ticket: str
 
 
 # ── Analytics ────────────────────────────────────────────────────────────

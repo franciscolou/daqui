@@ -3,13 +3,14 @@ import random
 from collections import defaultdict
 from datetime import datetime, timezone
 
-from sqlalchemy import func, or_
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.ad import (
     AdCampaign,
     AdCampaignStatus,
     AdComment,
+    AdCommentLike,
     AdCreative,
     AdEvent,
     AdEventType,
@@ -149,15 +150,16 @@ def list_expired_linked_campaigns(db: Session, user_id: int) -> list[AdCampaign]
     """Campanhas expiradas cujo criativo está vinculado a esta conta do
     Daqui — é o que "assenta" como post normal no perfil do usuário (ver
     services/ad.py::get_linked_posts_for_user)."""
+    # Subquery em vez de JOIN + DISTINCT: o Postgres não compara colunas JSON
+    # (formats/targeting/schedule), então o DISTINCT sobre a linha inteira falhava.
+    linked = select(AdCreative.campaign_id).where(AdCreative.linked_user_id == user_id)
     return (
         db.query(AdCampaign)
-        .join(AdCreative, AdCreative.campaign_id == AdCampaign.id)
         .filter(
             AdCampaign.status == AdCampaignStatus.EXPIRED,
-            AdCreative.linked_user_id == user_id,
+            AdCampaign.id.in_(linked),
         )
         .order_by(AdCampaign.created_at.desc())
-        .distinct()
         .all()
     )
 
@@ -677,8 +679,21 @@ def remove_repost(db: Session, repost: AdRepost) -> None:
     db.delete(repost)
 
 
-def add_comment(db: Session, campaign_id: int, user_id: int, content: str) -> AdComment:
-    comment = AdComment(campaign_id=campaign_id, user_id=user_id, content=content)
+def add_comment(
+    db: Session,
+    campaign_id: int,
+    user_id: int,
+    content: str,
+    parent_id: int | None = None,
+    image_url: str | None = None,
+) -> AdComment:
+    comment = AdComment(
+        campaign_id=campaign_id,
+        user_id=user_id,
+        content=content,
+        parent_id=parent_id,
+        image_url=image_url,
+    )
     db.add(comment)
     return comment
 
@@ -687,14 +702,67 @@ def get_comment(db: Session, comment_id: int) -> AdComment | None:
     return db.get(AdComment, comment_id)
 
 
-def list_comments(db: Session, campaign_id: int) -> list[AdComment]:
-    return (
-        db.query(AdComment)
-        .filter(AdComment.campaign_id == campaign_id)
-        .order_by(AdComment.created_at.asc())
-        .all()
-    )
+def list_comments(
+    db: Session, campaign_id: int, parent_id: int | None = None
+) -> list[AdComment]:
+    """Comentários de topo (`parent_id=None`, mais populares primeiro — mesma
+    ordem dos comentários de post) ou as respostas de um comentário (mais
+    antigas primeiro)."""
+    q = db.query(AdComment).filter(AdComment.campaign_id == campaign_id)
+    if parent_id is None:
+        return (
+            q.filter(AdComment.parent_id.is_(None))
+            .order_by(
+                (AdComment.likes_count + AdComment.replies_count).desc(),
+                AdComment.created_at.desc(),
+            )
+            .all()
+        )
+    return q.filter(AdComment.parent_id == parent_id).order_by(AdComment.created_at.asc()).all()
+
+
+def count_subtree(db: Session, comment_id: int) -> int:
+    """Quantos comentários saem junto (ele + todas as respostas, em qualquer
+    nível) quando `comment_id` é apagado — pra acertar o contador do anúncio."""
+    total, frontier = 1, [comment_id]
+    while frontier:
+        children = [
+            cid
+            for (cid,) in db.query(AdComment.id).filter(AdComment.parent_id.in_(frontier)).all()
+        ]
+        total += len(children)
+        frontier = children
+    return total
 
 
 def delete_comment(db: Session, comment: AdComment) -> None:
     db.delete(comment)
+
+
+def liked_comment_ids(db: Session, user_id: int, comment_ids: list[int]) -> set[int]:
+    if not comment_ids:
+        return set()
+    rows = (
+        db.query(AdCommentLike.comment_id)
+        .filter(AdCommentLike.user_id == user_id, AdCommentLike.comment_id.in_(comment_ids))
+        .all()
+    )
+    return {cid for (cid,) in rows}
+
+
+def get_comment_like(db: Session, comment_id: int, user_id: int) -> AdCommentLike | None:
+    return (
+        db.query(AdCommentLike)
+        .filter(AdCommentLike.comment_id == comment_id, AdCommentLike.user_id == user_id)
+        .first()
+    )
+
+
+def add_comment_like(db: Session, comment_id: int, user_id: int) -> AdCommentLike:
+    like = AdCommentLike(comment_id=comment_id, user_id=user_id)
+    db.add(like)
+    return like
+
+
+def remove_comment_like(db: Session, like: AdCommentLike) -> None:
+    db.delete(like)

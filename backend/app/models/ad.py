@@ -12,6 +12,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -429,6 +430,10 @@ class AdRepost(Base):
 
 
 class AdComment(Base):
+    """Comentário num anúncio — mesmo formato do `Comment` de post (thread por
+    `parent_id`, foto opcional, curtidas), pra tela do anúncio ter a mesma UI
+    de comentários de um post normal."""
+
     __tablename__ = "ad_comments"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
@@ -436,7 +441,32 @@ class AdComment(Base):
         ForeignKey("ad_campaigns.id"), nullable=False, index=True
     )
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    # Comentário respondido (thread). Nulo = comentário de topo. Apagar o pai
+    # leva as respostas junto (ON DELETE CASCADE).
+    parent_id: Mapped[int | None] = mapped_column(
+        ForeignKey("ad_comments.id", ondelete="CASCADE"), nullable=True, index=True
+    )
     content: Mapped[str] = mapped_column(Text, nullable=False)
+    image_url: Mapped[str | None] = mapped_column(String, nullable=True)
+    # Denormalizados, atualizados na escrita (mesmo padrão de Comment).
+    likes_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    replies_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+
+    user = relationship("User", lazy="joined")
+
+
+class AdCommentLike(Base):
+    __tablename__ = "ad_comment_likes"
+    __table_args__ = (UniqueConstraint("comment_id", "user_id", name="uq_ad_comment_like"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    comment_id: Mapped[int] = mapped_column(
+        ForeignKey("ad_comments.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
