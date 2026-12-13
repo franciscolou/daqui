@@ -6,6 +6,7 @@ import { Palette } from '../constants/Colors';
 import { useTheme, useThemedStyles } from '../lib/theme';
 import LeftSidebar from './LeftSidebar';
 import { GlassBackdrop, glassSurface } from '../lib/glass';
+import { ModalGlassScope } from '../lib/rootBlurTarget';
 
 /**
  * Botão flutuante (apenas mobile) que abre a barra lateral como um drawer —
@@ -95,6 +96,7 @@ export default function MobileMenu({
       </TouchableOpacity>
 
       <Modal visible={open} transparent animationType="none" onRequestClose={close}>
+      <ModalGlassScope>
         <Animated.View style={[styles.overlay, { opacity: overlayOpacity }]}>
           <Pressable style={StyleSheet.absoluteFill} onPress={close} tabIndex={-1} />
           <Animated.View
@@ -121,6 +123,7 @@ export default function MobileMenu({
             </ScrollView>
           </Animated.View>
         </Animated.View>
+        </ModalGlassScope>
       </Modal>
     </>
   );
@@ -149,7 +152,7 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  overlay: { flex: 1, flexDirection: 'row', justifyContent: 'flex-end', backgroundColor: 'rgba(15,23,42,0.45)' },
+  overlay: { flex: 1, flexDirection: 'row', justifyContent: 'flex-end', backgroundColor: Colors.scrim },
   panel: {
     width: PANEL_WIDTH,
   },

@@ -7,6 +7,7 @@ import { useRateForm } from '../lib/useRateForm';
 import RateForm from './RateForm';
 import { useT } from '../lib/i18n';
 import { GlassBackdrop, glassSurface } from '../lib/glass';
+import { ModalGlassScope } from '../lib/rootBlurTarget';
 
 /** Só usado no desktop — no mobile, "Avaliar o Daqui" abre uma tela cheia (ver app/rate/index.tsx). */
 export default function RateModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
@@ -22,6 +23,7 @@ export default function RateModal({ visible, onClose }: { visible: boolean; onCl
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <ModalGlassScope>
       <Pressable style={styles.overlay} onPress={onClose} tabIndex={-1}>
         <Pressable style={[styles.card, glassSurface(Colors, 20)]} onPress={() => {}} tabIndex={-1}>
           {/* Formulário: o card não reage ao mouse (sem reflexo/gel a cada clique). */}
@@ -36,7 +38,8 @@ export default function RateModal({ visible, onClose }: { visible: boolean; onCl
           <RateForm form={form} compact />
         </Pressable>
       </Pressable>
-    </Modal>
+      </ModalGlassScope>
+      </Modal>
   );
 }
 
@@ -45,7 +48,7 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     flex: 1,
     // Fundo bem escuro (+ blur na web) pra o card se destacar do conteúdo
     // atrás — com 45% ele se misturava com a página, sobretudo no tema escuro.
-    backgroundColor: 'rgba(2,6,23,0.78)',
+    backgroundColor: Colors.scrim,
     backdropFilter: 'blur(3px)',
     alignItems: 'center',
     justifyContent: 'center',

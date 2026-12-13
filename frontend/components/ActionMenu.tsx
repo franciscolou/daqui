@@ -17,6 +17,7 @@ import { AnchorRect, lastMenuAnchor } from '../lib/menuAnchor';
 import { useTheme, useThemedStyles } from '../lib/theme';
 import { useReducedMotion } from '../lib/useReducedMotion';
 import { GlassBackdrop, glassSurface } from '../lib/glass';
+import { ModalGlassScope } from '../lib/rootBlurTarget';
 
 export interface ActionMenuOption {
   key: string;
@@ -88,6 +89,7 @@ export default function ActionMenu({
 
   return (
     <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
+      <ModalGlassScope>
       <View style={{ width: winW, height: winH }}>
         {/* tabIndex -1: a regra global de hover da web põe position:relative
             em div[tabindex="0"], o que anularia o absoluteFill. */}
@@ -146,7 +148,8 @@ export default function ActionMenu({
           ))}
         </Animated.View>
       </View>
-    </Modal>
+      </ModalGlassScope>
+      </Modal>
   );
 }
 

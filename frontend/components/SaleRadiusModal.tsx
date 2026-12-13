@@ -7,6 +7,7 @@ import { useTheme, useThemedStyles } from '../lib/theme';
 import { useT } from '../lib/i18n';
 import { SALE_RADIUS_MIN_KM, SALE_RADIUS_MAX_KM, SALE_DEFAULT_RADIUS_KM } from '../constants/config';
 import { GlassBackdrop, glassSurface } from '../lib/glass';
+import { ModalGlassScope } from '../lib/rootBlurTarget';
 
 interface SaleRadiusModalProps {
   visible: boolean;
@@ -33,6 +34,7 @@ export default function SaleRadiusModal({
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <ModalGlassScope>
       {/* O card fica FORA do Pressable de fundo (irmão, não filho) — um
           Pressable ancestral do Slider quebra o gesto de arraste dele (a
           negociação de "responder" do RN conflita com o PanResponder interno
@@ -97,7 +99,8 @@ export default function SaleRadiusModal({
           </View>
         </View>
       </View>
-    </Modal>
+      </ModalGlassScope>
+      </Modal>
   );
 }
 
@@ -105,7 +108,7 @@ const makeStyles = (Colors: Palette) =>
   StyleSheet.create({
     overlay: {
       flex: 1,
-      backgroundColor: 'rgba(15,23,42,0.45)',
+      backgroundColor: Colors.scrim,
       alignItems: 'center',
       justifyContent: 'center',
       padding: 24,

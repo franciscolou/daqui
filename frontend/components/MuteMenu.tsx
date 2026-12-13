@@ -7,6 +7,7 @@ import { MuteDuration, MuteStatus } from '../lib/api';
 import { formatExactDateTime } from '../lib/time';
 import { useT } from '../lib/i18n';
 import { GlassBackdrop, glassSurface } from '../lib/glass';
+import { ModalGlassScope } from '../lib/rootBlurTarget';
 
 // Silenciamento de notificações de uma conversa (DM) ou grupo — mesmo menu
 // pros dois casos. Silenciado: some do selo agregado de "Mensagens" (ver
@@ -42,6 +43,7 @@ export default function MuteMenu({ visible, onClose, status, subject, onMute, on
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <ModalGlassScope>
       <Pressable style={styles.overlay} onPress={onClose} tabIndex={-1}>
         <Pressable style={[styles.card, glassSurface(Colors, 16)]} onPress={() => {}} tabIndex={-1}>
           <GlassBackdrop radius={16} interactive={false} />
@@ -102,7 +104,8 @@ export default function MuteMenu({ visible, onClose, status, subject, onMute, on
           </TouchableOpacity>
         </Pressable>
       </Pressable>
-    </Modal>
+      </ModalGlassScope>
+      </Modal>
   );
 }
 
@@ -110,7 +113,7 @@ const makeStyles = (Colors: Palette) =>
   StyleSheet.create({
     overlay: {
       flex: 1,
-      backgroundColor: 'rgba(15,23,42,0.45)',
+      backgroundColor: Colors.scrim,
       alignItems: 'center',
       justifyContent: 'center',
       padding: 24,

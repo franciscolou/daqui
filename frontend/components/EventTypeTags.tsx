@@ -18,6 +18,7 @@ import { useT } from '../lib/i18n';
 import { useTheme, useThemedStyles } from '../lib/theme';
 import { unzoom } from '../lib/webZoom';
 import { GlassBackdrop, glassSurface } from '../lib/glass';
+import { ModalGlassScope } from '../lib/rootBlurTarget';
 
 type Size = 'sm' | 'md';
 
@@ -317,6 +318,7 @@ export function EventTypeBurst({
 
       {!hover && (
         <Modal visible={mounted} transparent animationType="none" onRequestClose={hide} statusBarTranslucent>
+      <ModalGlassScope>
           {/* Raiz com o tamanho da janela: no react-native-web o container do
               Modal não tem altura própria, e um absoluteFill direto nele vira
               uma faixa de 0px (sem fundo escuro e sem capturar o toque). */}
@@ -359,7 +361,8 @@ export function EventTypeBurst({
             </View>
           )}
           </View>
-        </Modal>
+          </ModalGlassScope>
+      </Modal>
       )}
     </>
   );
@@ -391,6 +394,6 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   },
   // Vidro por baixo do tom da tag (glassSurface no JSX): ela flutua por cima da lista.
   burstTag: { flexShrink: 0, borderRadius: 999 },
-  dim: { backgroundColor: 'rgba(2, 6, 23, 0.55)' },
+  dim: { backgroundColor: Colors.scrim },
   modalAnchor: { position: 'absolute', justifyContent: 'center' },
 });

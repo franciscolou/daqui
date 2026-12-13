@@ -78,10 +78,13 @@ export const lightColors = {
   // (ver lib/glass.tsx): fundo translúcido + desfoque do que está atrás,
   // aro claro e um brilho na borda de cima, como vidro curvo.
   glass: {
-    fill: 'rgba(255,255,255,0.26)',
+    // Véu forte o bastante pra cor do que está atrás (pin vermelho, foto)
+    // não competir com o conteúdo do popover — o vidro fica no desfoque e na
+    // refração da borda.
+    fill: 'rgba(255,255,255,0.62)',
     // Nativo sem backdrop-filter na View: o BlurView faz o desfoque e este
     // tom vai por cima, mais leve.
-    fillNative: 'rgba(255,255,255,0.38)',
+    fillNative: 'rgba(255,255,255,0.70)',
     border: 'rgba(255,255,255,0.75)',
     edge: 'rgba(15,23,42,0.08)',
     highlight: 'rgba(255,255,255,0.95)',
@@ -101,7 +104,17 @@ export const lightColors = {
     // Diálogos (GlassBackdrop interactive={false}): vidro fosco, quase
     // opaco — sobre o fundo escurecido a lente/brilho lavavam o card.
     dialogFill: 'rgba(255,255,255,0.95)',
+    // Painel grande em cima do mapa (components/MapFullscreen): ainda vidro
+    // (refração/desfoque por baixo), mas com véu forte o bastante pra ler
+    // texto comprido e pra cor vir do tema do app, não do mapa — neutro no
+    // claro, o azul-marinho do fundo no escuro.
+    sheetFill: 'rgba(244,246,249,0.90)',
   },
+
+  // Escurecimento atrás de todo modal/diálogo (o mesmo nos dois temas — é o
+  // do modal de avaliação, que ficou de padrão). Use sempre este, nunca um
+  // rgba solto, senão cada modal escurece de um jeito.
+  scrim: 'rgba(2,6,23,0.78)',
 
   shadow: {
     sm: { boxShadow: '0px 1px 4px rgba(0,0,0,0.06)' },
@@ -144,8 +157,8 @@ export const darkColors: typeof lightColors = {
   ],
 
   glass: {
-    fill: 'rgba(22,32,54,0.40)',
-    fillNative: 'rgba(22,32,54,0.40)',
+    fill: 'rgba(22,32,54,0.70)',
+    fillNative: 'rgba(22,32,54,0.74)',
     border: 'rgba(255,255,255,0.16)',
     edge: 'rgba(0,0,0,0.35)',
     highlight: 'rgba(255,255,255,0.22)',
@@ -158,7 +171,10 @@ export const darkColors: typeof lightColors = {
     hoverSheen: 'rgba(255,255,255,0.06)',
     lensTint: 'rgba(255,255,255,0.05)',
     dialogFill: 'rgba(17,26,46,0.95)',
+    sheetFill: 'rgba(11,18,32,0.88)',
   },
+
+  scrim: 'rgba(2,6,23,0.78)',
 
   shadow: {
     sm: { boxShadow: '0px 1px 4px rgba(0,0,0,0.40)' },

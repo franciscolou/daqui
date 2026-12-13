@@ -7,6 +7,7 @@ import { Palette } from '../constants/Colors';
 import { useTheme, useThemedStyles } from '../lib/theme';
 import { unzoom } from '../lib/webZoom';
 import { GlassBackdrop, glassSurface } from '../lib/glass';
+import { ModalGlassScope } from '../lib/rootBlurTarget';
 
 const WIDTH = 250;
 
@@ -40,6 +41,7 @@ export default function InfoTooltip({ text }: { text: string }) {
         <Ionicons name="information-circle-outline" size={15} color={Colors.textTertiary} />
       </TouchableOpacity>
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+      <ModalGlassScope>
         <Pressable style={styles.overlay} onPress={() => setOpen(false)} tabIndex={-1}>
           {anchor && (
             <View
@@ -55,6 +57,7 @@ export default function InfoTooltip({ text }: { text: string }) {
             </View>
           )}
         </Pressable>
+        </ModalGlassScope>
       </Modal>
     </>
   );

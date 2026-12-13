@@ -7,6 +7,7 @@ import { useTheme, useThemedStyles } from '../lib/theme';
 import { useT } from '../lib/i18n';
 import InfoTooltip from './InfoTooltip';
 import { GlassBackdrop, glassSurface } from '../lib/glass';
+import { ModalGlassScope } from '../lib/rootBlurTarget';
 
 interface Props {
   // 'YYYY-MM-DD', ou null = imediatamente (assim que o pagamento confirmar).
@@ -105,6 +106,7 @@ export default function StartDatePicker({ value, onChange }: Props) {
       </TouchableOpacity>
 
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+      <ModalGlassScope>
         <Pressable nativeID="ad-calendar-no-hover" style={styles.overlay} onPress={() => setOpen(false)}>
           <Pressable style={[styles.modalCard, glassSurface(Colors, 16)]} onPress={() => {}} tabIndex={-1}>
             <GlassBackdrop radius={16} interactive={false} />
@@ -152,6 +154,7 @@ export default function StartDatePicker({ value, onChange }: Props) {
             </TouchableOpacity>
           </Pressable>
         </Pressable>
+        </ModalGlassScope>
       </Modal>
     </View>
   );
@@ -166,7 +169,7 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   clearButtonText: { fontSize: 11, fontWeight: '700', color: Colors.primary },
   dateButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderWidth: 1, borderColor: Colors.primary, borderRadius: 11, paddingVertical: 12, backgroundColor: Colors.primaryFaint },
   dateButtonText: { fontSize: 13, fontWeight: '700', color: Colors.primary },
-  overlay: { flex: 1, alignItems: 'center', justifyContent: 'flex-start', paddingHorizontal: 16, paddingTop: 48, paddingBottom: 16, backgroundColor: 'rgba(0,0,0,0.48)' },
+  overlay: { flex: 1, alignItems: 'center', justifyContent: 'flex-start', paddingHorizontal: 16, paddingTop: 48, paddingBottom: 16, backgroundColor: Colors.scrim },
   modalCard: { width: '100%', maxWidth: 440, maxHeight: '90%', padding: 16, borderRadius: 16 },
   modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
   modalTitle: { fontSize: 17, fontWeight: '800', color: Colors.text },

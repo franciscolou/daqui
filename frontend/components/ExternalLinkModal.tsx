@@ -6,6 +6,7 @@ import { getItem, setItem } from '../lib/storage';
 import { useTheme, useThemedStyles } from '../lib/theme';
 import { useT } from '../lib/i18n';
 import { GlassBackdrop, glassSurface } from '../lib/glass';
+import { ModalGlassScope } from '../lib/rootBlurTarget';
 
 const SKIP_EXTERNAL_LINK_WARNING_KEY = 'daqui.skipExternalLinkWarning';
 
@@ -48,6 +49,7 @@ export default function ExternalLinkModal({
 
   return (
     <Modal visible={!!url} transparent animationType="fade" onRequestClose={close}>
+      <ModalGlassScope>
       <Pressable style={styles.overlay} onPress={close} tabIndex={-1}>
         <Pressable style={[styles.card, glassSurface(Colors, 18)]} onPress={() => {}} tabIndex={-1}>
           <GlassBackdrop radius={18} interactive={false} />
@@ -83,14 +85,15 @@ export default function ExternalLinkModal({
           </View>
         </Pressable>
       </Pressable>
-    </Modal>
+      </ModalGlassScope>
+      </Modal>
   );
 }
 
 const makeStyles = (Colors: Palette) => StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(15,23,42,0.55)',
+    backgroundColor: Colors.scrim,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,

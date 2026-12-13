@@ -27,7 +27,7 @@
 // azulado no escuro), e o fade do <Modal> (opacidade num ancestral) desliga
 // o backdrop-filter durante a animação — o card trocava de cor ao assentar.
 
-import { useEffect, useRef } from 'react';
+import { type RefObject, useEffect, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
@@ -58,7 +58,24 @@ import {
   svgDefs,
 } from './liquidGlassCore';
 
-export function GlassBackdrop({ radius = 14, interactive = true }: { radius?: number; interactive?: boolean }) {
+// `tint`: véu por cima do vidro (sob o brilho) — o painel do mapa em tela
+// cheia (Colors.glass.sheetFill) precisa de mais corpo que um menu pra ler
+// texto longo. `gel={false}`: mantém a refração e o reflexo, mas o card não
+// estica/cresce com o toque nem "derrete" ao surgir — pra superfície que o
+// próprio app arrasta (o painel do mapa), onde o gel brigava com o arrasto.
+// `blurTarget` é só do Android (ver glassBackdrop.tsx).
+export function GlassBackdrop({
+  radius = 14,
+  interactive = true,
+  tint,
+  gel = true,
+}: {
+  radius?: number;
+  interactive?: boolean;
+  tint?: string;
+  gel?: boolean;
+  blurTarget?: RefObject<View | null>;
+}) {
   const Colors = useTheme();
   const ref = useRef<View>(null);
 
@@ -77,8 +94,8 @@ export function GlassBackdrop({ radius = 14, interactive = true }: { radius?: nu
       const value = !interactive
         ? 'blur(16px)'
         : supportsSvgBackdrop
-        ? `blur(${(LIQUID_GLASS_BLUR + blurExtra).toFixed(1)}px) url(#${id}) saturate(180%) brightness(1.04)`
-        : `blur(${(18 + blurExtra).toFixed(1)}px) saturate(180%)`;
+        ? `blur(${(LIQUID_GLASS_BLUR + blurExtra).toFixed(1)}px) url(#${id}) saturate(120%) brightness(1.04)`
+        : `blur(${(18 + blurExtra).toFixed(1)}px) saturate(120%)`;
       layer.style.setProperty('backdrop-filter', value);
       layer.style.setProperty('-webkit-backdrop-filter', value);
     };
@@ -116,7 +133,7 @@ export function GlassBackdrop({ radius = 14, interactive = true }: { radius?: nu
     const still = reducedMotion || !interactive;
     const refraction = new Spring(still ? LIQUID_GLASS_REFRACTION : LIQUID_GLASS_REFRACTION_APPEAR, LIQUID_GLASS_REFRACTION);
     const blur = new Spring(still ? 0 : 10, 0);
-    const scale = new Spring(reducedMotion ? 1 : LIQUID_GLASS_APPEAR_SCALE, 1);
+    const scale = new Spring(reducedMotion || !gel ? 1 : LIQUID_GLASS_APPEAR_SCALE, 1);
     const wobble = new Spring(still ? 0 : LIQUID_GLASS_WOBBLE_APPEAR, 0);
     // Estiramento por eixo, independentes: nunca "troca" de eixo no meio do
     // arrasto (antes alternava entre horizontal/vertical e a forma pulava).
@@ -244,7 +261,7 @@ export function GlassBackdrop({ radius = 14, interactive = true }: { radius?: nu
       card.addEventListener('pointerenter', onEnter);
       card.addEventListener('pointerleave', onLeave);
       card.addEventListener('pointermove', onMove);
-      card.addEventListener('pointerdown', onDown);
+      if (gel) card.addEventListener('pointerdown', onDown);
       window.addEventListener('pointerup', onUp);
       window.addEventListener('pointercancel', onUp);
       window.addEventListener('pointermove', windowMove);
@@ -270,7 +287,7 @@ export function GlassBackdrop({ radius = 14, interactive = true }: { radius?: nu
       card.style.removeProperty('translate');
       card.removeAttribute(GEL_CONTAINER_ATTR);
     };
-  }, [radius, interactive]);
+  }, [radius, interactive, gel]);
 
   return (
     <View
@@ -280,6 +297,7 @@ export function GlassBackdrop({ radius = 14, interactive = true }: { radius?: nu
         StyleSheet.absoluteFill,
         { borderRadius: radius, overflow: 'hidden' },
         !interactive && { backgroundColor: Colors.glass.dialogFill },
+        !!tint && interactive && { backgroundColor: tint },
       ]}
     >
       {interactive && (

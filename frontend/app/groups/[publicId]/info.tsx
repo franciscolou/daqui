@@ -963,7 +963,7 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   // Modal de confirmação
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(15,23,42,0.45)',
+    backgroundColor: Colors.scrim,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,

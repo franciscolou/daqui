@@ -13,6 +13,7 @@ import {
 } from '../lib/rateLimit';
 import { useTheme, useThemedStyles } from '../lib/theme';
 import { GlassBackdrop, glassSurface } from '../lib/glass';
+import { rootBlurTarget } from '../lib/rootBlurTarget';
 
 // Ícone por ação limitada — o aviso "se adapta" à tela de onde veio o
 // bloqueio (publicar, comentar, conversar, buscar…), com título/texto próprios
@@ -73,7 +74,8 @@ export default function RateLimitBanner() {
   return (
     <View pointerEvents="box-none" style={[styles.wrap, { top: insets.top + 12 }]}>
       <View style={[styles.card, glassSurface(Colors, 16)]} accessibilityRole="alert" accessibilityLiveRegion="polite">
-        <GlassBackdrop radius={16} />
+        {/* Montado ao lado do alvo da raiz (fora dele): pode desfocar o app no Android. */}
+        <GlassBackdrop radius={16} blurTarget={rootBlurTarget} />
         <View style={styles.iconWrap}>
           <Ionicons name={SCOPE_ICONS[entry.scope] ?? 'time-outline'} size={18} color={Colors.warning} />
         </View>

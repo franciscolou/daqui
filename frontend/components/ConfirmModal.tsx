@@ -3,6 +3,7 @@ import { Palette } from '../constants/Colors';
 import { useTheme, useThemedStyles } from '../lib/theme';
 import { useT } from '../lib/i18n';
 import { GlassBackdrop, glassSurface } from '../lib/glass';
+import { ModalGlassScope } from '../lib/rootBlurTarget';
 
 /**
  * Modal de confirmação sim/não do próprio app (nunca `window.confirm`, que não
@@ -35,6 +36,7 @@ export default function ConfirmModal({
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <ModalGlassScope>
       <Pressable style={styles.overlay} onPress={loading ? undefined : onClose} tabIndex={-1}>
         <Pressable style={[styles.card, glassSurface(Colors, 16)]} onPress={() => {}} tabIndex={-1}>
           <GlassBackdrop radius={16} interactive={false} />
@@ -64,7 +66,8 @@ export default function ConfirmModal({
           </View>
         </Pressable>
       </Pressable>
-    </Modal>
+      </ModalGlassScope>
+      </Modal>
   );
 }
 
@@ -72,7 +75,7 @@ const makeStyles = (Colors: Palette) =>
   StyleSheet.create({
     overlay: {
       flex: 1,
-      backgroundColor: 'rgba(15,23,42,0.45)',
+      backgroundColor: Colors.scrim,
       alignItems: 'center',
       justifyContent: 'center',
       padding: 24,

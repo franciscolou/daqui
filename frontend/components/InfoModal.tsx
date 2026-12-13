@@ -4,6 +4,7 @@ import { Palette } from '../constants/Colors';
 import { useTheme, useThemedStyles } from '../lib/theme';
 import { useT } from '../lib/i18n';
 import { GlassBackdrop, glassSurface } from '../lib/glass';
+import { ModalGlassScope } from '../lib/rootBlurTarget';
 
 type Variant = 'info' | 'danger';
 
@@ -39,6 +40,7 @@ export default function InfoModal({
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <ModalGlassScope>
       <View style={styles.overlay}>
         <View style={[styles.card, glassSurface(Colors, 20)]}>
           <GlassBackdrop radius={20} interactive={false} />
@@ -52,14 +54,15 @@ export default function InfoModal({
           </TouchableOpacity>
         </View>
       </View>
-    </Modal>
+      </ModalGlassScope>
+      </Modal>
   );
 }
 
 const makeStyles = (Colors: Palette) => StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(15,23,42,0.5)',
+    backgroundColor: Colors.scrim,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
