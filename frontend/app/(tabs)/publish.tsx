@@ -158,7 +158,7 @@ export default function PublishScreen() {
   const [locationCoords, setLocationCoords] = useState<{ latitude: number; longitude: number } | null>(null);
   const [placeName, setPlaceName] = useState('');
   const [eventDates, setEventDates] = useState<string[]>([]);
-  const [allDay, setAllDay] = useState(true);
+  const [allDay, setAllDay] = useState(false);
   const [eventTime, setEventTime] = useState('');
   const [eventEndTime, setEventEndTime] = useState('');
   const [eventTypes, setEventTypes] = useState<string[]>([]);
@@ -394,7 +394,7 @@ export default function PublishScreen() {
     setLocationCoords(null);
     setPlaceName('');
     setEventDates([]);
-    setAllDay(true);
+    setAllDay(false);
     setEventTime('');
     setEventEndTime('');
     setEventTypes([]);
@@ -606,7 +606,7 @@ export default function PublishScreen() {
                         <FieldLabel styles={styles} optional>{t('publish.event.start')}</FieldLabel>
                         <TextInput
                           style={[styles.fieldInput, allDay && styles.priceInputDisabled]}
-                          placeholder="19:00"
+                          placeholder={allDay ? '—' : '19:00'}
                           placeholderTextColor={Colors.textTertiary}
                           value={allDay ? '' : eventTime}
                           onChangeText={(v) => setEventTime(maskTime(v))}
@@ -619,7 +619,7 @@ export default function PublishScreen() {
                         <FieldLabel styles={styles} optional>{t('publish.event.end')}</FieldLabel>
                         <TextInput
                           style={[styles.fieldInput, allDay && styles.priceInputDisabled]}
-                          placeholder="22:00"
+                          placeholder={allDay ? '—' : '22:00'}
                           placeholderTextColor={Colors.textTertiary}
                           value={allDay ? '' : eventEndTime}
                           onChangeText={(v) => setEventEndTime(maskTime(v))}
