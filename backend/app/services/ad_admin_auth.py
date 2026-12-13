@@ -119,7 +119,7 @@ def forgot_password(db, payload: ForgotPasswordRequest) -> None:
     admin = admin_dao.get_by_email(db, payload.email)
     if admin:
         token = create_ads_password_reset_token(admin.id)
-        link = f"{settings.ADS_ADMIN_URL}/?reset_token={token}"
+        link = f"{settings.ads_admin_url}?reset_token={token}"
         send_email(
             admin.email,
             "Redefinição de senha — Anúncios Daqui",

@@ -50,7 +50,7 @@ def admin_invite_staff(db: Session, payload: StaffInviteIn, actor: AdAdmin) -> N
         raise HTTPException(status_code=400, detail="Este e-mail já está em uso")
 
     token = create_ads_staff_invite_token(email, role.value, actor.id)
-    link = f"{settings.ADS_ADMIN_URL}/?invite_token={token}"
+    link = f"{settings.ads_admin_url}?invite_token={token}"
     send_email(
         email,
         "Convite para a equipe de anúncios — Daqui",

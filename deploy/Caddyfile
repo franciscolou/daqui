@@ -1,0 +1,33 @@
+# Produção: uma origem só (o BASE_URL do backend/.env), separada por caminho —
+#
+#   /api/*, /uploads/*  → backend FastAPI (uvicorn em 127.0.0.1:8000)
+#   todo o resto        → app web (export estático do Expo, frontend/) —
+#                         inclusive os painéis internos, que são rotas do app
+#                         (/admin, /ads), carregadas sob demanda
+#
+# Mesmas regras do gateway de dev (scripts/gateway.mjs) — mudou aqui, mude lá.
+# O Caddy emite e renova o certificado HTTPS sozinho pro DAQUI_DOMAIN.
+# O build vem do deploy/build-web.sh, em DAQUI_WEB_ROOT (padrão /srv/daqui).
+#
+#   DAQUI_DOMAIN=daqui.app caddy run --config deploy/Caddyfile
+
+{$DAQUI_DOMAIN} {
+	encode zstd gzip
+
+	# API e WebSocket (/api/v1/ws). O uvicorn precisa de
+	# --proxy-headers --forwarded-allow-ips=127.0.0.1 pra enxergar o https.
+	# /uploads só existe sem R2 configurado (ver core/uploads.py).
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8000
+	}
+	handle /uploads/* {
+		reverse_proxy 127.0.0.1:8000
+	}
+
+	# App web (expo-router com web.output "single": um index.html pra toda rota).
+	handle {
+		root * {$DAQUI_WEB_ROOT:/srv/daqui}
+		try_files {path} /index.html
+		file_server
+	}
+}

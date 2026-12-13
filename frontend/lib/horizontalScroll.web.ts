@@ -36,6 +36,8 @@ const isScrollableY = (el: HTMLElement) => {
 
 function strip(target: EventTarget | null): HTMLElement | null {
   let el = target instanceof Element ? (target as HTMLElement) : null;
+  // Painéis internos (app/admin, app/ads): tabelas largas rolam do jeito normal.
+  if (el?.closest('[data-daqui-panel]')) return null;
   while (el && el !== document.body) {
     if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return null;
     if (isScrollableY(el)) return null;

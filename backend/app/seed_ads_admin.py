@@ -1,7 +1,7 @@
 """Cria (ou garante) a conta Owner (superusuário) do time de anúncios — o
 bootstrap da hierarquia de staff (Moderador < Administrador < Owner, ver
 models/ad_admin.py::AdAdminRole). Novas contas Moderador/Administrador são
-criadas pela própria UI (seção "Equipe" em ads-admin/index.html), não por seed.
+criadas pela própria UI (seção "Equipe" do painel em /ads), não por seed.
 Execute: python -m app.seed_ads_admin  (idempotente)
 """
 

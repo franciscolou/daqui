@@ -370,18 +370,16 @@ class Settings(BaseSettings):
     # Em development, core/email.py não chama o Resend: só loga no console.
     RESEND_API_KEY: str = ""
     EMAIL_FROM: str = "Daqui <team.daqui@gmail.com>"
-    # Usado para montar o link de redefinição de senha enviado por e-mail.
-    # Sem default de propósito: um FRONTEND_URL errado silenciosamente aponta
-    # o link do e-mail pro ambiente errado, então preferimos falhar ao subir
-    # (ver .env/.env.example) a mandar e-mail com link quebrado em produção.
-    FRONTEND_URL: str
-    # URL do painel de moderação estático (moderator/index.html) — usada só
-    # pro link de convite de conta de staff (services/staff.py). Diferente da
-    # redefinição de senha comum (que abre o app, FRONTEND_URL acima): quem
-    # aceita um convite ainda não tem conta no app pra fazer login nela, então
-    # o fluxo inteiro (escolher usuário/senha) roda no próprio painel — mesmo
-    # motivo do ADS_ADMIN_URL no ads-backend. Sem default pelo mesmo espírito.
-    MODERATOR_URL: str
+    # Origem pública única do Daqui (ex.: https://daqui.app, sem barra no
+    # fim). Tudo vive sob ela, por caminho: o app web em `/`, a API em
+    # `/api/v1`, o painel de moderação em `/admin` e o de anúncios em `/ads`
+    # (ver deploy/Caddyfile e, em dev, scripts/gateway.mjs). Os links que o
+    # backend manda pra fora saem daqui — redefinição de senha (app),
+    # convites de staff (painéis), retorno do checkout do Asaas e, em
+    # produção, os links assinados de mídia de conversas. Sem default de
+    # propósito: um valor errado aponta e-mails e o retorno do pagamento pro
+    # ambiente errado sem erro nenhum, então preferimos falhar ao subir.
+    BASE_URL: str
 
     # Push notification (Expo Push Service). Opcional: só necessário se o
     # projeto Expo tiver "enhanced push security" habilitado.
@@ -421,9 +419,6 @@ class Settings(BaseSettings):
     # produção quando R2_BUCKET_NAME está configurado; sem ele, em dev, essa
     # mídia cai no disco em PRIVATE_UPLOAD_DIR.
     R2_PRIVATE_BUCKET_NAME: str = ""
-    # URL pública da API (ex.: https://api.daqui.app), usada para montar os
-    # links assinados de mídia. Vazio = usa o host da própria requisição.
-    PUBLIC_API_URL: str = ""
 
     # Chave AES-256 (32 bytes em base64) que cifra o texto das mensagens no
     # banco (ver core/crypto.py). Gerar com
@@ -453,23 +448,24 @@ class Settings(BaseSettings):
     # criptográfica como no Stripe, é comparação direta — ver
     # core/payments.py::verify_webhook).
     ASAAS_WEBHOOK_TOKEN: str = ""
-    # Sem default de propósito (mesmo espírito do FRONTEND_URL acima): apontar
-    # silenciosamente pra localhost em produção manda o anunciante de volta
-    # pro lugar errado depois de pagar. Ver .env/.env.example.
-    ADS_CHECKOUT_SUCCESS_URL: str
-    ADS_CHECKOUT_CANCEL_URL: str
 
     ADS_ADMIN_EMAIL: str = "ads@daqui.com"
     ADS_ADMIN_PASSWORD: str = "senha123"
 
-    # URL do painel de anúncios estático (ads-admin/index.html) — usada pro
-    # link de convite de conta de staff e de redefinição de senha de AdAdmin
-    # (mesmo motivo do MODERATOR_URL acima: quem recebe o link ainda não tem
-    # onde logar exceto o próprio painel). Sem default pelo mesmo espírito.
-    ADS_ADMIN_URL: str
-
     class Config:
         env_file = ".env"
+
+    @property
+    def app_url(self) -> str:
+        return self.BASE_URL.rstrip("/")
+
+    @property
+    def moderator_url(self) -> str:
+        return f"{self.app_url}/admin"
+
+    @property
+    def ads_admin_url(self) -> str:
+        return f"{self.app_url}/ads"
 
 
 settings = Settings()

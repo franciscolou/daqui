@@ -4,13 +4,13 @@ import { getItem, removeItem, setItem } from './storage';
 import { AttendanceStatus, Poll, Post, PostCategory, PostMedia, User } from '../data/mock';
 import { activeLocale } from './time';
 import type { LegalDoc } from './legal';
+import { DEFAULT_API_URL } from './apiUrl';
 
 // ─────────────────────────────────────────────────────────────
 // Configuração
 // ─────────────────────────────────────────────────────────────
 export const API_URL =
-  process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, '') ??
-  'http://localhost:8000/api/v1';
+  process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, '') ?? DEFAULT_API_URL;
 
 export type SearchType = 'all' | 'posts' | 'users';
 

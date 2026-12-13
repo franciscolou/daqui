@@ -2,7 +2,7 @@
 Cria (ou garante) a conta Owner (superusuário) do app de moderação — o bootstrap
 da hierarquia de staff (Moderador < Administrador < Owner, ver models/user.py::
 StaffRole). Novas contas Moderador/Administrador são criadas pela própria UI
-(seção "Equipe" em moderator/index.html), não por seed.
+(seção "Equipe" do painel em /admin), não por seed.
 Execute: python -m app.seed_moderator  (idempotente)
 
 Login: moderador@daqui.com / senha123

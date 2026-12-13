@@ -83,8 +83,8 @@ def create_checkout_session(
             {"name": f"Anúncio Daqui — {title}", "value": price_cents / 100, "quantity": 1}
         ],
         "callback": {
-            "successUrl": f"{settings.ADS_CHECKOUT_SUCCESS_URL}?token={access_token}",
-            "cancelUrl": settings.ADS_CHECKOUT_CANCEL_URL,
+            "successUrl": f"{settings.app_url}/advertise/checkout/success?token={access_token}",
+            "cancelUrl": f"{settings.app_url}/advertise/checkout",
         },
         "externalReference": str(campaign_id),
     }

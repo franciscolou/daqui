@@ -252,7 +252,8 @@ function init() {
     (e) => {
       if (e.pointerType !== 'mouse' || pressed) return;
       const el = (e.target as Element | null)?.closest?.(SELECTOR) as HTMLElement | null;
-      if (el) {
+      // Painéis internos (app/admin, app/ads) ficam de fora — ver globalStyles.web.ts.
+      if (el && !el.closest('[data-daqui-panel]')) {
         activate(el);
         setLight(e);
       } else leave();

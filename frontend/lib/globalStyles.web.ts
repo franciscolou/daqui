@@ -35,8 +35,9 @@ if (typeof document !== 'undefined') {
       div:has(> input), div:has(> textarea) {
         transition: border-color .15s ease;
       }
-      input:focus, textarea:focus,
-      div:has(> input):focus-within, div:has(> textarea):focus-within {
+      /* Fora dos painéis internos (app/admin, app/ads), que têm o próprio foco. */
+      input:focus:not([data-daqui-panel] *), textarea:focus:not([data-daqui-panel] *),
+      div:has(> input):focus-within:not([data-daqui-panel] *), div:has(> textarea):focus-within:not([data-daqui-panel] *) {
         border-color: ${green} !important;
       }
 
@@ -182,6 +183,8 @@ if (typeof document !== 'undefined') {
          tabindex="0" automaticamente no RNW; elementos desabilitados viram
          tabindex="-1", então já ficam de fora). Só em dispositivos com mouse
          de verdade, pra não deixar hover "grudado" em telas de toque.
+         Nunca dentro dos painéis internos (\`:not([data-daqui-panel] *)\`,
+         ver lib/panelRoute.ts), que têm o hover próprio.
          Usa um pseudo-elemento ::after por cima de tudo (não box-shadow no
          próprio elemento nem filter): box-shadow inset pinta atrás dos
          filhos, então um filho com fundo opaco (chip de ícone, avatar de
@@ -203,10 +206,10 @@ if (typeof document !== 'undefined') {
          escura é toda em tom de azul-marinho); usando a própria cor de texto
          em baixa opacidade, o tom sai certo e ainda inverte a direção
          sozinho — escurece no claro, clareia no escuro. */
-      div[tabindex="0"] {
+      div[tabindex="0"]:not([data-daqui-panel] *) {
         position: relative;
       }
-      div[tabindex="0"]::after {
+      div[tabindex="0"]:not([data-daqui-panel] *)::after {
         content: '';
         position: absolute;
         inset: 0;
@@ -215,13 +218,13 @@ if (typeof document !== 'undefined') {
         background-color: transparent;
       }
       @media (hover: hover) and (pointer: fine) {
-        div[tabindex="0"]::after {
+        div[tabindex="0"]:not([data-daqui-panel] *)::after {
           transition: background-color .15s ease;
         }
-        div[tabindex="0"]:hover::after {
+        div[tabindex="0"]:not([data-daqui-panel] *):hover::after {
           background-color: var(--hover-tint, rgba(120, 130, 145, 0.16));
         }
-        div[tabindex="0"]:active::after {
+        div[tabindex="0"]:not([data-daqui-panel] *):active::after {
           background-color: var(--hover-tint-active, rgba(120, 130, 145, 0.26));
         }
 
@@ -263,8 +266,8 @@ if (typeof document !== 'undefined') {
         /* Arrastando o polegar de um switch líquido (lib/liquidSlider.web.ts):
            o hover/pressionado da opção onde o arrasto começou viraria uma
            "segunda pílula" parada atrás da lente. */
-        div[data-slider-dragging] div[tabindex="0"]::after,
-        div[data-slider-dragging] div[tabindex="0"]::before,
+        div[data-slider-dragging] div[tabindex="0"]:not([data-daqui-panel] *)::after,
+        div[data-slider-dragging] div[tabindex="0"]:not([data-daqui-panel] *)::before,
         div[data-slider-dragging][tabindex="0"]::after,
         div[data-slider-dragging][tabindex="0"]::before {
           opacity: 0;
@@ -274,7 +277,7 @@ if (typeof document !== 'undefined') {
            Remove inclusive o hover do overlay externo, que clarearia a box
            inteira por causa da regra global acima. */
         #ad-calendar-no-hover::after,
-        #ad-calendar-no-hover div[tabindex="0"]::after {
+        #ad-calendar-no-hover div[tabindex="0"]:not([data-daqui-panel] *)::after {
           display: none !important;
         }
 

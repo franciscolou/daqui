@@ -44,6 +44,17 @@ if (
 }
 
 export const webZoom = zoom;
+const baseZoom = zoom;
+
+/** Os painéis internos (app/admin, app/ads) foram desenhados pra 100% e
+ * posicionam tooltips pelas coordenadas do mouse: enquanto um deles está
+ * aberto, o zoom sai (e `unzoom()`/`visualViewport.scale` acompanham). */
+export function setWebZoomSuspended(suspended: boolean): void {
+  if (baseZoom === 1) return;
+  zoom = suspended ? 1 : baseZoom;
+  document.documentElement.style.setProperty('zoom', String(zoom));
+  window.dispatchEvent(new Event('resize'));
+}
 
 /** Converte uma medida em pixels de tela (measureInWindow, locationX) pra
  * pixels de layout do app. No nativo (e na web sem zoom) é identidade. */

@@ -115,7 +115,7 @@ async def _rate_limited(_request: Request, exc: RateLimitExceeded) -> JSONRespon
 @app.middleware("http")
 async def _remember_base_url(request: Request, call_next):
     # Host da requisição para os links assinados de mídia de conversas,
-    # quando PUBLIC_API_URL não está configurada (ver core/private_media.py).
+    # em development (ver core/private_media.py).
     private_media.request_base_url.set(str(request.base_url))
     return await call_next(request)
 
@@ -124,9 +124,13 @@ async def _remember_base_url(request: Request, call_next):
 # (GET /neighborhoods/boundaries) passam de 1MB de JSON e caem pra ~1/5.
 app.add_middleware(GZipMiddleware, minimum_size=GZIP_MIN_SIZE_BYTES)
 
+# App web e painéis vivem na mesma origem da API (BASE_URL, ver
+# core/config.py), então em produção só ela precisa de CORS — o app nativo
+# não passa por CORS. Em dev fica aberto: o Expo (8081) também pode ser
+# aberto direto, fora do gateway.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Em produção: especificar domínios
+    allow_origins=["*"] if settings.ENVIRONMENT == "development" else [settings.app_url],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -164,7 +168,8 @@ app.include_router(legal.admin_router, prefix="/api/v1")
 app.include_router(media.router, prefix="/api/v1")
 app.include_router(moderation.admin_router, prefix="/api/v1")
 
-# Anúncios — público (app Daqui) e painel do time interno (ads-admin/),
+# Anúncios — público (app Daqui) e painel do time interno (/ads no app,
+# frontend/panels/ads),
 # prefixos "/ads-admin/*" pra não colidir com auth/staff/audit-logs acima
 # (AdAdmin é um ator separado de User, ver core/deps.py).
 app.include_router(ads.router, prefix="/api/v1")

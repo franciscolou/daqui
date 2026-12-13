@@ -34,34 +34,44 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [mode, setModeState] = useState<Mode>(
+/** `fixedMode`: tema imposto por quem está em volta (o painel de anúncios,
+ *  que embute componentes do app com o tema dele). Nada é lido nem gravado no
+ *  storage — app e painéis dividem a mesma origem, e o tema do painel não
+ *  pode trocar a preferência do app — nem nas variáveis do <html>, que são do
+ *  provider da raiz. */
+export function ThemeProvider({ children, fixedMode }: { children: React.ReactNode; fixedMode?: Mode }) {
+  const [storedMode, setModeState] = useState<Mode>(
     Appearance.getColorScheme() === 'dark' ? 'dark' : 'light',
   );
+  const mode = fixedMode ?? storedMode;
   const [mapMode, setMapModeState] = useState<MapMode>('light');
 
   // Restaura a preferência salva
   useEffect(() => {
+    if (fixedMode) return;
     getItem(THEME_KEY).then((v) => {
       if (v === 'light' || v === 'dark') setModeState(v);
     });
     getItem(MAP_THEME_KEY).then((v) => {
       if (v === 'system' || v === 'light' || v === 'dark') setMapModeState(v);
     });
+    // fixedMode é fixo durante a vida do provider (decide quem o monta).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const persist = !fixedMode;
   const setMode = useCallback((m: Mode) => {
     setModeState(m);
-    setItem(THEME_KEY, m).catch(() => {});
-  }, []);
+    if (persist) setItem(THEME_KEY, m).catch(() => {});
+  }, [persist]);
 
   const toggle = useCallback(() => {
     setModeState((prev) => {
       const next = prev === 'dark' ? 'light' : 'dark';
-      setItem(THEME_KEY, next).catch(() => {});
+      if (persist) setItem(THEME_KEY, next).catch(() => {});
       return next;
     });
-  }, []);
+  }, [persist]);
 
   const setMapMode = useCallback((next: MapMode) => {
     setMapModeState(next);
@@ -76,7 +86,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   // certo da paleta em vez de um cinza neutro fixo que destoa do fundo
   // (ficava visivelmente "errado"/feio no escuro, por exemplo).
   useEffect(() => {
-    if (typeof document === 'undefined') return;
+    if (typeof document === 'undefined' || fixedMode) return;
     const root = document.documentElement;
     root.style.setProperty('--hover-tint', hexToRgba(colors.text, mode === 'dark' ? 0.07 : 0.05));
     root.style.setProperty('--hover-tint-active', hexToRgba(colors.text, mode === 'dark' ? 0.13 : 0.09));
@@ -84,7 +94,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     root.style.setProperty('--hover-glass-echo', colors.glass.hoverEcho);
     root.style.setProperty('--hover-glass-edge', colors.glass.hoverEdge);
     root.style.setProperty('--hover-glass-sheen', colors.glass.hoverSheen);
-  }, [colors, mode]);
+  }, [colors, mode, fixedMode]);
 
   const value = useMemo<ThemeState>(
     () => ({ mode, colors, toggle, setMode, mapMode, setMapMode }),

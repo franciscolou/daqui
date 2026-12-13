@@ -51,7 +51,7 @@ def admin_invite_staff(db: Session, payload: StaffInviteIn, actor: User) -> None
         raise HTTPException(status_code=400, detail="Este e-mail já está em uso")
 
     token = create_staff_invite_token(email, role.value, actor.id)
-    link = f"{settings.MODERATOR_URL}/?invite_token={token}"
+    link = f"{settings.moderator_url}?invite_token={token}"
     send_email(
         email,
         "Convite para a equipe de moderação — Daqui",

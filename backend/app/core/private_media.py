@@ -38,7 +38,7 @@ _SIGNED_RE = re.compile(
 )
 
 # Host da requisição em andamento (preenchido por um middleware em main.py),
-# usado quando PUBLIC_API_URL não está configurada.
+# usado em development — fora dele os links saem sempre do BASE_URL.
 request_base_url: ContextVar[str | None] = ContextVar("request_base_url", default=None)
 
 
@@ -60,7 +60,14 @@ def verify(filename: str, exp: int, sig: str, *, check_expiry: bool = True) -> b
 
 
 def _base_url() -> str:
-    base = settings.PUBLIC_API_URL or request_base_url.get() or "http://localhost:8000"
+    # Em dev o app pode falar com a API por mais de um host (gateway em
+    # localhost:8080, uvicorn direto na 8000, 10.0.2.2 no emulador Android),
+    # então o link segue o host que o cliente usou. Em produção é a origem
+    # pública única — atrás do proxy, o host da requisição seria o interno.
+    if settings.ENVIRONMENT == "development":
+        base = request_base_url.get() or settings.app_url
+    else:
+        base = settings.app_url
     return base.rstrip("/")
 
 
