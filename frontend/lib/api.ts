@@ -642,6 +642,9 @@ export interface MapPostsQuery {
   eventsOnly?: boolean;
   eventTypeIds?: number[];
   near?: { latitude: number; longitude: number };
+  // Página dos pins do recorte (só com `bounds`; mais novos primeiro).
+  offset?: number;
+  limit?: number;
 }
 
 export interface NeighborhoodStats {
@@ -1602,6 +1605,8 @@ export const api = {
       qs.set('near_lat', String(opts.near.latitude));
       qs.set('near_lng', String(opts.near.longitude));
     }
+    if (opts.offset) qs.set('offset', String(opts.offset));
+    if (opts.limit) qs.set('limit', String(opts.limit));
     const r = await request<BackendPost[]>(`/posts/map?${qs.toString()}`);
     return r.map(mapPost);
   },

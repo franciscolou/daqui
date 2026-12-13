@@ -402,6 +402,8 @@ def get_map_posts(
     events_only: bool,
     event_type_ids: list[int],
     near: tuple[float, float] | None,
+    offset: int = 0,
+    limit: int | None = None,
 ) -> list[PostOut]:
     """Pins do mapa (com `bounds`, o recorte visível) ou lista global entre
     posts com local (sem `bounds`, ordenada pela distância a `near` — com ou
@@ -410,9 +412,22 @@ def get_map_posts(
     `query` casa título, mensagem e nome dos tipos de evento sem acento/caixa;
     `match_categories` são as categorias cujo NOME (traduzido, no cliente)
     casou com o mesmo termo — o backend não conhece os rótulos de cada idioma.
-    `events_only` (modo "Eventos") restringe a eventos ainda não encerrados."""
+    `events_only` (modo "Eventos") restringe a eventos ainda não encerrados.
+
+    Com `bounds`, `offset`/`limit` paginam os pins (mais novos primeiro) dentro
+    do teto `MAP_BOUNDS_LIMIT` — o app pinta cada página assim que chega."""
     if not bounds and not near and not (query or "").strip():
         raise HTTPException(status_code=400, detail="Informe a área do mapa, um ponto de referência ou um termo de busca")
+    if bounds:
+        offset = min(offset, MAP_BOUNDS_LIMIT)
+        limit = min(limit or MAP_BOUNDS_LIMIT, MAP_BOUNDS_LIMIT - offset)
+    else:
+        offset, limit = 0, MAP_SEARCH_LIMIT
+    if not limit:
+        return []
+    # Bloqueios filtrados na própria query: uma página curta tem de querer
+    # dizer "acabou", senão o app pararia de pedir antes da hora.
+    hidden = block_service.hidden_ids(db, viewer)
     posts = post_dao.list_map(
         db,
         bounds=bounds,
@@ -423,10 +438,11 @@ def get_map_posts(
         event_type_ids=event_type_ids,
         today=date.today(),
         near=near,
-        limit=MAP_BOUNDS_LIMIT if bounds else MAP_SEARCH_LIMIT,
+        exclude_author_ids=hidden,
+        offset=offset,
+        limit=limit,
     )
-    hidden = block_service.hidden_ids(db, viewer)
-    return [_to_schema(p, viewer, db) for p in posts if p.author_id not in hidden]
+    return [_to_schema(p, viewer, db) for p in posts]
 
 
 def get_post(db: Session, post_id: int, viewer: User) -> PostOut:
@@ -439,7 +455,7 @@ def get_post(db: Session, post_id: int, viewer: User) -> PostOut:
 
 
 def get_post_by_public_id(db: Session, public_id: str, viewer: User) -> PostOut:
-    """Resolve a URL pública `/post/{username}/status/{public_id}` — o
+    """Resolve a URL pública `/@{username}/post/{public_id}` — o
     `username` no path é só decorativo (estilo Twitter), a busca é só pelo
     `public_id`, que já identifica o post de forma única."""
     post = post_dao.get_by_public_id(db, public_id)

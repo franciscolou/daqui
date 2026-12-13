@@ -3,6 +3,7 @@ from typing import Optional
 from fastapi import Depends, File, Query, Request, UploadFile
 from sqlalchemy.orm import Session
 
+from app.core.config import MAP_BOUNDS_PAGE_MAX
 from app.core.deps import get_current_moderator, get_current_user, get_db
 from app.models.post import PostCategory
 from app.models.user import User
@@ -84,6 +85,8 @@ def get_map_posts(
     event_types: list[int] = Query([]),
     near_lat: Optional[float] = Query(None),
     near_lng: Optional[float] = Query(None),
+    offset: int = Query(0, ge=0),
+    limit: Optional[int] = Query(None, ge=1, le=MAP_BOUNDS_PAGE_MAX),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> list[PostOut]:
@@ -103,6 +106,8 @@ def get_map_posts(
         events_only=events_only,
         event_type_ids=event_types,
         near=near,
+        offset=offset,
+        limit=limit,
     )
 
 

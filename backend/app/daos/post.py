@@ -167,6 +167,8 @@ def list_map(
     event_type_ids: list[int],
     today: date,
     near: tuple[float, float] | None,
+    exclude_author_ids: set[int],
+    offset: int,
     limit: int,
 ) -> list[Post]:
     # Posts com coordenadas — sem filtro de bairro (o mapa mostra tudo que
@@ -177,6 +179,8 @@ def list_map(
     if bounds:
         south, north, west, east = bounds
         q = q.filter(Post.latitude.between(south, north), Post.longitude.between(west, east))
+    if exclude_author_ids:
+        q = q.filter(Post.author_id.notin_(exclude_author_ids))
     if events_only:
         q = q.filter(Post.category == PostCategory.EVENTO, Post.event_ends_on >= today)
     elif categories:
@@ -212,8 +216,9 @@ def list_map(
         dist = func.pow(Post.latitude - lat, 2) + func.pow((Post.longitude - lng) * k, 2)
         q = q.order_by(dist)
     else:
-        q = q.order_by(desc(Post.created_at))
-    return q.limit(limit).all()
+        # `id` desempata: a paginação por `offset` precisa de ordem estável.
+        q = q.order_by(desc(Post.created_at), desc(Post.id))
+    return q.offset(offset).limit(limit).all()
 
 
 def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:

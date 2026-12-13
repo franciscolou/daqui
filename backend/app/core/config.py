@@ -101,6 +101,9 @@ EVENT_TYPE_SEARCH_LIMIT = 20
 # Mapa (ver services/post.py::get_map_posts)
 # Teto de pins por recorte visível e de resultados da busca global do mapa.
 MAP_BOUNDS_LIMIT = 300
+# O app busca os pins do recorte em páginas (`offset`/`limit`), pra ir
+# pintando no mapa enquanto o resto chega; uma página nunca passa disto.
+MAP_BOUNDS_PAGE_MAX = MAP_BOUNDS_LIMIT
 MAP_SEARCH_LIMIT = 60
 
 # Denúncias e chamados de suporte (ver schemas/{attachment,report,support_ticket}.py)

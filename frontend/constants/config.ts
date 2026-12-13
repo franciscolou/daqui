@@ -219,6 +219,17 @@ export const MAP_PINS_CACHE_TTL_MS = 60_000;
 // Espelho de MAP_BOUNDS_LIMIT (backend/app/core/config.py): resposta com
 // esse tanto de pins pode ter sido cortada, então a área não vira cache.
 export const MAP_PINS_SERVER_LIMIT = 300;
+// Aviso "Carregando posts…" no mapa quando os pins de um recorte novo vão
+// à rede: só aparece se a resposta demorar mais que isto (pans servidos do
+// cache, ou respostas rápidas, não piscam aviso nenhum).
+export const MAP_PINS_LOADING_NOTICE_DELAY_MS = 250;
+// Pins de um recorte novo vêm em páginas deste tamanho (mais novos primeiro),
+// pintadas no mapa uma a uma enquanto o resto chega (lib/mapPinsCache.ts).
+export const MAP_PINS_PAGE_SIZE = 40;
+// Recorte que não está no cache só vai à rede depois de o mapa ficar parado
+// nele por este tempo (ms) — passar por uma área no meio de um arrasto ou de
+// uma sequência de roladas não dispara busca. Recorte já em cache aplica na hora.
+export const MAP_PINS_FETCH_SETTLE_MS = 350;
 // Bairro do centro do mapa (subtítulo): casas decimais da chave do cache
 // local (3 ≈ 110 m) e espera depois do pan antes de resolver.
 export const MAP_NEIGHBORHOOD_CACHE_PRECISION = 3;
