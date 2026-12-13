@@ -9,6 +9,7 @@ from app.schemas.neighborhood import (
     NeighborhoodsOverview,
     PlaceSearchResult,
     StateOutline,
+    StatesView,
 )
 
 router = APIRouter(prefix="/neighborhoods", tags=["neighborhoods"])
@@ -24,5 +25,7 @@ router.get("/boundaries",     response_model=NeighborhoodBoundariesBatch)(neighb
 router.get("/detail",         response_model=NeighborhoodDetail)(neighborhood.get_detail)
 # Busca de estado/cidade/bairro/distrito: só o nosso banco, mas conta no
 # escopo "search" como a busca geral.
+# Estados (zoom de país) — rota estática antes da /{uf}.
+router.get("/states",         response_model=StatesView)(neighborhood.get_states)
 router.get("/states/{uf}",    response_model=StateOutline)(neighborhood.get_state_outline)
 router.get("/search",         response_model=list[PlaceSearchResult], dependencies=[rate_limit("search")])(neighborhood.search)

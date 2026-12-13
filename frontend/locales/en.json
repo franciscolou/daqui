@@ -456,12 +456,20 @@
     "cityRankingTitle": "Cities on the map",
     "citySearchPlaceholder": "Search city",
     "cityEmpty": "No city with activity in this part of the map.",
-    "zoomInHint": "Zoom in to see cities",
+    "stateKind": "State",
+    "stateRankingTitle": "States",
+    "stateSearchPlaceholder": "Search state",
+    "stateEmpty": "No state with activity yet.",
+    "stateHint": "Tap a city on the map to open its neighborhoods.",
     "cityLoading": "Drawing {{city}}'s neighborhoods",
     "cityLoadingLabel": "loading neighborhoods…",
     "cityHintReady": "Tap a neighborhood on the map to see its agenda.",
     "cityHintPending": "This city's neighborhoods are being drawn. The first time takes about a minute.",
     "cityHintUnavailable": "This city has no mapped neighborhoods or districts.",
+    "statsState": {
+      "presentNow_one": "person in the state now",
+      "presentNow_other": "people in the state now"
+    },
     "statsCity": {
       "presentNow_one": "person in the city now",
       "presentNow_other": "people in the city now"

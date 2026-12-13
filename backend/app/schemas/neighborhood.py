@@ -127,6 +127,19 @@ class PlaceSearchResult(BaseModel):
     city_bbox: list[float] | None = None  # caixa do município (None pra estado)
 
 
+class StateArea(BaseModel):
+    uf: str
+    name: str
+    polygons: list[list[list[list[float]]]]  # MultiPolygon (GeoJSON, [lng, lat])
+    center: list[float]  # [lng, lat] — ponto do rótulo
+    bbox: list[float]  # [west, south, east, north]
+    stats: MunicipalityStats  # soma dos municípios da UF
+
+
+class StatesView(BaseModel):
+    states: list[StateArea]
+
+
 class StateOutline(BaseModel):
     uf: str
     name: str

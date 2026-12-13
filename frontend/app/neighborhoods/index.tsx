@@ -1,3 +1,4 @@
+import { Frozen } from '../../components/Frozen';
 import {
   Animated,
   Easing,
@@ -7,11 +8,12 @@ import {
   ScrollView,
   TouchableOpacity,
   TextInput,
+  ActivityIndicator,
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Palette } from '../../constants/Colors';
 import {
   DESKTOP_BREAKPOINT,
@@ -24,11 +26,13 @@ import {
   NEIGHBORHOOD_MAP_CITY_ZOOM,
   NEIGHBORHOOD_MAP_FOCUS_ZOOM_OUT,
   NEIGHBORHOOD_MAP_MAX_CITIES,
-  NEIGHBORHOOD_MAP_MIN_ZOOM,
+  NEIGHBORHOOD_MAP_STATE_ZOOM,
   NEIGHBORHOOD_MAP_VIEW_DEBOUNCE_MS,
   NEIGHBORHOOD_MAP_ZOOM,
   NEIGHBORHOOD_MUNICIPALITIES_DETAIL_ZOOM,
   NEIGHBORHOOD_MUNICIPALITIES_FETCH_MARGIN,
+  NEIGHBORHOOD_SEARCH_MIN_CHARS,
+  MAP_RECENT_SEARCHES_MAX,
 } from '../../constants/config';
 import {
   api,
@@ -36,6 +40,7 @@ import {
   MunicipalityArea,
   NeighborhoodBoundaries,
   PlaceSearchResult,
+  StateArea,
   NeighborhoodBoundary,
   NeighborhoodDetail,
   NeighborhoodsOverview,
@@ -46,6 +51,7 @@ import { useT } from '../../lib/i18n';
 import { getDeviceCoordsIfGranted } from '../../lib/location';
 import { bboxOfPolygons, putMapPlaceFocus } from '../../lib/mapPlaceFocus';
 import { goBack } from '../../lib/navigation';
+import { clearRecentList, getRecentList, pushRecent, RECENT_PLACE_SEARCHES_KEY } from '../../lib/storage';
 import { foldText } from '../../lib/text';
 import { activeLocale } from '../../lib/time';
 import { useTheme, useThemedStyles } from '../../lib/theme';
@@ -55,9 +61,15 @@ import { GlassSegmented } from '../../components/GlassSegmented';
 import { ListRowSkeleton, Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import type { MapArea, MapBounds, MapFlyTo, MapHighlight, MapSelectArea } from '../../components/leafletHtml';
 import NeighborhoodAgenda from '../../components/NeighborhoodAgenda';
-import PlaceSearch from '../../components/PlaceSearch';
+import PlaceSearch, { PLACE_KIND_ICONS, usePlaceSearch, usePlaceSubtitle } from '../../components/PlaceSearch';
+import MapFullscreen, { SheetDetent, SheetEmpty, SheetRow, SheetSectionTitle } from '../../components/MapFullscreen';
+import { measureRect, Rect } from '../../components/MapExpandTransition';
+import Reanimated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
 // O mapa cobre todas as cidades do recorte:
+// - Abaixo de NEIGHBORHOOD_MAP_STATE_ZOOM (país/região): os estados, com a
+//   métrica somada da UF. Tocar num estado enquadra ele e abre os municípios
+//   dele (mesmo esquema de foco das cidades, ver stateFocusRef).
 // - Zoom distante: contornos dos municípios (malha do IBGE, servida do banco
 //   do Daqui, sem provedor externo), coloridos pela métrica somada da cidade.
 //   Tocar num município enquadra ele e abre os bairros dele.
@@ -102,7 +114,8 @@ interface CityEntry extends CityRef {
 
 type Selection =
   | { kind: 'neighborhood'; cityId: CityId; key: string; name: string; city: string; state: string }
-  | { kind: 'city'; municipality: MunicipalityArea };
+  | { kind: 'city'; municipality: MunicipalityArea }
+  | { kind: 'state'; state: StateArea };
 
 type Bbox = [number, number, number, number];
 
@@ -113,8 +126,13 @@ const cityIdOf = (code: number | null, city: string, state: string): CityId =>
   code != null ? String(code) : `${state}|${foldText(city)}`;
 const neighborhoodAreaId = (cityId: CityId, key: string) => `n|${cityId}|${key}`;
 const cityAreaId = (code: number) => `m|${code}`;
+const stateAreaId = (uf: string) => `s|${uf}`;
+const placeKey = (p: PlaceSearchResult) => `${p.kind}|${p.code ?? p.state}|${p.key}`;
 const selectionAreaId = (s: Selection | null) =>
-  !s ? null : s.kind === 'neighborhood' ? neighborhoodAreaId(s.cityId, s.key) : cityAreaId(s.municipality.code);
+  !s ? null
+    : s.kind === 'neighborhood' ? neighborhoodAreaId(s.cityId, s.key)
+      : s.kind === 'state' ? stateAreaId(s.state.uf)
+        : cityAreaId(s.municipality.code);
 const isActive = (s: MetricSource & { residents: number }) => s.postsTotal > 0 || s.residents > 0 || s.presentNow > 0;
 
 function intersects(b: Bbox, v: MapBounds): boolean {
@@ -142,6 +160,9 @@ function byProximity(list: MunicipalityArea[], v: MapBounds): MunicipalityArea[]
 // uma vez no Overpass e cacheia por meses); reabrir a tela não pergunta de novo.
 const boundariesCache = new Map<CityId, { at: number; entry: CityEntry }>();
 
+// As 27 UFs (contorno + estatísticas) — uma busca só; recarrega a cada foco.
+let statesCache: StateArea[] | null = null;
+
 function cachedCity(id: CityId): CityEntry | null {
   const cached = boundariesCache.get(id);
   return cached && Date.now() - cached.at < NEIGHBORHOOD_BOUNDARIES_CACHE_TTL_MS ? cached.entry : null;
@@ -149,11 +170,12 @@ function cachedCity(id: CityId): CityEntry | null {
 
 // Municípios do último recorte buscado (com folga em volta): pans dentro dele
 // não perguntam de novo. Estatísticas recarregam a cada foco da tela.
-let municipalitiesCache: { bbox: MapBounds; low: boolean; truncated: boolean; list: MunicipalityArea[] } | null = null;
+// `uf`: busca restrita ao estado aberto no zoom de país (null = todos).
+let municipalitiesCache: { bbox: MapBounds; low: boolean; uf: string | null; truncated: boolean; list: MunicipalityArea[] } | null = null;
 
-function cacheCovers(view: MapBounds, low: boolean): MunicipalityArea[] | null {
+function cacheCovers(view: MapBounds, low: boolean, uf: string | null): MunicipalityArea[] | null {
   const c = municipalitiesCache;
-  if (!c || c.truncated || (c.low && !low)) return null;
+  if (!c || c.truncated || (c.low && !low) || c.uf !== uf) return null;
   const inside = view.west >= c.bbox.west && view.east <= c.bbox.east && view.south >= c.bbox.south && view.north <= c.bbox.north;
   return inside ? c.list : null;
 }
@@ -183,6 +205,9 @@ export default function NeighborhoodsScreen() {
   // Municípios buscados (com folga) e os que estão de fato no recorte.
   const [municipalities, setMunicipalities] = useState<MunicipalityArea[]>([]);
   const [inView, setInView] = useState<MunicipalityArea[]>([]);
+  // Estados (zoom de país) e o que está aberto em municípios pelo toque.
+  const [states, setStates] = useState<StateArea[]>(() => statesCache ?? []);
+  const [focusedUf, setFocusedUf] = useState<string | null>(null);
   const [zoom, setZoom] = useState(NEIGHBORHOOD_MAP_ZOOM);
   // Cidades abertas em bairros agora (mais perto do centro primeiro).
   const [expanded, setExpanded] = useState<CityRef[]>([]);
@@ -197,6 +222,22 @@ export default function NeighborhoodsScreen() {
   const [stateOutline, setStateOutline] = useState<{ uf: string; polygons: number[][][][] } | null>(null);
   const stateRequest = useRef(0);
   const [query, setQuery] = useState('');
+  // Tela cheia no celular (toque duplo no mapa — components/MapFullscreen).
+  // Camada por cima da página (o mapa da página segue montado embaixo), com a
+  // transição de MapExpandTransition a partir do retângulo dele (`origin`).
+  const [fs, setFs] = useState<{ origin: Rect | null; closing: boolean } | null>(null);
+  const fullscreen = fs !== null;
+  const [fsReady, setFsReady] = useState(false);
+  const fsProgress = useSharedValue(0);
+  const inlineMapRef = useRef<View>(null);
+  // Ao fechar, o mapa da página pula (sem animar) pra onde o da tela cheia
+  // ficou, embaixo da camada — o caminho de volta termina exatamente nele.
+  const [inlineSync, setInlineSync] = useState<MapFlyTo | null>(null);
+  const [sheetDetent, setSheetDetent] = useState<SheetDetent>('collapsed');
+  const [sheetSearch, setSheetSearch] = useState(false);
+  const [recentPlaces, setRecentPlaces] = useState<PlaceSearchResult[]>([]);
+  // Câmera com que o mapa da tela cheia abre: a do mapa da página no momento.
+  const [camera, setCamera] = useState<{ latitude: number; longitude: number; zoom: number } | null>(null);
 
   const scrollRef = useRef<ScrollView>(null);
   const detailRequest = useRef(0);
@@ -213,6 +254,9 @@ export default function NeighborhoodsScreen() {
   // Município aberto pelo toque: segue em bairros até o usuário afastar
   // além de `minZoom` (definido quando o enquadramento termina) ou sair dele.
   const focusRef = useRef<{ municipality: FocusCity; minZoom: number | null } | null>(null);
+  // Mesmo esquema pro estado tocado no zoom de país: abre em municípios.
+  const stateFocusRef = useRef<{ uf: string; bbox: Bbox; minZoom: number | null } | null>(null);
+  const statesRequest = useRef(0);
   // Cidade escolhida na busca: vira a seleção (card do município) assim que
   // os municípios do recorte novo chegam — a busca não traz as estatísticas.
   const pendingCityPick = useRef<number | null>(null);
@@ -368,6 +412,18 @@ export default function NeighborhoodsScreen() {
     refs.forEach((r) => loadOverview(r));
   }, [requestCities, loadOverview]);
 
+  // Estados: uma busca só (`force` ao voltar pra tela, estatísticas frescas).
+  const loadStates = useCallback((force: boolean) => {
+    if (statesCache && !force) return;
+    const req = ++statesRequest.current;
+    api.getStates()
+      .then((list) => {
+        statesCache = list;
+        if (mounted.current && req === statesRequest.current) setStates(list);
+      })
+      .catch(() => {});
+  }, []);
+
   // ── Recorte do mapa: municípios em volta + quais cidades abrem em bairros.
   const applyView = useCallback((view: MapBounds, list: MunicipalityArea[]) => {
     const z = view.zoom ?? NEIGHBORHOOD_MAP_ZOOM;
@@ -422,12 +478,28 @@ export default function NeighborhoodsScreen() {
     lastView.current = view;
     const z = view.zoom ?? NEIGHBORHOOD_MAP_ZOOM;
     setZoom(z);
-    if (z < NEIGHBORHOOD_MAP_MIN_ZOOM) {
-      applyView(view, []);
-      return;
+    // Zoom de país: estados; o tocado abre em municípios até o usuário
+    // afastar além do enquadramento dele (ou sair dele).
+    let uf: string | null = null;
+    if (z < NEIGHBORHOOD_MAP_STATE_ZOOM) {
+      loadStates(false);
+      const sf = stateFocusRef.current;
+      if (sf) {
+        if (sf.minZoom == null) sf.minZoom = z - NEIGHBORHOOD_MAP_FOCUS_ZOOM_OUT;
+        else if (z < sf.minZoom || !intersects(sf.bbox, view)) stateFocusRef.current = null;
+      }
+      uf = stateFocusRef.current?.uf ?? null;
+      setFocusedUf(uf);
+      if (!uf) {
+        applyView(view, []);
+        return;
+      }
+    } else {
+      stateFocusRef.current = null;
+      setFocusedUf(null);
     }
     const low = z < NEIGHBORHOOD_MUNICIPALITIES_DETAIL_ZOOM;
-    const cached = cacheCovers(view, low);
+    const cached = cacheCovers(view, low, uf);
     if (cached) {
       applyView(view, cached);
       return;
@@ -442,16 +514,16 @@ export default function NeighborhoodsScreen() {
       north: Math.min(90, view.north + h * m),
     };
     const req = ++municipalitiesRequest.current;
-    api.getMunicipalities(area, z)
+    api.getMunicipalities(area, z, uf ?? undefined)
       .then((r) => {
         if (!mounted.current || req !== municipalitiesRequest.current) return;
-        municipalitiesCache = { bbox: area, low, truncated: r.truncated, list: r.municipalities };
+        municipalitiesCache = { bbox: area, low, uf, truncated: r.truncated, list: r.municipalities };
         applyView(lastView.current ?? view, r.municipalities);
       })
       .catch(() => {
         if (mounted.current && req === municipalitiesRequest.current) applyView(view, []);
       });
-  }, [applyView]);
+  }, [applyView, loadStates]);
 
   const onBoundsChange = useCallback((view: MapBounds) => {
     clearTimeout(viewTimer.current);
@@ -531,11 +603,12 @@ export default function NeighborhoodsScreen() {
       return;
     }
     municipalitiesCache = null;
+    if (statesCache) loadStates(true);
     overviewLoaded.current.clear();
     wantedRef.current.forEach((r) => loadOverview(r, true));
     if (ownCity.current) loadOverview(ownCity.current, true);
     if (lastView.current) handleView(lastView.current);
-  }, [loadOverview, handleView]));
+  }, [loadOverview, handleView, loadStates]));
 
   const statsByCity = useMemo(() => {
     const out = new Map<CityId, Map<string, NeighborhoodSummary>>();
@@ -552,6 +625,10 @@ export default function NeighborhoodsScreen() {
     [metric, t],
   );
 
+  // Servidor sem a malha do IBGE (nenhum município no recorte; no zoom de
+  // país, nenhum estado): cai no comportamento antigo, só a cidade do usuário.
+  const noMesh = !municipalities.length && (zoom >= NEIGHBORHOOD_MAP_STATE_ZOOM || !states.length);
+
   // Áreas do mapa: bairros das cidades abertas (já com limites) + contorno
   // dos demais municípios. Mapa de calor: opacidade pela métrica, em raiz
   // quadrada (um lugar muito ativo não apaga os outros), normalizada à parte
@@ -562,8 +639,9 @@ export default function NeighborhoodsScreen() {
     // Abre a cidade com subdivisões em mãos — inclusive "pending" que já veio
     // com os distritos do IBGE (o servidor ainda procura bairros no OSM).
     const open = expanded.map((r) => cities[r.id]).filter((c): c is CityEntry => !!c && c.status !== 'unavailable' && c.list.length > 0);
-    // Servidor sem malha: a cidade do usuário segue visível mesmo fora do zoom de bairros.
-    if (!municipalities.length && ownEntry?.status === 'ready' && !open.includes(ownEntry)) open.push(ownEntry);
+    // Servidor sem malha: a cidade do usuário segue visível mesmo fora do zoom
+    // de bairros (no zoom de país, só se nem os estados vieram).
+    if (noMesh && ownEntry?.status === 'ready' && !open.includes(ownEntry)) open.push(ownEntry);
     const openIds = new Set(open.map((c) => c.id));
     const pendingIds = new Set(expanded.filter((r) => cities[r.id]?.status === 'pending' || !cities[r.id]).map((r) => r.id));
 
@@ -616,8 +694,31 @@ export default function NeighborhoodsScreen() {
         label: pendingIds.has(String(m.code)) ? t('neighborhoods.cityLoadingLabel') : value > 0 ? metricLabel(value) : undefined,
       });
     });
+
+    // Zoom de país: os estados — menos o aberto pelo toque, que aparece
+    // pelos municípios dele (acima).
+    if (zoom < NEIGHBORHOOD_MAP_STATE_ZOOM) {
+      const sts = states.filter((st) => st.uf !== focusedUf);
+      const sMax = Math.max(1, ...sts.map((st) => metricValue(st.stats, metric)));
+      sts.forEach((st) => {
+        const value = metricValue(st.stats, metric);
+        const id = stateAreaId(st.uf);
+        targets.set(id, { kind: 'state', state: st });
+        out.push({
+          id,
+          kind: 'state',
+          name: st.name,
+          polygons: st.polygons,
+          center: st.center,
+          bbox: st.bbox,
+          color: accent,
+          intensity: Math.sqrt(value / sMax),
+          label: value > 0 ? metricLabel(value) : undefined,
+        });
+      });
+    }
     return { areas: out, areaTargets: targets };
-  }, [expanded, cities, municipalities, ownEntry, statsByCity, metric, accent, metricLabel, t]);
+  }, [expanded, cities, municipalities, ownEntry, statsByCity, metric, accent, metricLabel, t, zoom, states, focusedUf, noMesh]);
 
   // Contorno evidente do lugar escolhido (no mapa, na lista ou na busca) até
   // o usuário escolher outra coisa: estado pelo contorno da UF, cidade pelo
@@ -626,6 +727,7 @@ export default function NeighborhoodsScreen() {
   const highlight = useMemo<MapHighlight | null>(() => {
     if (stateOutline) return { polygons: stateOutline.polygons, color: accent };
     if (selection?.kind === 'city') return { polygons: selection.municipality.polygons, color: accent };
+    if (selection?.kind === 'state') return { polygons: selection.state.polygons, color: accent };
     if (selection?.kind === 'neighborhood') {
       const b = cities[selection.cityId]?.list.find((x) => x.key === selection.key);
       return b ? { polygons: b.polygons, color: accent } : null;
@@ -643,7 +745,11 @@ export default function NeighborhoodsScreen() {
     router.push(`/(tabs)/map?place=${id}&mode=events` as any);
   };
   const seeEventsButton = (name: string) => highlight && (
-    <TouchableOpacity style={styles.seeEvents} activeOpacity={0.8} onPress={() => seeEventsIn(name)}>
+    <TouchableOpacity
+      style={[styles.seeEvents, !isWide && styles.seeEventsBelow]}
+      activeOpacity={0.8}
+      onPress={() => seeEventsIn(name)}
+    >
       <Ionicons name="calendar-outline" size={16} color={Colors.category.evento} />
       <Text style={styles.seeEventsText} numberOfLines={1}>{t('neighborhoods.seeEvents', { place: name })}</Text>
       <Ionicons name="chevron-forward" size={15} color={Colors.category.evento} />
@@ -673,11 +779,35 @@ export default function NeighborhoodsScreen() {
     if (fromList) scrollRef.current?.scrollTo({ y: 0, animated: true });
   }, []);
 
+  // Tocar num estado (zoom de país): enquadra ele e abre os municípios dele
+  // — mesmo esquema do município acima (ver stateFocusRef).
+  const focusState = useCallback((st: StateArea, fromList: boolean) => {
+    clearTimeout(viewTimer.current); // o próximo recorte é o fim do enquadramento
+    focusRef.current = null;
+    stateFocusRef.current = { uf: st.uf, bbox: st.bbox, minZoom: null };
+    stateRequest.current++;
+    setStateOutline(null);
+    const sel: Selection = { kind: 'state', state: st };
+    selectionRef.current = sel;
+    detailRequest.current++;
+    setDetail(null);
+    setDetailLoading(false);
+    setSelection(sel);
+    setSelectArea({ id: stateAreaId(st.uf), fit: true, nonce: ++selectNonce.current });
+    if (fromList) scrollRef.current?.scrollTo({ y: 0, animated: true });
+  }, []);
+
   // Resultado da busca: enquadra o lugar; cidade e subdivisão também abrem a
   // cidade em bairros/distritos (foco, como no toque) e já selecionam.
   const onPickPlace = useCallback((place: PlaceSearchResult) => {
     clearTimeout(viewTimer.current); // o próximo recorte é o fim do enquadramento
     pendingCityPick.current = null;
+    // Estado já em mãos: vira a seleção (card) e abre em municípios, como o toque.
+    const pickedState = place.kind === 'state' ? states.find((st) => st.uf === place.state) : undefined;
+    if (pickedState) {
+      focusState(pickedState, false);
+      return;
+    }
     const [w, so, e, n] = place.bbox;
     setFlyTo({ latitude: (so + n) / 2, longitude: (w + e) / 2, bbox: place.bbox, nonce: ++flyNonce.current });
     if (place.kind === 'state' || place.code == null) {
@@ -710,7 +840,7 @@ export default function NeighborhoodsScreen() {
     // Destaca já: se a área ainda não está no mapa, o destaque vale quando
     // os limites da cidade chegarem (o mapa reaplica a seleção em daquiSetAreas).
     setSelectArea({ id: neighborhoodAreaId(cityId, place.key), fit: false, nonce: ++selectNonce.current });
-  }, [openDetail]);
+  }, [openDetail, states, focusState]);
 
   const searchNear = useCallback((): [number, number] | undefined => {
     if (userCoords.current) return userCoords.current;
@@ -722,8 +852,9 @@ export default function NeighborhoodsScreen() {
     const target = areaTargets.get(id);
     if (!target) return;
     if (target.kind === 'city') focusMunicipality(target.municipality, false);
+    else if (target.kind === 'state') focusState(target.state, false);
     else selectNeighborhood(target, false);
-  }, [areaTargets, focusMunicipality, selectNeighborhood]);
+  }, [areaTargets, focusMunicipality, focusState, selectNeighborhood]);
 
   // Lista: bairros das cidades abertas; sem nenhuma aberta (zoom distante),
   // os municípios do recorte.
@@ -731,8 +862,8 @@ export default function NeighborhoodsScreen() {
     const open = expanded.filter((r) => overviews[r.id]).map((r) => r.id);
     if (open.length) return open;
     // Servidor sem a malha: a cidade do usuário, como antes.
-    return !municipalities.length && ownCityId && overviews[ownCityId] ? [ownCityId] : [];
-  }, [expanded, overviews, municipalities.length, ownCityId]);
+    return noMesh && ownCityId && overviews[ownCityId] ? [ownCityId] : [];
+  }, [expanded, overviews, noMesh, ownCityId]);
   const neighborhoodMode = rankingCities.length > 0;
   const q = foldText(query);
   const neighborhoodRanking = useMemo(() => {
@@ -747,6 +878,16 @@ export default function NeighborhoodsScreen() {
       .filter(({ n }) => !q || foldText(n.name).includes(q))
       .sort((a, b) => metricValue(b.n, metric) - metricValue(a.n, metric) || a.n.name.localeCompare(b.n.name));
   }, [rankingCities, overviews, q, metric]);
+  // Zoom de país sem estado aberto: a lista é de estados.
+  const stateMode = zoom < NEIGHBORHOOD_MAP_STATE_ZOOM && !focusedUf;
+  const stateRanking = useMemo(() => {
+    if (!stateMode) return [];
+    return states
+      .filter((st) => isActive(st.stats))
+      .filter((st) => !q || foldText(st.name).includes(q) || foldText(st.uf) === q)
+      .slice()
+      .sort((a, b) => metricValue(b.stats, metric) - metricValue(a.stats, metric) || a.name.localeCompare(b.name));
+  }, [stateMode, states, q, metric]);
   const cityRanking = useMemo(() => {
     if (neighborhoodMode) return [];
     return inView
@@ -757,7 +898,9 @@ export default function NeighborhoodsScreen() {
   }, [neighborhoodMode, inView, q, metric]);
   const rankingValues = neighborhoodMode
     ? neighborhoodRanking.map((r) => metricValue(r.n, metric))
-    : cityRanking.map((m) => metricValue(m.stats, metric));
+    : stateMode
+      ? stateRanking.map((st) => metricValue(st.stats, metric))
+      : cityRanking.map((m) => metricValue(m.stats, metric));
   const rankingMax = Math.max(1, ...rankingValues);
   const showCityInRow = rankingCities.length > 1;
 
@@ -766,6 +909,7 @@ export default function NeighborhoodsScreen() {
     ? detail?.stats ?? statsByCity.get(selectedNeighborhood.cityId)?.get(selectedNeighborhood.key)
     : undefined;
   const selectedCity = selection?.kind === 'city' ? selection.municipality : null;
+  const selectedState = selection?.kind === 'state' ? selection.state : null;
   const selectedCityEntry = selectedCity ? cities[String(selectedCity.code)] : undefined;
   const selectedCityStatus = selectedCity ? selectedCityEntry?.status ?? 'pending' : null;
   // Cidade sem bairros no OSM mostra os distritos do IBGE no lugar.
@@ -774,6 +918,65 @@ export default function NeighborhoodsScreen() {
     .find((b) => b.key === selectedNeighborhood.key)?.kind === 'district';
   const rankingIsDistricts = rankingCities.length > 0 && rankingCities.every(isDistrictCity);
   const selectedAreaId = selectionAreaId(selection);
+
+  // ── Tela cheia no celular ──────────────────────────────────────────
+  const placeSearch = usePlaceSearch(searchNear);
+  const placeSubtitle = usePlaceSubtitle();
+  // Lugar escolhido (no mapa, na lista ou na busca) com a tela cheia aberta:
+  // o painel sobe até a metade com os detalhes (estado derivado no render).
+  const [sheetSeenArea, setSheetSeenArea] = useState<string | null>(null);
+  if (fullscreen && selectedAreaId !== sheetSeenArea) {
+    setSheetSeenArea(selectedAreaId);
+    if (selectedAreaId) {
+      setSheetSearch(false);
+      setSheetDetent('half');
+    }
+  }
+  const viewCamera = () => {
+    const v = lastView.current;
+    return v ? { latitude: (v.south + v.north) / 2, longitude: (v.west + v.east) / 2, zoom: v.zoom ?? NEIGHBORHOOD_MAP_ZOOM } : null;
+  };
+  const openFullscreen = () => {
+    if (fs) return;
+    setCamera(viewCamera());
+    setFlyTo(null); // o mapa novo não deve repetir um voo antigo
+    setInlineSync(null);
+    setFsReady(false);
+    measureRect(inlineMapRef).then((origin) => setFs({ origin, closing: false }));
+    setSheetSearch(false);
+    // Abre limpo, só com a busca — mesmo com um lugar já escolhido (o bairro
+    // do usuário vem selecionado): os detalhes aparecem ao puxar o painel.
+    setSheetSeenArea(selectedAreaId);
+    setSheetDetent('collapsed');
+    getRecentList<PlaceSearchResult>(RECENT_PLACE_SEARCHES_KEY).then(setRecentPlaces);
+  };
+  const closeFullscreen = () => {
+    if (!fs || fs.closing) return;
+    const cam = viewCamera();
+    if (cam) setInlineSync({ latitude: cam.latitude, longitude: cam.longitude, zoom: cam.zoom, instant: true, nonce: ++flyNonce.current });
+    measureRect(inlineMapRef).then((origin) => setFs((f) => (f ? { origin: origin ?? f.origin, closing: true } : f)));
+  };
+  const onFsClosed = () => {
+    setFs(null);
+    setFlyTo(null);
+  };
+  const pageStyle = useAnimatedStyle(() => ({ transform: [{ scale: 1 - 0.05 * fsProgress.get() }] }));
+  const clearSelection = () => {
+    selectionRef.current = null;
+    detailRequest.current++;
+    stateRequest.current++;
+    setSelection(null);
+    setDetail(null);
+    setStateOutline(null);
+    setSelectArea({ id: null, nonce: ++selectNonce.current });
+  };
+  const pickFromSheet = (place: PlaceSearchResult) => {
+    placeSearch.settle(place);
+    pushRecent(RECENT_PLACE_SEARCHES_KEY, place, MAP_RECENT_SEARCHES_MAX, (a, b) => placeKey(a) === placeKey(b)).then(setRecentPlaces);
+    setSheetSearch(false);
+    onPickPlace(place);
+    setSheetDetent('half');
+  };
 
   // Aviso "Desenhando…" só pra cidade que ainda não tem NADA no mapa: a que
   // já veio com os distritos do IBGE (o servidor segue procurando bairros no
@@ -784,7 +987,9 @@ export default function NeighborhoodsScreen() {
     ? { city: selectedNeighborhood.city, state: selectedNeighborhood.state }
     : selectedCity
       ? { city: selectedCity.name, state: selectedCity.state }
-      : inView[0]
+      : selectedState
+        ? { city: selectedState.name, state: '' }
+        : inView[0]
         ? { city: inView[0].name, state: inView[0].state }
         : user?.city ? { city: user.city, state: user.state ?? '' } : null;
 
@@ -796,7 +1001,404 @@ export default function NeighborhoodsScreen() {
 
   const mapHeight = isWide ? 440 : 340;
 
+  // Cards do lugar escolhido e a lista — na página e, no celular em tela
+  // cheia, dentro do painel de baixo (MapFullscreen).
+  // Na tela cheia do celular os cards ficam integrados ao painel (sem caixa).
+  // `bare`: integrados ao painel da tela cheia (sem caixa própria).
+  const renderSelectionCards = (bare: boolean) => {
+    const cardStyle = bare ? styles.cardBare : styles.card;
+    return (
+    <>
+      {selectedState && (
+        <View style={cardStyle}>
+          <View style={styles.cardHeader}>
+            <View style={[styles.cardIcon, { backgroundColor: accent + '1F' }]}>
+              <Ionicons name="map" size={18} color={accent} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.cardTitle}>{selectedState.name}</Text>
+              <Text style={styles.cardSubtitleMuted}>{t('neighborhoods.stateKind')} - {selectedState.uf}</Text>
+            </View>
+            {isWide && seeEventsButton(selectedState.name)}
+          </View>
+          {/* Mobile: embaixo do nome — lado a lado, o título quebrava em duas linhas. */}
+          {!isWide && seeEventsButton(selectedState.name)}
+          <View style={styles.figures}>
+            <Figure
+              value={selectedState.stats.presentNow}
+              label={t('neighborhoods.statsState.presentNow', { count: selectedState.stats.presentNow })}
+              live
+            />
+            <View style={styles.figureRule} />
+            <Figure
+              value={selectedState.stats.postsTotal}
+              label={t('neighborhoods.stats.postsTotal', { count: selectedState.stats.postsTotal })}
+            />
+            <View style={styles.figureRule} />
+            <Figure
+              value={selectedState.stats.residents}
+              label={t('neighborhoods.stats.residents', { count: selectedState.stats.residents })}
+            />
+          </View>
+          <Text style={[styles.muted, styles.cardHint]}>{t('neighborhoods.stateHint')}</Text>
+        </View>
+      )}
+
+      {selectedCity && (
+        <View style={cardStyle}>
+          <View style={styles.cardHeader}>
+            <View style={[styles.cardIcon, { backgroundColor: accent + '1F' }]}>
+              <Ionicons name="business" size={18} color={accent} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.cardTitle}>{selectedCity.name}</Text>
+              <Text style={styles.cardSubtitleMuted}>{t('neighborhoods.cityKind')} - {selectedCity.state}</Text>
+            </View>
+            {isWide && seeEventsButton(selectedCity.name)}
+          </View>
+          {/* Mobile: embaixo do nome — lado a lado, o título quebrava em duas linhas. */}
+          {!isWide && seeEventsButton(selectedCity.name)}
+          <View style={styles.figures}>
+            <Figure
+              value={selectedCity.stats.presentNow}
+              label={t('neighborhoods.statsCity.presentNow', { count: selectedCity.stats.presentNow })}
+              live
+            />
+            <View style={styles.figureRule} />
+            <Figure
+              value={selectedCity.stats.postsTotal}
+              label={t('neighborhoods.stats.postsTotal', { count: selectedCity.stats.postsTotal })}
+            />
+            <View style={styles.figureRule} />
+            <Figure
+              value={selectedCity.stats.residents}
+              label={t('neighborhoods.stats.residents', { count: selectedCity.stats.residents })}
+            />
+          </View>
+          <Text style={[styles.muted, styles.cardHint]}>
+            {selectedCity && isDistrictCity(String(selectedCity.code))
+              ? t('neighborhoods.cityHintDistricts')
+              : selectedCityStatus === 'ready'
+              ? t('neighborhoods.cityHintReady')
+              : selectedCityStatus === 'unavailable'
+                ? t('neighborhoods.cityHintUnavailable')
+                : t('neighborhoods.cityHintPending')}
+          </Text>
+        </View>
+      )}
+
+      {selectedNeighborhood && (
+        <View style={cardStyle}>
+          {selectedStats ? (
+            <>
+              <View style={styles.cardHeader}>
+                <View style={[styles.cardIcon, { backgroundColor: accent + '1F' }]}>
+                  <Ionicons name="location" size={18} color={accent} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.cardTitle}>{selectedStats.name}</Text>
+                  {selectedNeighborhood.cityId === ownCityId && foldText(user?.neighborhood ?? '') === selectedStats.key ? (
+                    <Text style={styles.cardSubtitle}>{t('neighborhoods.yours')}</Text>
+                  ) : (
+                    <Text style={styles.cardSubtitleMuted}>
+                      {selectedIsDistrict ? `${t('neighborhoods.districtKind')} | ` : ''}
+                      {selectedNeighborhood.city}, {selectedNeighborhood.state}
+                    </Text>
+                  )}
+                </View>
+                {isWide && seeEventsButton(selectedStats.name)}
+              </View>
+              {/* Mobile: embaixo do nome — lado a lado, o título quebrava em duas linhas. */}
+              {!isWide && seeEventsButton(selectedStats.name)}
+
+              <View style={styles.figures}>
+                <Figure
+                  value={selectedStats.presentNow}
+                  label={t('neighborhoods.stats.presentNow', { count: selectedStats.presentNow })}
+                  live
+                />
+                <View style={styles.figureRule} />
+                <Figure
+                  value={selectedStats.postsTotal}
+                  label={t('neighborhoods.stats.postsTotal', { count: selectedStats.postsTotal })}
+                />
+                <View style={styles.figureRule} />
+                <Figure
+                  value={selectedStats.residents}
+                  label={t('neighborhoods.stats.residents', { count: selectedStats.residents })}
+                />
+              </View>
+
+              <View style={styles.section}>
+                <View style={styles.sectionHead}>
+                  <Text style={styles.sectionTitle}>{t('neighborhoods.agendaTitle')}</Text>
+                  {!!detail?.agenda.length && <Text style={styles.sectionHint}>{t('neighborhoods.agendaHint')}</Text>}
+                </View>
+                {detailLoading && !detail ? (
+                  <SkeletonGroup style={{ gap: 10 }}>
+                    <Skeleton height={52} radius={10} />
+                    <Skeleton height={52} radius={10} />
+                  </SkeletonGroup>
+                ) : detail && detail.stats.key === selectedNeighborhood.key ? (
+                  detail.agenda.length === 0 ? (
+                    <Text style={styles.muted}>{t('neighborhoods.noEvents')}</Text>
+                  ) : (
+                    <NeighborhoodAgenda events={detail.agenda} />
+                  )
+                ) : null}
+              </View>
+            </>
+          ) : (
+            <ListRowSkeleton count={2} />
+          )}
+        </View>
+      )}
+    </>
+    );
+  };
+
+  const rankingSection = (
+    <>
+      <View style={[styles.rankingHeader, !isWide && styles.rankingHeaderStacked]}>
+        <Text style={[styles.rankingTitle, !isWide && styles.rankingTitleStacked]}>
+          {stateMode
+            ? t('neighborhoods.stateRankingTitle')
+            : !neighborhoodMode
+            ? t('neighborhoods.cityRankingTitle')
+            : rankingIsDistricts ? t('neighborhoods.districtsRankingTitle') : t('neighborhoods.rankingTitle')}
+        </Text>
+        <View style={styles.searchBox}>
+          <Ionicons name="search" size={15} color={Colors.textTertiary} />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder={stateMode
+              ? t('neighborhoods.stateSearchPlaceholder')
+              : !neighborhoodMode
+              ? t('neighborhoods.citySearchPlaceholder')
+              : rankingIsDistricts ? t('neighborhoods.districtSearchPlaceholder') : t('neighborhoods.searchPlaceholder')}
+            placeholderTextColor={Colors.textTertiary}
+            style={styles.searchInput}
+          />
+        </View>
+      </View>
+
+      {neighborhoodMode ? (
+        neighborhoodRanking.length === 0 ? (
+          <Text style={[styles.muted, { textAlign: 'center', paddingVertical: 24 }]}>
+            {rankingIsDistricts ? t('neighborhoods.districtsEmpty') : t('neighborhoods.empty')}
+          </Text>
+        ) : (
+          <View style={styles.rankingList}>
+            {neighborhoodRanking.map(({ n, cityId, city, state }, i) => {
+              const value = metricValue(n, metric);
+              const active = selectedAreaId === neighborhoodAreaId(cityId, n.key);
+              return (
+                <RankRow
+                  key={`${cityId}|${n.key}`}
+                  position={i + 1}
+                  name={n.name}
+                  subtitle={showCityInRow ? city : undefined}
+                  hidden={!n.hasBoundary && cities[cityId]?.status === 'ready'}
+                  value={value}
+                  max={rankingMax}
+                  active={active}
+                  accent={accent}
+                  onPress={() => selectNeighborhood({ kind: 'neighborhood', cityId, key: n.key, name: n.name, city, state }, true)}
+                />
+              );
+            })}
+          </View>
+        )
+      ) : !initialCamera && !ownOverview ? (
+        <ListRowSkeleton count={6} />
+      ) : stateMode ? (
+        stateRanking.length === 0 ? (
+          <Text style={[styles.muted, { textAlign: 'center', paddingVertical: 24 }]}>{t('neighborhoods.stateEmpty')}</Text>
+        ) : (
+          <View style={styles.rankingList}>
+            {stateRanking.map((st, i) => (
+              <RankRow
+                key={st.uf}
+                position={i + 1}
+                name={st.name}
+                subtitle={st.uf}
+                value={metricValue(st.stats, metric)}
+                max={rankingMax}
+                active={selectedAreaId === stateAreaId(st.uf)}
+                accent={accent}
+                onPress={() => focusState(st, true)}
+              />
+            ))}
+          </View>
+        )
+      ) : cityRanking.length === 0 ? (
+        <Text style={[styles.muted, { textAlign: 'center', paddingVertical: 24 }]}>{t('neighborhoods.cityEmpty')}</Text>
+      ) : (
+        <View style={styles.rankingList}>
+          {cityRanking.map((m, i) => (
+            <RankRow
+              key={m.code}
+              position={i + 1}
+              name={m.name}
+              subtitle={m.state}
+              value={metricValue(m.stats, metric)}
+              max={rankingMax}
+              active={selectedAreaId === cityAreaId(m.code)}
+              accent={accent}
+              onPress={() => focusMunicipality(m, true)}
+            />
+          ))}
+        </View>
+      )}
+    </>
+  );
+
+  const metricSwitch = (
+    <GlassSegmented
+      value={metric}
+      onChange={setMetric}
+      radius={10}
+      accessibilityRole="radiogroup"
+      accessibilityLabel={t('neighborhoods.metric.label')}
+      trackStyle={styles.switch}
+      optionStyle={styles.switchOption}
+      thumbStyle={styles.switchThumb}
+      items={metricItems.map((item) => ({
+        key: item.key,
+        render: (active) => (
+          <>
+            <Ionicons name={METRIC_ICONS[item.key]} size={15} color={active ? metricColor[item.key] : Colors.textTertiary} />
+            <Text style={[styles.switchText, active && { color: metricColor[item.key] }]} numberOfLines={1}>
+              {item.label}
+            </Text>
+          </>
+        ),
+      }))}
+    />
+  );
+
+  // O mesmo mapa nas duas visões: o da tela cheia abre na câmera de onde o
+  // usuário estava (`camera`); o da página fica parado embaixo dela e só
+  // recebe o pulo do fechamento (`inlineSync`). No celular, toque duplo ou o
+  // botão do canto abrem a tela cheia, e nenhum dos dois tem os botões de
+  // zoom (a pinça faz isso).
+  const renderMap = (inFs: boolean) => initialCamera && (
+    <LeafletMap
+      center={inFs && camera ? camera : initialCamera}
+      zoom={inFs && camera ? camera.zoom : NEIGHBORHOOD_MAP_ZOOM}
+      mutedRoads
+      areas={areas}
+      selectedAreaId={selectedAreaId}
+      selectArea={selectArea}
+      onSelectArea={onSelectArea}
+      onBoundsChange={onBoundsChange}
+      onReady={inFs ? () => setFsReady(true) : undefined}
+      flyTo={inFs || !fullscreen ? flyTo : inlineSync}
+      highlight={highlight}
+      doubleTap={!isWide && !inFs}
+      onDoubleTap={openFullscreen}
+      hideControls={inFs || !isWide}
+      style={StyleSheet.absoluteFill}
+    />
+  );
+
+  let overlay: ReactNode = null;
+  if (fs && !isWide) {
+    const term = placeSearch.text.trim();
+    let content;
+    if (sheetSearch && term.length < NEIGHBORHOOD_SEARCH_MIN_CHARS) {
+      content = (
+        <>
+          <SheetSectionTitle
+            action={recentPlaces.length > 0 && (
+              <TouchableOpacity
+                onPress={() => {
+                  clearRecentList(RECENT_PLACE_SEARCHES_KEY);
+                  setRecentPlaces([]);
+                }}
+                hitSlop={8}
+              >
+                <Text style={styles.sheetLink}>{t('mapFullscreen.clearRecents')}</Text>
+              </TouchableOpacity>
+            )}
+          >
+            {t('mapFullscreen.recents')}
+          </SheetSectionTitle>
+          {recentPlaces.length === 0 ? (
+            <SheetEmpty>{t('mapFullscreen.noRecentPlaces')}</SheetEmpty>
+          ) : (
+            recentPlaces.map((p) => (
+              <SheetRow key={placeKey(p)} icon="time-outline" title={p.name} subtitle={placeSubtitle(p)} onPress={() => pickFromSheet(p)} />
+            ))
+          )}
+        </>
+      );
+    } else if (sheetSearch) {
+      content = !placeSearch.searched ? (
+        <ActivityIndicator style={styles.sheetSpinner} color={accent} />
+      ) : placeSearch.results.length === 0 ? (
+        <SheetEmpty>{t('neighborhoods.placeSearchEmpty')}</SheetEmpty>
+      ) : (
+        placeSearch.results.map((p) => (
+          <SheetRow key={placeKey(p)} icon={PLACE_KIND_ICONS[p.kind]} title={p.name} subtitle={placeSubtitle(p)} onPress={() => pickFromSheet(p)} />
+        ))
+      );
+    } else if (selection) {
+      content = (
+        <View style={styles.sheetDetail}>
+          <TouchableOpacity
+            style={styles.sheetClose}
+            onPress={() => {
+              clearSelection();
+              setSheetDetent('collapsed');
+            }}
+            hitSlop={8}
+            accessibilityLabel={t('mapFullscreen.closeDetail')}
+          >
+            <Ionicons name="close" size={18} color={Colors.textSecondary} />
+          </TouchableOpacity>
+          {renderSelectionCards(true)}
+        </View>
+      );
+    } else {
+      content = (
+        <View style={styles.sheetDetail}>
+          {metricSwitch}
+          {rankingSection}
+        </View>
+      );
+    }
+    overlay = (
+      <MapFullscreen
+        map={renderMap(true)}
+        onBack={closeFullscreen}
+        origin={fs.origin}
+        originRadius={16}
+        ready={fsReady}
+        closing={fs.closing}
+        onClosed={onFsClosed}
+        progress={fsProgress}
+        detent={sheetDetent}
+        onDetentChange={setSheetDetent}
+        restingDetent={selection ? 'half' : 'collapsed'}
+        query={placeSearch.text}
+        onChangeQuery={placeSearch.onChange}
+        onSubmitQuery={() => { if (placeSearch.results[0]) pickFromSheet(placeSearch.results[0]); }}
+        placeholder={t('neighborhoods.placeSearchPlaceholder')}
+        searchActive={sheetSearch}
+        onSearchActiveChange={setSheetSearch}
+      >
+        {content}
+      </MapFullscreen>
+    );
+  }
+
   return (
+    <View style={styles.flex}>
+    <Reanimated.View style={[styles.flex, pageStyle]}>
+    {/* Coberta pela tela cheia, a página fica parada: ver components/Frozen. */}
+    <Frozen frozen={!!fs && !fs.closing}>
     <FeedLayout showMobileMenu={false} hideRightSidebar>
       <View style={styles.header}>
         <TouchableOpacity style={styles.iconBtn} onPress={() => goBack('/')}>
@@ -814,43 +1416,11 @@ export default function NeighborhoodsScreen() {
 
       <ScrollView ref={scrollRef} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {initialCamera && <PlaceSearch near={searchNear} onPick={onPickPlace} />}
-        <GlassSegmented
-          value={metric}
-          onChange={setMetric}
-          radius={10}
-          accessibilityRole="radiogroup"
-          accessibilityLabel={t('neighborhoods.metric.label')}
-          trackStyle={styles.switch}
-          optionStyle={styles.switchOption}
-          thumbStyle={styles.switchThumb}
-          items={metricItems.map((item) => ({
-            key: item.key,
-            render: (active) => (
-              <>
-                <Ionicons name={METRIC_ICONS[item.key]} size={15} color={active ? metricColor[item.key] : Colors.textTertiary} />
-                <Text style={[styles.switchText, active && { color: metricColor[item.key] }]} numberOfLines={1}>
-                  {item.label}
-                </Text>
-              </>
-            ),
-          }))}
-        />
+        {metricSwitch}
 
-        <View style={[styles.mapWrap, { height: mapHeight }]}>
+        <View ref={inlineMapRef} style={[styles.mapWrap, { height: mapHeight }]}>
           {initialCamera ? (
-            <LeafletMap
-              center={initialCamera}
-              zoom={NEIGHBORHOOD_MAP_ZOOM}
-              mutedRoads
-              areas={areas}
-              selectedAreaId={selectedAreaId}
-              selectArea={selectArea}
-              onSelectArea={onSelectArea}
-              onBoundsChange={onBoundsChange}
-              flyTo={flyTo}
-              highlight={highlight}
-              style={StyleSheet.absoluteFill}
-            />
+            renderMap(false)
           ) : (
             <View style={styles.mapPlaceholder}>
               <Ionicons
@@ -866,12 +1436,7 @@ export default function NeighborhoodsScreen() {
               </Text>
             </View>
           )}
-          {initialCamera && zoom < NEIGHBORHOOD_MAP_MIN_ZOOM ? (
-            <View style={styles.mapNotice} pointerEvents="none">
-              <Ionicons name="add-circle-outline" size={14} color={Colors.textSecondary} />
-              <Text style={styles.mapNoticeText} numberOfLines={1}>{t('neighborhoods.zoomInHint')}</Text>
-            </View>
-          ) : initialCamera && pendingCity ? (
+          {initialCamera && pendingCity ? (
             // `key`: cada cidade começa a própria barra do zero.
             <CityLoadingNotice key={pendingCity.id} city={pendingCity.city} color={accent} />
           ) : null}
@@ -886,185 +1451,24 @@ export default function NeighborhoodsScreen() {
               <Text style={styles.legendText}>{t('neighborhoods.legendMore')}</Text>
             </View>
           )}
+          {/* Celular: tela cheia no canto dos antigos botões de zoom. */}
+          {initialCamera && !isWide && (
+            <TouchableOpacity style={styles.mapCornerBtn} onPress={openFullscreen} accessibilityLabel={t('mapFullscreen.enter')}>
+              <Ionicons name="expand-outline" size={18} color={Colors.text} />
+            </TouchableOpacity>
+          )}
         </View>
 
-        {selectedCity && (
-          <View style={styles.card}>
-            <View style={styles.cardHeader}>
-              <View style={[styles.cardIcon, { backgroundColor: accent + '1F' }]}>
-                <Ionicons name="business" size={18} color={accent} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.cardTitle}>{selectedCity.name}</Text>
-                <Text style={styles.cardSubtitleMuted}>{t('neighborhoods.cityKind')} - {selectedCity.state}</Text>
-              </View>
-              {seeEventsButton(selectedCity.name)}
-            </View>
-            <View style={styles.figures}>
-              <Figure
-                value={selectedCity.stats.presentNow}
-                label={t('neighborhoods.statsCity.presentNow', { count: selectedCity.stats.presentNow })}
-                live
-              />
-              <View style={styles.figureRule} />
-              <Figure
-                value={selectedCity.stats.postsTotal}
-                label={t('neighborhoods.stats.postsTotal', { count: selectedCity.stats.postsTotal })}
-              />
-              <View style={styles.figureRule} />
-              <Figure
-                value={selectedCity.stats.residents}
-                label={t('neighborhoods.stats.residents', { count: selectedCity.stats.residents })}
-              />
-            </View>
-            <Text style={[styles.muted, styles.cardHint]}>
-              {selectedCity && isDistrictCity(String(selectedCity.code))
-                ? t('neighborhoods.cityHintDistricts')
-                : selectedCityStatus === 'ready'
-                ? t('neighborhoods.cityHintReady')
-                : selectedCityStatus === 'unavailable'
-                  ? t('neighborhoods.cityHintUnavailable')
-                  : t('neighborhoods.cityHintPending')}
-            </Text>
-          </View>
-        )}
+        {renderSelectionCards(false)}
 
-        {selectedNeighborhood && (
-          <View style={styles.card}>
-            {selectedStats ? (
-              <>
-                <View style={styles.cardHeader}>
-                  <View style={[styles.cardIcon, { backgroundColor: accent + '1F' }]}>
-                    <Ionicons name="location" size={18} color={accent} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.cardTitle}>{selectedStats.name}</Text>
-                    {selectedNeighborhood.cityId === ownCityId && foldText(user?.neighborhood ?? '') === selectedStats.key ? (
-                      <Text style={styles.cardSubtitle}>{t('neighborhoods.yours')}</Text>
-                    ) : (
-                      <Text style={styles.cardSubtitleMuted}>
-                        {selectedIsDistrict ? `${t('neighborhoods.districtKind')} | ` : ''}
-                        {selectedNeighborhood.city}, {selectedNeighborhood.state}
-                      </Text>
-                    )}
-                  </View>
-                  {seeEventsButton(selectedStats.name)}
-                </View>
-
-                <View style={styles.figures}>
-                  <Figure
-                    value={selectedStats.presentNow}
-                    label={t('neighborhoods.stats.presentNow', { count: selectedStats.presentNow })}
-                    live
-                  />
-                  <View style={styles.figureRule} />
-                  <Figure
-                    value={selectedStats.postsTotal}
-                    label={t('neighborhoods.stats.postsTotal', { count: selectedStats.postsTotal })}
-                  />
-                  <View style={styles.figureRule} />
-                  <Figure
-                    value={selectedStats.residents}
-                    label={t('neighborhoods.stats.residents', { count: selectedStats.residents })}
-                  />
-                </View>
-
-                <View style={styles.section}>
-                  <View style={styles.sectionHead}>
-                    <Text style={styles.sectionTitle}>{t('neighborhoods.agendaTitle')}</Text>
-                    {!!detail?.agenda.length && <Text style={styles.sectionHint}>{t('neighborhoods.agendaHint')}</Text>}
-                  </View>
-                  {detailLoading && !detail ? (
-                    <SkeletonGroup style={{ gap: 10 }}>
-                      <Skeleton height={52} radius={10} />
-                      <Skeleton height={52} radius={10} />
-                    </SkeletonGroup>
-                  ) : detail && detail.stats.key === selectedNeighborhood.key ? (
-                    detail.agenda.length === 0 ? (
-                      <Text style={styles.muted}>{t('neighborhoods.noEvents')}</Text>
-                    ) : (
-                      <NeighborhoodAgenda events={detail.agenda} />
-                    )
-                  ) : null}
-                </View>
-              </>
-            ) : (
-              <ListRowSkeleton count={2} />
-            )}
-          </View>
-        )}
-
-        <View style={styles.rankingHeader}>
-          <Text style={styles.rankingTitle}>
-            {!neighborhoodMode
-              ? t('neighborhoods.cityRankingTitle')
-              : rankingIsDistricts ? t('neighborhoods.districtsRankingTitle') : t('neighborhoods.rankingTitle')}
-          </Text>
-          <View style={styles.searchBox}>
-            <Ionicons name="search" size={15} color={Colors.textTertiary} />
-            <TextInput
-              value={query}
-              onChangeText={setQuery}
-              placeholder={!neighborhoodMode
-                ? t('neighborhoods.citySearchPlaceholder')
-                : rankingIsDistricts ? t('neighborhoods.districtSearchPlaceholder') : t('neighborhoods.searchPlaceholder')}
-              placeholderTextColor={Colors.textTertiary}
-              style={styles.searchInput}
-            />
-          </View>
-        </View>
-
-        {neighborhoodMode ? (
-          neighborhoodRanking.length === 0 ? (
-            <Text style={[styles.muted, { textAlign: 'center', paddingVertical: 24 }]}>
-              {rankingIsDistricts ? t('neighborhoods.districtsEmpty') : t('neighborhoods.empty')}
-            </Text>
-          ) : (
-            <View style={styles.rankingList}>
-              {neighborhoodRanking.map(({ n, cityId, city, state }, i) => {
-                const value = metricValue(n, metric);
-                const active = selectedAreaId === neighborhoodAreaId(cityId, n.key);
-                return (
-                  <RankRow
-                    key={`${cityId}|${n.key}`}
-                    position={i + 1}
-                    name={n.name}
-                    subtitle={showCityInRow ? city : undefined}
-                    hidden={!n.hasBoundary && cities[cityId]?.status === 'ready'}
-                    value={value}
-                    max={rankingMax}
-                    active={active}
-                    accent={accent}
-                    onPress={() => selectNeighborhood({ kind: 'neighborhood', cityId, key: n.key, name: n.name, city, state }, true)}
-                  />
-                );
-              })}
-            </View>
-          )
-        ) : !initialCamera && !ownOverview ? (
-          <ListRowSkeleton count={6} />
-        ) : cityRanking.length === 0 ? (
-          <Text style={[styles.muted, { textAlign: 'center', paddingVertical: 24 }]}>{t('neighborhoods.cityEmpty')}</Text>
-        ) : (
-          <View style={styles.rankingList}>
-            {cityRanking.map((m, i) => (
-              <RankRow
-                key={m.code}
-                position={i + 1}
-                name={m.name}
-                subtitle={m.state}
-                value={metricValue(m.stats, metric)}
-                max={rankingMax}
-                active={selectedAreaId === cityAreaId(m.code)}
-                accent={accent}
-                onPress={() => focusMunicipality(m, true)}
-              />
-            ))}
-          </View>
-        )}
+        {rankingSection}
         <Text style={styles.footnote}>{t('neighborhoods.footnote')}</Text>
       </ScrollView>
     </FeedLayout>
+    </Frozen>
+    </Reanimated.View>
+    {overlay}
+    </View>
   );
 }
 
@@ -1162,6 +1566,20 @@ function Figure({ value, label, live }: { value: number; label: string; live?: b
 }
 
 const makeStyles = (Colors: Palette) => StyleSheet.create({
+  // Painel da tela cheia no celular (MapFullscreen).
+  sheetLink: { fontSize: 13, fontWeight: '700', color: Colors.primary },
+  sheetSpinner: { marginVertical: 24 },
+  sheetDetail: { gap: 12, paddingTop: 6 },
+  sheetClose: {
+    alignSelf: 'flex-end',
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.text + '10',
+    marginBottom: -4,
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1199,6 +1617,21 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   switchThumb: { backgroundColor: Colors.background, borderRadius: 8, ...Colors.shadow.sm },
   switchText: { fontSize: 13, fontWeight: '700', color: Colors.textTertiary },
 
+  flex: { flex: 1 },
+  mapCornerBtn: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    ...Colors.shadow.md,
+  },
   mapWrap: {
     borderRadius: 16,
     overflow: 'hidden',
@@ -1249,6 +1682,7 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   legendBar: { flexDirection: 'row', gap: 2 },
   legendStep: { width: 14, height: 8, borderRadius: 2 },
 
+  cardBare: { gap: 12 },
   card: {
     backgroundColor: Colors.surface,
     borderRadius: 16,
@@ -1263,7 +1697,7 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   cardTitle: { fontSize: 20, fontWeight: '800', color: Colors.text, letterSpacing: -0.3 },
   cardSubtitle: { fontSize: 12, fontWeight: '600', color: Colors.primaryDark, marginTop: 1 },
   cardSubtitleMuted: { fontSize: 12, fontWeight: '600', color: Colors.textTertiary, marginTop: 1 },
-  // No cabeçalho do card, à direita do nome (mesma altura).
+  // Desktop: no cabeçalho do card, à direita do nome (mesma altura).
   seeEvents: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1277,6 +1711,7 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     borderColor: Colors.category.evento + '33',
     maxWidth: '55%',
   },
+  seeEventsBelow: { maxWidth: '100%', alignSelf: 'flex-start' },
   seeEventsText: { fontSize: 13.5, fontWeight: '700', color: Colors.category.evento, flexShrink: 1 },
   cardHint: { borderTopWidth: 1, borderTopColor: Colors.borderLight, paddingTop: 10 },
   figures: {
@@ -1296,6 +1731,10 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   sectionHint: { fontSize: 12, color: Colors.textTertiary },
   muted: { fontSize: 13, color: Colors.textTertiary },
   rankingHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 4 },
+  // Mobile: título em cima e busca embaixo, na largura toda — lado a lado o
+  // título quebrava em duas linhas.
+  rankingHeaderStacked: { flexDirection: 'column', alignItems: 'stretch', flexWrap: 'nowrap' },
+  rankingTitleStacked: { flex: 0 },
   rankingTitle: { fontSize: 16, fontWeight: '800', color: Colors.text, flex: 1, minWidth: 120 },
   searchBox: {
     flexDirection: 'row',

@@ -1216,6 +1216,17 @@ export interface PlaceSearchResult {
   cityBbox: [number, number, number, number] | null;
 }
 
+// Estado inteiro (malha do IBGE) — o que o painel de bairros desenha no zoom
+// de país, no lugar dos municípios. `stats` soma os municípios da UF.
+export interface StateArea {
+  uf: string;
+  name: string;
+  polygons: number[][][][];
+  center: [number, number];
+  bbox: [number, number, number, number];
+  stats: MunicipalityArea['stats'];
+}
+
 export interface MunicipalitiesView {
   municipalities: MunicipalityArea[]; // mais perto do centro do recorte primeiro
   truncated: boolean;
@@ -1945,11 +1956,36 @@ export const api = {
     return request(`/neighborhoods/states/${encodeURIComponent(uf)}`);
   },
 
+  // As 27 UFs com contorno e estatísticas somadas (zoom de país do painel
+  // de bairros) — todas de uma vez, o app guarda.
+  async getStates(): Promise<StateArea[]> {
+    const r = await request<{
+      states: (Omit<StateArea, 'stats'> & { stats: Omit<BackendNeighborhoodSummary, 'name' | 'key' | 'has_boundary' | 'kind'> })[];
+    }>('/neighborhoods/states');
+    return r.states.map((st) => ({
+      uf: st.uf,
+      name: st.name,
+      polygons: st.polygons,
+      center: st.center,
+      bbox: st.bbox,
+      stats: {
+        residents: st.stats.residents,
+        presentNow: st.stats.present_now,
+        postsTotal: st.stats.posts_total,
+        postsRecent: st.stats.posts_recent,
+        eventsTotal: st.stats.events_total,
+        eventsActive: st.stats.events_active,
+      },
+    }));
+  },
+
   // Municípios que cruzam o recorte do mapa (só o banco do servidor, sem
-  // provedor externo). `zoom` escolhe a resolução dos contornos.
+  // provedor externo).
+  // `zoom` escolhe a resolução dos contornos; `state` restringe a uma UF.
   async getMunicipalities(
     bounds: { south: number; north: number; west: number; east: number },
     zoom: number,
+    state?: string,
   ): Promise<MunicipalitiesView> {
     const params = new URLSearchParams({
       min_lat: String(bounds.south),
@@ -1958,6 +1994,7 @@ export const api = {
       max_lng: String(bounds.east),
       zoom: String(zoom),
     });
+    if (state) params.set('state', state);
     const r = await request<{
       truncated: boolean;
       municipalities: (Omit<MunicipalityArea, 'stats'> & { stats: Omit<BackendNeighborhoodSummary, 'name' | 'key' | 'has_boundary' | 'kind'> })[];

@@ -13,6 +13,7 @@ from app.schemas.neighborhood import (
     NeighborhoodsOverview,
     PlaceSearchResult,
     StateOutline,
+    StatesView,
 )
 from app.services import neighborhood
 
@@ -56,10 +57,12 @@ def get_municipalities(
     max_lat: float = Query(..., ge=-90, le=90),
     max_lng: float = Query(..., ge=-180, le=180),
     zoom: float = Query(..., ge=0, le=24),
+    # Só os de uma UF (estado tocado no zoom de país, ver app/neighborhoods).
+    state: str | None = Query(None, min_length=2, max_length=2),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> MunicipalitiesView:
-    return neighborhood.get_municipalities(db, min_lng, min_lat, max_lng, max_lat, zoom)
+    return neighborhood.get_municipalities(db, min_lng, min_lat, max_lng, max_lat, zoom, state)
 
 
 def search(
@@ -71,6 +74,13 @@ def search(
 ) -> list[PlaceSearchResult]:
     near = (near_lng, near_lat) if near_lat is not None and near_lng is not None else None
     return neighborhood.search_places(db, q, near)
+
+
+def get_states(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> StatesView:
+    return neighborhood.get_states(db)
 
 
 def get_state_outline(

@@ -76,3 +76,7 @@ def replace_osm(db: Session, municipality_id: int, rows: list[dict]) -> None:
 
 def get_state(db: Session, uf: str) -> State | None:
     return db.get(State, uf.upper())
+
+
+def all_states(db: Session) -> list[State]:
+    return db.query(State).order_by(State.uf).all()

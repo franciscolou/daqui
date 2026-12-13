@@ -38,6 +38,7 @@ from sqlalchemy.orm import Session
 from app.core import geocoding
 from app.core.config import (
     MUNICIPALITIES_DETAIL_ZOOM,
+    MUNICIPALITIES_MAX_PER_STATE,
     MUNICIPALITIES_MAX_PER_VIEW,
     NEIGHBORHOOD_AGENDA_CANDIDATES,
     NEIGHBORHOOD_AGENDA_HORIZON_DAYS,
@@ -59,7 +60,7 @@ from app.core.config import (
     NEIGHBORHOOD_SEARCH_MIN_CHARS,
 )
 from app.core.geocoding.types import STATE_UF
-from app.core.geometry import polygons_area, polygons_contain
+from app.core.geometry import label_point, polygons_area, polygons_contain
 from app.core.text import fold
 from app.daos import district as district_dao
 from app.daos import geo_cache as geo_cache_dao
@@ -85,7 +86,9 @@ from app.schemas.neighborhood import (
     NeighborhoodsOverview,
     NeighborhoodStats,
     PlaceSearchResult,
+    StateArea,
     StateOutline,
+    StatesView,
 )
 from app.schemas.post import EventTypeRef
 
@@ -372,7 +375,7 @@ def get_boundaries(
 
 
 def get_municipalities(
-    db: Session, west: float, south: float, east: float, north: float, zoom: float
+    db: Session, west: float, south: float, east: float, north: float, zoom: float, state: str | None = None
 ) -> MunicipalitiesView:
     """Contornos dos municípios no recorte + estatísticas de cada um — tudo do
     nosso banco (malha do IBGE importada), nenhuma consulta externa."""
@@ -380,7 +383,8 @@ def get_municipalities(
         raise HTTPException(status_code=400, detail="Recorte inválido.")
     low = zoom < MUNICIPALITIES_DETAIL_ZOOM
     muns, truncated = municipality_dao.in_bbox(
-        db, west, south, east, north, limit=MUNICIPALITIES_MAX_PER_VIEW, low_detail=low
+        db, west, south, east, north, limit=MUNICIPALITIES_MAX_PER_STATE if state else MUNICIPALITIES_MAX_PER_VIEW,
+        low_detail=low, state=state,
     )
     now = datetime.now(timezone.utc)
     stats = neighborhood_dao.stats_by_city(
@@ -632,6 +636,40 @@ def search_places(db: Session, q: str, near: tuple[float, float] | None) -> list
 
     results.sort(key=lambda x: x[0])
     return [r for _, r in results[:NEIGHBORHOOD_SEARCH_LIMIT]]
+
+
+# UF → ponto do rótulo (a malha não muda em tempo de execução).
+_state_labels: dict[str, list[float]] = {}
+
+
+def get_states(db: Session) -> StatesView:
+    """As 27 UFs com contorno e estatísticas somadas — o que o painel de
+    bairros desenha no zoom de país, no lugar dos municípios. Só o nosso banco;
+    todas de uma vez (~270KB de JSON, ~80KB com gzip) — o app guarda."""
+    states = place_name_dao.all_states(db)
+    now = datetime.now(timezone.utc)
+    by_city = neighborhood_dao.stats_by_city(
+        db,
+        {s.uf for s in states},
+        recent_since=now - timedelta(days=NEIGHBORHOOD_RECENT_POSTS_DAYS),
+        present_since=now - timedelta(minutes=NEIGHBORHOOD_PRESENCE_WINDOW_MINUTES),
+        today=date.today(),
+    ) if states else {}
+    totals: dict[str, dict[str, int]] = {}
+    for (uf, _city), counts in by_city.items():
+        acc = totals.setdefault(uf, dict.fromkeys(counts, 0))
+        for k, v in counts.items():
+            acc[k] += v
+    out = []
+    for st in states:
+        if st.uf not in _state_labels:
+            _state_labels[st.uf] = label_point(st.polygons)
+        out.append(StateArea(
+            uf=st.uf, name=st.name, polygons=st.polygons, center=_state_labels[st.uf],
+            bbox=[st.min_lng, st.min_lat, st.max_lng, st.max_lat],
+            stats=MunicipalityStats(**totals.get(st.uf, {})),
+        ))
+    return StatesView(states=out)
 
 
 def get_state_outline(db: Session, uf: str) -> StateOutline:

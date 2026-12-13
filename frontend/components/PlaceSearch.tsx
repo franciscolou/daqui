@@ -7,8 +7,9 @@ import { api, PlaceKind, PlaceSearchResult } from '../lib/api';
 import { GlassBackdrop, glassSurface } from '../lib/glass';
 import { useT } from '../lib/i18n';
 import { useTheme, useThemedStyles } from '../lib/theme';
+import { ROUND_ICON_HIT } from '../lib/iconHit';
 
-const KIND_ICONS: Record<PlaceKind, keyof typeof Ionicons.glyphMap> = {
+export const PLACE_KIND_ICONS: Record<PlaceKind, keyof typeof Ionicons.glyphMap> = {
   state: 'flag-outline',
   city: 'business-outline',
   neighborhood: 'location-outline',
@@ -23,14 +24,10 @@ interface PlaceSearchProps {
   onPick: (place: PlaceSearchResult) => void;
 }
 
-// Busca do painel de bairros: estados, cidades e tudo do nível de bairro
-// (bairros, distritos, subdistritos), em qualquer lugar do país — só o banco
-// do servidor (GET /neighborhoods/search), nenhum provedor externo. Escolher
-// um resultado entrega o lugar pra tela, que enquadra/seleciona no mapa.
-export default function PlaceSearch({ near, onPick }: PlaceSearchProps) {
-  const Colors = useTheme();
-  const styles = useThemedStyles(makeStyles);
-  const { t } = useT();
+// Estado da busca de lugares (texto, debounce, resultados) — usado pela caixa
+// com dropdown abaixo e pelo painel do mapa em tela cheia no celular
+// (app/neighborhoods), que mostra os resultados dentro dele.
+export function usePlaceSearch(near?: () => [number, number] | undefined) {
   const [text, setText] = useState('');
   const [results, setResults] = useState<PlaceSearchResult[]>([]);
   const [open, setOpen] = useState(false);
@@ -66,12 +63,12 @@ export default function PlaceSearch({ near, onPick }: PlaceSearchProps) {
     }, SEARCH_DEBOUNCE_MS);
   };
 
-  const pick = (place: PlaceSearchResult) => {
+  // Escolheu um resultado: o texto vira o nome dele e a lista fecha.
+  const settle = (place: PlaceSearchResult) => {
     seq.current++;
     clearTimeout(timer.current);
     setText(place.name);
     setOpen(false);
-    onPick(place);
   };
 
   const clear = () => {
@@ -83,11 +80,34 @@ export default function PlaceSearch({ near, onPick }: PlaceSearchProps) {
     setOpen(false);
   };
 
-  const subtitle = (p: PlaceSearchResult) => {
+  return { text, onChange, results, searched, open, setOpen, settle, clear };
+}
+
+// "Bairro · Rio de Janeiro, RJ" — tipo do lugar e onde fica.
+export function usePlaceSubtitle() {
+  const { t } = useT();
+  return (p: PlaceSearchResult) => {
     const kind = t(`neighborhoods.placeKind.${p.kind}`);
     if (p.kind === 'state') return kind;
     if (p.kind === 'city') return `${kind} · ${p.state}`;
     return `${kind} · ${p.city}, ${p.state}`;
+  };
+}
+
+// Busca do painel de bairros: estados, cidades e tudo do nível de bairro
+// (bairros, distritos, subdistritos), em qualquer lugar do país — só o banco
+// do servidor (GET /neighborhoods/search), nenhum provedor externo. Escolher
+// um resultado entrega o lugar pra tela, que enquadra/seleciona no mapa.
+export default function PlaceSearch({ near, onPick }: PlaceSearchProps) {
+  const Colors = useTheme();
+  const styles = useThemedStyles(makeStyles);
+  const { t } = useT();
+  const { text, onChange, results, searched, open, setOpen, settle, clear } = usePlaceSearch(near);
+  const subtitle = usePlaceSubtitle();
+
+  const pick = (place: PlaceSearchResult) => {
+    settle(place);
+    onPick(place);
   };
 
   return (
@@ -107,7 +127,7 @@ export default function PlaceSearch({ near, onPick }: PlaceSearchProps) {
           accessibilityLabel={t('neighborhoods.placeSearchPlaceholder')}
         />
         {!!text && (
-          <TouchableOpacity onPress={clear} hitSlop={8} accessibilityLabel={t('neighborhoods.placeSearchClear')}>
+          <TouchableOpacity style={ROUND_ICON_HIT} onPress={clear} hitSlop={8} accessibilityLabel={t('neighborhoods.placeSearchClear')}>
             <Ionicons name="close-circle" size={17} color={Colors.textTertiary} />
           </TouchableOpacity>
         )}
@@ -130,7 +150,7 @@ export default function PlaceSearch({ near, onPick }: PlaceSearchProps) {
                 onPress={() => pick(p)}
               >
                 <View style={styles.rowIcon}>
-                  <Ionicons name={KIND_ICONS[p.kind]} size={15} color={Colors.primaryDark} />
+                  <Ionicons name={PLACE_KIND_ICONS[p.kind]} size={15} color={Colors.primaryDark} />
                 </View>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={styles.rowName} numberOfLines={1}>{p.name}</Text>

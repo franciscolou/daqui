@@ -294,10 +294,12 @@ export const NEIGHBORHOOD_MAP_ZOOM = 12;
 // bairros dele, seja qual for o zoom em que ele couber.
 export const NEIGHBORHOOD_MAP_CITY_ZOOM = 10.5;
 export const NEIGHBORHOOD_MAP_MAX_CITIES = 4;
-// Abaixo disto (país inteiro) não desenha nem os municípios.
-export const NEIGHBORHOOD_MAP_MIN_ZOOM = 5.5;
-// Município aberto pelo toque continua em bairros até o usuário afastar
-// mais que isto (níveis de zoom) do enquadramento dele.
+// Abaixo disto (país/região) os municípios se juntam nos estados — mesma
+// ideia de bairros → cidades: tocar num estado enquadra ele e abre os
+// municípios dele, seja qual for o zoom em que ele couber.
+export const NEIGHBORHOOD_MAP_STATE_ZOOM = 6;
+// Município (ou estado) aberto pelo toque continua aberto até o usuário
+// afastar mais que isto (níveis de zoom) do enquadramento dele.
 export const NEIGHBORHOOD_MAP_FOCUS_ZOOM_OUT = 1;
 // Espelho de MUNICIPALITIES_DETAIL_ZOOM (backend/app/core/config.py): a
 // partir deste zoom os contornos dos municípios vêm mais detalhados.

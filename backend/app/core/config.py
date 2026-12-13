@@ -215,6 +215,9 @@ NEIGHBORHOOD_SEARCH_CANDIDATES = 300
 # Municípios (malha do IBGE, models/municipality.py) devolvidos por recorte do
 # mapa — os mais perto do centro primeiro. Só a nossa tabela, sem provedor.
 MUNICIPALITIES_MAX_PER_VIEW = 700
+# Estado aberto em municípios (`?state=`, zoom de país): todos os da UF — MG,
+# a maior, tem 853.
+MUNICIPALITIES_MAX_PER_STATE = 900
 # A partir deste zoom os contornos vêm na qualidade "intermediária" do IBGE
 # (~100 pontos por município); abaixo, na "mínima" (~25) — é o zoom de estado.
 MUNICIPALITIES_DETAIL_ZOOM = 8.5
