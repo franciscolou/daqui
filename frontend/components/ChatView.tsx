@@ -17,7 +17,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Animated, {
   useSharedValue, useAnimatedStyle, withTiming, withSpring, withDelay, withRepeat, withSequence, Easing,
 } from 'react-native-reanimated';
@@ -50,6 +50,9 @@ import { useT } from '../lib/i18n';
 import { Ad, adsApi } from '../lib/adsApi';
 import { isDesktopBrowser } from '../lib/platform';
 import { ChatSkeleton } from './Skeleton';
+import { profilePath } from '../lib/routes';
+import { foldText } from '../lib/text';
+import { ROUND_ICON_HIT } from '../lib/iconHit';
 
 const MAX_MESSAGE_MEDIA = 10;
 
@@ -178,7 +181,7 @@ function MessageBubble({
           ) : (
             <TouchableOpacity
               style={styles.senderAvatarBtn}
-              onPress={() => router.push(`/user/${msg.sender.username}` as any)}
+              onPress={() => router.push(profilePath(msg.sender.username) as any)}
             >
               <Image source={{ uri: msg.sender.avatar }} style={styles.senderAvatar} />
             </TouchableOpacity>
@@ -857,6 +860,41 @@ export default function ChatView({
     return () => clearTimeout(t);
   }, [highlightId]);
 
+  // ── Busca na conversa (lupa no cabeçalho) ──────────────────────────
+  // A conversa inteira já está carregada (getThread/getGroupThread), então
+  // a busca é local: sem acento nem caixa, mais recente primeiro. A seta pra
+  // cima anda pras mais antigas (que ficam pra cima na conversa).
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchPos, setSearchPos] = useState(0);
+  const deferredSearch = useDeferredValue(searchQuery);
+  const searchHits = useMemo(() => {
+    const term = foldText(deferredSearch.trim());
+    if (!searchOpen || !term) return [] as string[];
+    const ids: string[] = [];
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m.content && foldText(m.content).includes(term)) ids.push(m.id);
+    }
+    return ids;
+  }, [messages, deferredSearch, searchOpen]);
+  const hitPos = Math.min(searchPos, Math.max(0, searchHits.length - 1));
+  const currentHit = searchHits[hitPos] ?? null;
+  useEffect(() => {
+    if (!currentHit) return;
+    const index = data.findIndex((it) => it.type === 'msg' && it.msg.id === currentHit);
+    if (index >= 0) listRef.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true });
+    // Só ao trocar de resultado — mensagem nova chegando não rola a lista.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentHit]);
+  const closeSearch = () => {
+    setSearchOpen(false);
+    setSearchQuery('');
+    setSearchPos(0);
+  };
+  const searchOlder = () => setSearchPos((p) => Math.min(p + 1, Math.max(0, searchHits.length - 1)));
+  const searchNewer = () => setSearchPos((p) => Math.max(p - 1, 0));
+
   // Abre as configurações da conversa/grupo (inclui "Notificações" — ver
   // NotificationMuteRow) em vez de ir direto pro perfil do destinatário.
   const openInfo = () => {
@@ -876,7 +914,57 @@ export default function ChatView({
 
   return (
     <View style={styles.flex}>
-      {/* Cabeçalho da conversa */}
+      {/* Cabeçalho da conversa (com a busca aberta, vira a barra de busca) */}
+      {searchOpen ? (
+        <View style={styles.header}>
+          <TouchableOpacity style={styles.backBtn} onPress={closeSearch} accessibilityLabel={t('messages.chat.searchClose')}>
+            <Ionicons name="arrow-back" size={22} color={Colors.text} />
+          </TouchableOpacity>
+          <View style={styles.searchBox}>
+            <Ionicons name="search-outline" size={16} color={Colors.textTertiary} />
+            <TextInput
+              style={styles.searchInput}
+              value={searchQuery}
+              onChangeText={(v) => {
+                setSearchQuery(v);
+                setSearchPos(0);
+              }}
+              placeholder={t('messages.chat.searchPlaceholder')}
+              placeholderTextColor={Colors.textTertiary}
+              autoFocus
+              returnKeyType="search"
+              submitBehavior="submit"
+              onSubmitEditing={searchOlder}
+              onKeyPress={(e) => {
+                if ((e.nativeEvent as { key?: string }).key === 'Escape') closeSearch();
+              }}
+            />
+            {!!searchQuery.trim() && (
+              <Text style={styles.searchCount}>
+                {searchHits.length
+                  ? t('messages.chat.searchCount', { current: hitPos + 1, total: searchHits.length })
+                  : t('messages.chat.searchNone')}
+              </Text>
+            )}
+          </View>
+          <TouchableOpacity
+            style={styles.backBtn}
+            onPress={searchOlder}
+            disabled={hitPos >= searchHits.length - 1}
+            accessibilityLabel={t('messages.chat.searchOlder')}
+          >
+            <Ionicons name="chevron-up" size={20} color={hitPos >= searchHits.length - 1 ? Colors.textTertiary : Colors.text} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.backBtn}
+            onPress={searchNewer}
+            disabled={hitPos <= 0}
+            accessibilityLabel={t('messages.chat.searchNewer')}
+          >
+            <Ionicons name="chevron-down" size={20} color={hitPos <= 0 ? Colors.textTertiary : Colors.text} />
+          </TouchableOpacity>
+        </View>
+      ) : (
       <View style={styles.header}>
         {onBack && (
           <TouchableOpacity style={styles.backBtn} onPress={onBack}>
@@ -907,10 +995,14 @@ export default function ChatView({
         </TouchableOpacity>
         {/* Configurações da conversa/grupo (inclui "Notificações") — mesmo
             destino de tocar no nome/avatar acima, só que sempre visível. */}
+        <TouchableOpacity style={styles.backBtn} onPress={() => setSearchOpen(true)} accessibilityLabel={t('messages.chat.search')}>
+          <Ionicons name="search-outline" size={21} color={Colors.text} />
+        </TouchableOpacity>
         <TouchableOpacity style={styles.backBtn} onPress={openInfo}>
           <Ionicons name="information-circle-outline" size={24} color={Colors.text} />
         </TouchableOpacity>
       </View>
+      )}
 
       {loading ? (
         <ChatSkeleton />
@@ -961,7 +1053,7 @@ export default function ChatView({
                   mine={!!me && item.msg.sender.id === me.id}
                   showSender={kind === 'group' && !(!!me && item.msg.sender.id === me.id)}
                   continued={kind === 'group' && item.continued}
-                  highlighted={item.msg.id === highlightId}
+                  highlighted={item.msg.id === highlightId || item.msg.id === currentHit}
                   animateIn={enteringIds.has(item.msg.id)}
                   linkMentions={kind === 'group'}
                   onReply={setReplyingTo}
@@ -997,7 +1089,7 @@ export default function ChatView({
                   {replyingTo.content || t('messages.chat.sharedPost')}
                 </Text>
               </View>
-              <TouchableOpacity onPress={() => setReplyingTo(null)} hitSlop={8}>
+              <TouchableOpacity style={ROUND_ICON_HIT} onPress={() => setReplyingTo(null)} hitSlop={8}>
                 <Ionicons name="close" size={18} color={Colors.textTertiary} />
               </TouchableOpacity>
             </View>
@@ -1186,6 +1278,19 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   headerAvatarGroup: { backgroundColor: Colors.primaryLight, alignItems: 'center', justifyContent: 'center' },
   headerName: { fontSize: 15, fontWeight: '700', color: Colors.text },
   headerSub: { fontSize: 12, color: Colors.primary, fontWeight: '600', marginTop: 1 },
+  searchBox: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 40,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: Colors.background,
+  },
+  searchInput: { flex: 1, minWidth: 0, fontSize: 15, color: Colors.text, paddingVertical: 0 },
+  searchCount: { fontSize: 12, fontWeight: '600', color: Colors.textTertiary },
   // Sem gap/padding horizontal: cada linha de mensagem cobre a largura toda
   // e metade do espaço até as vizinhas (bubbleRow), pra o duplo toque no
   // fundo da conversa, na altura de uma mensagem, responder a ela.

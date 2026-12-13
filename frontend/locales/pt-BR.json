@@ -333,6 +333,13 @@
     "group": "Grupo",
     "conversation": "Conversa",
     "chat": {
+      "search": "Buscar na conversa",
+      "searchPlaceholder": "Buscar na conversa",
+      "searchClose": "Fechar busca",
+      "searchCount": "{{current}} de {{total}}",
+      "searchNone": "Nada encontrado",
+      "searchOlder": "Resultado anterior",
+      "searchNewer": "Próximo resultado",
       "status": {
         "sending": "Enviando",
         "sent": "Enviada",
