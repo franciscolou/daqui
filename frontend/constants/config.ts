@@ -172,6 +172,16 @@ export const MIN_PIN_SCALE = 0.45;
 // Acima desse número de pins colididos, o cluster vira símbolo de pilha em
 // vez de leque (ver leafletHtml.ts).
 export const STACK_THRESHOLD = 6;
+// Agrupamento dos pins em círculos com contagem (ver leafletHtml.ts::clusterize,
+// supercluster — o algoritmo do cluster nativo do MapLibre): pins a menos de
+// RADIUS px (em tiles de 512) viram um círculo, até o zoom MAX_ZOOM (acima
+// dele, só pins). O agrupamento só é refeito quando a carga de pins termina.
+export const MAP_CLUSTER_RADIUS_PX = 60;
+export const MAP_CLUSTER_MAX_ZOOM = 13;
+// Pin (ou pilha/círculo) que acabou de chegar surge crescendo de
+// MAP_PIN_APPEAR_FROM_SCALE do tamanho, com fade, nesse tempo (ms).
+export const MAP_PIN_APPEAR_MS = 220;
+export const MAP_PIN_APPEAR_FROM_SCALE = 0.4;
 
 // ── Mapa: busca, filtros e tela cheia (ver app/(tabs)/map.tsx) ────────
 // Altura do mapa na visão normal (o resto da tela é busca + resultados).
@@ -186,6 +196,22 @@ export const MAP_FOCUS_ZOOM = 17;
 export const MAP_PLACE_FIT_ASSUMED_SIZE = { width: 600, height: 360 };
 // Quantas buscas recentes de tipo de evento ficam guardadas no filtro.
 export const MAP_RECENT_TYPE_SEARCHES_MAX = 6;
+// Tela cheia do mapa no celular (toque duplo no mapa — components/MapFullscreen,
+// usada na aba Mapa e no painel de bairros): painel de baixo em vidro com três
+// alturas — só a busca, metade da tela, e quase o topo (sobra esta faixa de
+// mapa acima, além da barra de status). Buscas recentes guardadas: até o máximo.
+export const MAP_SHEET_TOP_GAP = 14;
+export const MAP_SHEET_HALF_RATIO = 0.5;
+export const MAP_RECENT_SEARCHES_MAX = 8;
+// Transição pra tela cheia (components/MapExpandTransition): o mapa voa do
+// cartão da página até a tela cheia (abrir/fechar); só começa quando o mapa
+// novo carregou, mas nunca espera mais que o teto.
+export const MAP_EXPAND_OPEN_MS = 520;
+export const MAP_EXPAND_CLOSE_MS = 380;
+export const MAP_EXPAND_READY_TIMEOUT_MS = 1200;
+// Fade do mapa novo dentro da janela que já está crescendo (ele desenha
+// durante a expansão; até lá a janela mostra o fundo do mapa).
+export const MAP_EXPAND_MAP_FADE_MS = 180;
 // Itens da lista "nesta área" abaixo do mapa (os pins não têm esse teto).
 export const MAP_LIST_LIMIT = 40;
 // Altura de uma linha compacta da lista do mapa — ponto de partida da

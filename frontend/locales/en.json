@@ -1719,10 +1719,11 @@
     "scope": {
       "label": "List range",
       "all": "Everything",
-      "viewport": "In map view"
+      "viewport": "Map view"
     },
     "placeChip": "Events in {{place}}",
-    "placeChipClear": "Clear highlight"
+    "placeChipClear": "Clear highlight",
+    "pinsLoading": "Loading posts…"
   },
   "rightSidebar": {
     "noLocation": "No location",
@@ -1845,5 +1846,18 @@
     "settingsTitle": "Blocked users",
     "settingsDesc": "People you block can't see your content or message you.",
     "settingsEmpty": "You haven't blocked anyone."
+  },
+  "mapFullscreen": {
+    "enter": "Open full screen",
+    "back": "Exit full screen",
+    "toggleSheet": "Open or collapse the panel",
+    "clear": "Clear search",
+    "recents": "Recent",
+    "clearRecents": "Clear",
+    "noRecentSearches": "Your recent searches show up here.",
+    "noRecentPlaces": "Places you search for show up here.",
+    "searchPosts": "Search the map",
+    "searchEvents": "Search events",
+    "closeDetail": "Close"
   }
 }

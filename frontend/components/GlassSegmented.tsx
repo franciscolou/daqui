@@ -9,7 +9,7 @@
 // (a pílula do ativo). `radius` é o raio do polegar (o mesmo da opção) e
 // `inset` o padding vertical do trilho (o polegar ocupa a altura da opção).
 
-import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ReactNode, startTransition, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Animated, Platform, StyleProp, StyleSheet, TouchableOpacity, View, ViewStyle } from 'react-native';
 import { Palette } from '../constants/Colors';
 import { LIQUID_SLIDER_SPRING_DAMPING, LIQUID_SLIDER_SPRING_STIFFNESS } from '../constants/config';
@@ -48,16 +48,31 @@ export function GlassSegmented<K extends string>({
   accessibilityLabel?: string;
 }) {
   const styles = useThemedStyles(makeStyles);
-  const index = Math.max(0, items.findIndex((i) => i.key === value));
+  // O polegar anda na hora (estado local, render barato) e a troca de quem
+  // usa vai como transição: a tela por trás (ex.: o mapa, que re-renderiza a
+  // lista toda) pode demorar sem segurar a animação nem o toque.
+  const [pending, setPending] = useState<K | null>(null);
+  const [seenValue, setSeenValue] = useState(value);
+  if (seenValue !== value) {
+    setSeenValue(value);
+    setPending(null);
+  }
+  const shown = pending ?? value;
+  const index = Math.max(0, items.findIndex((i) => i.key === shown));
+  const select = (key: K) => {
+    if (key === shown) return;
+    setPending(key);
+    startTransition(() => onChange(key));
+  };
   const itemRole = accessibilityRole === 'tablist' ? 'tab' : 'radio';
 
   const trackRef = useRef<View>(null);
   const thumbRef = useRef<View>(null);
   const lensRef = useRef<View>(null);
   const optionRefs = useRef<(View | null)[]>([]);
-  const latest = useRef({ items, onChange, index });
+  const latest = useRef({ items, select, index });
   useLayoutEffect(() => {
-    latest.current = { items, onChange, index };
+    latest.current = { items, select, index };
   });
   const engine = useRef<ReturnType<typeof attachLiquidSlider> | null>(null);
 
@@ -83,7 +98,7 @@ export function GlassSegmented<K extends string>({
       liftGrowY: 6,
       onSelect: (i) => {
         const item = latest.current.items[i];
-        if (item) latest.current.onChange(item.key);
+        if (item) latest.current.select(item.key);
       },
     });
     engine.current = eng;
@@ -140,7 +155,7 @@ export function GlassSegmented<K extends string>({
               optionRefs.current[i] = el;
             }}
             style={[optionStyle, styles.option, { borderRadius: radius }]}
-            onPress={() => onChange(item.key)}
+            onPress={() => select(item.key)}
             onLayout={
               web
                 ? undefined

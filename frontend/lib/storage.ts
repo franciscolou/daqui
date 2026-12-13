@@ -105,3 +105,29 @@ export async function getRecentEventTypeSearches(): Promise<string[]> {
 export async function saveRecentEventTypeSearches(list: string[]): Promise<void> {
   await setItem(RECENT_EVENT_TYPE_SEARCHES_KEY, JSON.stringify(list));
 }
+
+// Buscas recentes da tela cheia do mapa no celular (components/MapFullscreen):
+// termos da aba Mapa e lugares escolhidos no painel de bairros — mais recente
+// primeiro, sem duplicatas (`sameAs` decide o que é "o mesmo"), até `max`.
+export async function getRecentList<T>(key: string): Promise<T[]> {
+  try {
+    const raw = await getItem(key);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function pushRecent<T>(key: string, item: T, max: number, sameAs: (a: T, b: T) => boolean): Promise<T[]> {
+  const next = [item, ...(await getRecentList<T>(key)).filter((x) => !sameAs(x, item))].slice(0, max);
+  await setItem(key, JSON.stringify(next));
+  return next;
+}
+
+export async function clearRecentList(key: string): Promise<void> {
+  await removeItem(key);
+}
+
+export const RECENT_MAP_SEARCHES_KEY = 'daqui.map.recentSearches';
+export const RECENT_PLACE_SEARCHES_KEY = 'daqui.neighborhoods.recentPlaces';

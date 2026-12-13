@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { StyleProp, ViewStyle } from 'react-native';
+import { StyleProp, ViewStyle, useWindowDimensions } from 'react-native';
+import { DESKTOP_BREAKPOINT } from '../constants/config';
 import { WebView } from 'react-native-webview';
 import { useThemeMode } from '../lib/theme';
 import {
@@ -37,6 +38,13 @@ export interface LeafletMapProps extends LeafletHtmlOptions {
   onSelectArea?: (id: string) => void;
   // Destaca uma área (e, com `fit`, enquadra ela) sem recriar o mapa.
   selectArea?: MapSelectArea | null;
+  // Toque duplo fora de pin (só com a opção `doubleTap`).
+  onDoubleTap?: () => void;
+  // Primeira vez que o mapa termina de desenhar (estilo + tiles).
+  onReady?: () => void;
+  // Páginas de pins ainda chegando: os círculos com contagem só se refazem
+  // quando vira false (ver leafletHtml.ts::clusterize).
+  pinsLoading?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -51,6 +59,9 @@ export default function LeafletMap({
   orbiting,
   onSelectArea,
   selectArea,
+  onDoubleTap,
+  onReady,
+  pinsLoading,
   style,
   ...options
 }: LeafletMapProps) {
@@ -61,7 +72,10 @@ export default function LeafletMap({
   // As opções abaixo são enumeradas de propósito: mudanças nos pins usam a
   // ponte JS e não podem recriar o WebView (isso perderia pan e zoom).
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const html = useMemo(() => buildLeafletHtml({ ...options, appearance }), [
+  // Celular: sem os botões de zoom (+/−) em mapa nenhum — a pinça faz isso.
+  const { width } = useWindowDimensions();
+  const hideControls = options.hideControls ?? width < DESKTOP_BREAKPOINT;
+  const html = useMemo(() => buildLeafletHtml({ ...options, appearance, hideControls }), [
     options.center.latitude,
     options.center.longitude,
     options.zoom,
@@ -75,6 +89,12 @@ export default function LeafletMap({
     options.pitch,
     options.bearing,
     options.orbit,
+    options.doubleTap,
+    options.tapSelects,
+    hideControls,
+    options.stillPins,
+    // Cena: objeto novo a cada render recriaria o mapa — compara pelo conteúdo.
+    JSON.stringify(options.scene ?? null),
   ]);
 
   // Tema claro/escuro: trocado dentro do mapa (daquiSetAppearance em
@@ -97,17 +117,20 @@ export default function LeafletMap({
   // (bounding box novo, ver (tabs)/map.tsx); recarregar a página a cada vez
   // resetaria a posição em que o usuário deixou o mapa. Pula a primeira
   // chamada: o load inicial já usa `options.markers` (embutido no `html`).
-  const isFirstMarkers = useRef(true);
+  // Compara por referência e só então pelo conteúdo: serializar centenas de
+  // pins a cada render da tela pesava (e a tela re-renderiza bastante).
+  const sentMarkers = useRef(options.markers);
+  const sentMarkersJson = useRef<string | null>(null);
+  const markers = options.markers;
   useEffect(() => {
-    if (isFirstMarkers.current) {
-      isFirstMarkers.current = false;
-      return;
-    }
-    webviewRef.current?.injectJavaScript(
-      `window.daquiSetMarkers && window.daquiSetMarkers(${JSON.stringify(options.markers ?? [])}); true;`,
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [JSON.stringify(options.markers)]);
+    if (markers === sentMarkers.current) return;
+    sentMarkersJson.current ??= JSON.stringify(sentMarkers.current ?? []);
+    sentMarkers.current = markers;
+    const json = JSON.stringify(markers ?? []);
+    if (json === sentMarkersJson.current) return;
+    sentMarkersJson.current = json;
+    webviewRef.current?.injectJavaScript(`window.daquiSetMarkers && window.daquiSetMarkers(${json}); true;`);
+  }, [markers]);
 
   useEffect(() => {
     if (!flyTo) return;
@@ -148,6 +171,12 @@ export default function LeafletMap({
     );
   }, [selectArea]);
 
+  useEffect(() => {
+    webviewRef.current?.injectJavaScript(
+      `window.daquiSetPinsLoading && window.daquiSetPinsLoading(${pinsLoading ? 'true' : 'false'}); true;`,
+    );
+  }, [pinsLoading]);
+
   const wasOrbiting = useRef(false);
   useEffect(() => {
     if (wasOrbiting.current && !orbiting) {
@@ -164,11 +193,18 @@ export default function LeafletMap({
       source={{ html }}
       style={style}
       scrollEnabled={false}
+      // Android: o mapa fica dentro do ScrollView da tela, que roubava o
+      // arrasto vertical (rolava a página em vez de mover o mapa). Com isto o
+      // WebView pede pro pai não interceptar o toque (RNCWebView.onTouchEvent
+      // → requestDisallowInterceptTouchEvent). Mapa estático deixa a página rolar.
+      nestedScrollEnabled={options.interactive !== false}
       onMessage={(event) => {
         try {
           const data = JSON.parse(event.nativeEvent.data);
           if (data?.type !== MAP_MESSAGE_TYPE) return;
-          if (data.areaId) onSelectArea?.(String(data.areaId));
+          if (data.ready) onReady?.();
+          else if (data.doubleTap) onDoubleTap?.();
+          else if (data.areaId) onSelectArea?.(String(data.areaId));
           else if (data.camera) onCameraChange?.(data.camera);
           else if (data.bounds) onBoundsChange?.(data.bounds);
           else if (data.stackIds) onSelectStack?.(data.stackIds.map(String));

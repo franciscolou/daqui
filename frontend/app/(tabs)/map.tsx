@@ -9,11 +9,10 @@ import {
   Platform,
   useWindowDimensions,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Palette } from '../../constants/Colors';
 import {
   CATEGORY_LIFESPAN_DAYS,
@@ -31,13 +30,18 @@ import {
   SEARCH_DEBOUNCE_MS,
   MAP_NEIGHBORHOOD_CACHE_PRECISION,
   MAP_NEIGHBORHOOD_RESOLVE_DELAY_MS,
+  MAP_PINS_FETCH_SETTLE_MS,
+  MAP_PINS_LOADING_NOTICE_DELAY_MS,
+  MAP_RECENT_SEARCHES_MAX,
+  MAP_SHEET_HALF_RATIO,
 } from '../../constants/config';
 import { MAP_CATEGORIES, Post, PostCategory } from '../../data/mock';
 import { api, EventTypeOption, MapPostsQuery, NeighborhoodStats } from '../../lib/api';
 import { adsApi, Ad } from '../../lib/adsApi';
-import { getMapPinsInBounds } from '../../lib/mapPinsCache';
+import { Frozen } from '../../components/Frozen';
+import { getMapPinsInBounds, lastMapPins, peekMapPins } from '../../lib/mapPinsCache';
 import { getMapPlaceFocus, MapPlaceFocus } from '../../lib/mapPlaceFocus';
-import { getOrCreateAdViewerId } from '../../lib/storage';
+import { clearRecentList, getOrCreateAdViewerId, getRecentList, pushRecent, RECENT_MAP_SEARCHES_KEY } from '../../lib/storage';
 import { useAuth } from '../../lib/auth';
 import { formatEventDay, formatEventTimeRange, nextEventDate } from '../../lib/events';
 import { haversineMeters } from '../../lib/location';
@@ -49,6 +53,9 @@ import { GlassSwitch } from '../../components/GlassSwitch';
 import LeafletMap from '../../components/LeafletMap';
 import FeedLayout from '../../components/FeedLayout';
 import MobileMenu from '../../components/MobileMenu';
+import MapFullscreen, { SheetDetent, SheetEmpty, SheetRow, SheetSectionTitle } from '../../components/MapFullscreen';
+import { ExpandReveal, MapExpandTransition, measureRect, Rect } from '../../components/MapExpandTransition';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { MapBounds, MapFlyTo, MapMarker } from '../../components/leafletHtml';
 import {
   MapListScope,
@@ -61,6 +68,8 @@ import {
 import { EventTypeFilter, MapCategoryFilter } from '../../components/MapFilters';
 import { ExpandInPlace, MapPlaceDetail, MapResultRow, postPinColor } from '../../components/MapResults';
 import { Collapsible, FadeSwap } from '../../components/SmoothPresence';
+import { postPath } from '../../lib/routes';
+import { ROUND_ICON_HIT } from '../../lib/iconHit';
 
 // Fallback quando o usuário não tem localização própria (sem "meu bairro" e
 // sem GPS resolvido) — o mapa não exige isso pra abrir. Centro aproximado de
@@ -105,7 +114,7 @@ export default function MapScreen() {
   // `place` + `mode=events`: "Ver eventos em X" do painel de bairros — o
   // lugar (com o contorno) vem por lib/mapPlaceFocus.ts, a rota só traz o id.
   const params = useLocalSearchParams<{ focus?: string; lat?: string; lng?: string; place?: string; mode?: string }>();
-  const { width } = useWindowDimensions();
+  const { width, height: windowHeight } = useWindowDimensions();
   const isWide = width >= WIDE;
   // Bloco de evento do balão do pin (local, dia, horário, tipos) — mesmas
   // informações e ícones do EventPlaceCard/EventSchedule do post, montadas
@@ -179,14 +188,33 @@ export default function MapScreen() {
   }, [focusCoords, userCoords, params.place]);
 
   const [bounds, setBounds] = useState<MapBounds | null>(null);
-  const handleBoundsChange = useCallback((b: MapBounds) => setBounds(b), []);
+  // Recorte novo re-renderiza a tela toda (pins, lista, subtítulo): vai como
+  // transição (o React solta a thread entre pedaços, sem travar animação nem
+  // toque) e, enquanto a tela cheia abre ou fecha, espera o fim dela
+  // (`flushBounds`) — senão o mapa novo, ao carregar, disparava esse render
+  // bem no meio da animação.
+  const transitioning = useRef(false);
+  const pendingBounds = useRef<MapBounds | null>(null);
+  const handleBoundsChange = useCallback((b: MapBounds) => {
+    if (transitioning.current) {
+      pendingBounds.current = b;
+      return;
+    }
+    startTransition(() => setBounds(b));
+  }, []);
+  const flushBounds = useCallback(() => {
+    transitioning.current = false;
+    const b = pendingBounds.current;
+    pendingBounds.current = null;
+    if (b) startTransition(() => setBounds(b));
+  }, []);
   const [flyTo, setFlyTo] = useState<MapFlyTo | null>(null);
   const flySeq = useRef(0);
   // `orbit`: tela cheia — chega inclinado e gira devagar enquanto o post
   // segue selecionado (ver leafletHtml.ts::startOrbit).
-  const flyToPost = useCallback((p: Post, orbit = false) => {
+  const flyToPost = useCallback((p: Post, orbit = false, bottomInset = 0) => {
     if (p.latitude == null || p.longitude == null) return;
-    setFlyTo({ latitude: p.latitude, longitude: p.longitude, id: p.id, zoom: MAP_FOCUS_ZOOM, orbit, nonce: ++flySeq.current });
+    setFlyTo({ latitude: p.latitude, longitude: p.longitude, id: p.id, zoom: MAP_FOCUS_ZOOM, orbit, bottomInset, nonce: ++flySeq.current });
   }, []);
 
   // ── Modo, busca e filtros ──────────────────────────────────────────
@@ -248,22 +276,87 @@ export default function MapScreen() {
   const filterCount = mode === 'events' ? typeFilter.length : hiddenCategories.length;
 
   // ── Pins (recorte visível) ─────────────────────────────────────────
-  const [posts, setPosts] = useState<Post[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Pins: tudo que já veio da área com folga (estável entre pans — ver
+  // lib/mapPinsCache.ts); a lista "No recorte do mapa" é só a parte visível.
+  // Recorte já em cache sai direto dele, aqui no render (sem esperar nada);
+  // fora dele valem os últimos pins entregues (`lastMapPins`: páginas chegando,
+  // ou o recorte anterior enquanto o novo espera a vez de ir à rede).
+  const pinsQuery = useMemo(
+    () => ({ ...filterQuery, query: debouncedQuery, matchCategories }),
+    [filterQuery, debouncedQuery, matchCategories],
+  );
+  const pinsArea = useMemo(
+    () => (bounds ? { minLat: bounds.south, maxLat: bounds.north, minLng: bounds.west, maxLng: bounds.east } : null),
+    [bounds],
+  );
+  // Contadores que só existem pra reler o cache: página nova chegou /
+  // busca terminou.
+  const [pagesSeen, setPagesSeen] = useState(0);
+  const [fetchDone, setFetchDone] = useState(0);
+  const cachedPins = useMemo(
+    () => (pinsArea && !nothingSelected && fetchDone >= 0 ? peekMapPins(pinsQuery, pinsArea) : null),
+    [pinsArea, pinsQuery, nothingSelected, fetchDone],
+  );
+  const pinPosts = useMemo(
+    () => (nothingSelected ? [] : (cachedPins?.loaded ?? (pagesSeen >= 0 ? lastMapPins(pinsQuery) : null) ?? [])),
+    [cachedPins, pinsQuery, pagesSeen, nothingSelected],
+  );
+  const posts = useMemo(
+    () =>
+      cachedPins?.visible ??
+      (pinsArea
+        ? pinPosts.filter(
+            (p) =>
+              p.latitude != null &&
+              p.longitude != null &&
+              p.latitude >= pinsArea.minLat &&
+              p.latitude <= pinsArea.maxLat &&
+              p.longitude >= pinsArea.minLng &&
+              p.longitude <= pinsArea.maxLng,
+          )
+        : []),
+    [cachedPins, pinPosts, pinsArea],
+  );
+  // Véu com spinner só na primeira carga (nada em mãos ainda).
+  const loading = !nothingSelected && !pinPosts.length && fetchDone === 0;
+  // Recorte novo indo à rede depois da primeira carga: aviso discreto no
+  // mapa, e só se demorar.
+  const [pinsRefreshing, setPinsRefreshing] = useState(false);
+  // Páginas desta área ainda chegando: o mapa segura os círculos com
+  // contagem até o fim (refaz uma vez só, com o número final).
+  const [pinsFetching, setPinsFetching] = useState(false);
   const boundsSeq = useRef(0);
+  const needsFetch = !!pinsArea && !nothingSelected && !cachedPins;
   useEffect(() => {
-    if (!bounds) return;
-    if (nothingSelected) return;
+    if (!needsFetch || !pinsArea) return;
     const seq = ++boundsSeq.current;
-    // Pans dentro da área já buscada saem do cache (lib/mapPinsCache.ts).
-    getMapPinsInBounds(
-      { ...filterQuery, query: debouncedQuery, matchCategories },
-      { minLat: bounds.south, maxLat: bounds.north, minLng: bounds.west, maxLng: bounds.east },
-    )
-      .then((r) => { if (seq === boundsSeq.current) setPosts(r); })
-      .catch(() => {})
-      .finally(() => { if (seq === boundsSeq.current) setLoading(false); });
-  }, [bounds, filterQuery, debouncedQuery, matchCategories, nothingSelected]);
+    const stale = () => seq !== boundsSeq.current;
+    const keep = () => { if (!stale()) startTransition(() => setPagesSeen((n) => n + 1)); };
+    // Recorte novo: só vai à rede se o mapa ficar parado nele (um arrasto ou
+    // uma sequência de roladas passa por vários recortes — cada novo cancela
+    // este timer). Vem em páginas, e cada uma já aparece no mapa.
+    let notice: ReturnType<typeof setTimeout> | undefined;
+    const settle = setTimeout(() => {
+      notice = setTimeout(() => setPinsRefreshing(true), MAP_PINS_LOADING_NOTICE_DELAY_MS);
+      setPinsFetching(true);
+      getMapPinsInBounds(pinsQuery, pinsArea, { onPage: keep, stale })
+        .then(keep)
+        .catch(() => {})
+        .finally(() => {
+          clearTimeout(notice);
+          if (!stale()) {
+            setPinsRefreshing(false);
+            setPinsFetching(false);
+            startTransition(() => setFetchDone((n) => n + 1));
+          }
+        });
+    }, MAP_PINS_FETCH_SETTLE_MS);
+    return () => {
+      clearTimeout(settle);
+      clearTimeout(notice);
+      setPinsRefreshing(false);
+    };
+  }, [needsFetch, pinsArea, pinsQuery]);
 
   // ── Lista global ("Tudo"): posts com local em qualquer lugar (com ou sem
   // termo), ordenados pela distância ao centro do mapa NO MOMENTO da busca
@@ -288,7 +381,7 @@ export default function MapScreen() {
     let cancelled = false;
     api
       .getMapPosts({ ...filterQuery, query: debouncedQuery, matchCategories, near })
-      .then((r) => { if (!cancelled) setSearchState({ key: searchKey, posts: r }); })
+      .then((r) => { if (!cancelled) startTransition(() => setSearchState({ key: searchKey, posts: r })); })
       .catch(() => { if (!cancelled) setSearchState({ key: searchKey, posts: [] }); });
     return () => {
       cancelled = true;
@@ -366,6 +459,14 @@ export default function MapScreen() {
     );
   }, [adCandidates, bounds]);
 
+  // Pins de anúncio: todos os que têm local, não só os do recorte (impressão
+  // continua contada pelo recorte, acima) — senão o conjunto de pins mudaria a
+  // cada pan e o mapa re-mandaria todos.
+  const adPins = useMemo(
+    () => adCandidates.filter((a) => a.latitude != null && a.longitude != null),
+    [adCandidates],
+  );
+
   // Impressão real: anúncio dentro da área visível por ≥ 1s contínuo (mesmo
   // padrão de viewability do feed — ver lib/useAdImpression.ts).
   const trackedAdIdsRef = useRef<Set<number>>(new Set());
@@ -405,9 +506,13 @@ export default function MapScreen() {
     () => (nothingSelected ? [] : posts.filter((p) => p.latitude != null && p.longitude != null)),
     [posts, nothingSelected],
   );
+  const pinsLocated = useMemo(
+    () => (nothingSelected ? [] : pinPosts.filter((p) => p.latitude != null && p.longitude != null)),
+    [pinPosts, nothingSelected],
+  );
 
   const markers = useMemo(() => {
-    const list: MapMarker[] = located.map((p) => ({
+    const list: MapMarker[] = pinsLocated.map((p) => ({
       id: p.id,
       latitude: p.latitude as number,
       longitude: p.longitude as number,
@@ -423,7 +528,7 @@ export default function MapScreen() {
       createdAt: p.createdAt,
       maxAgeDays: CATEGORY_LIFESPAN_DAYS[p.category],
     }));
-    for (const ad of adsInBounds) {
+    for (const ad of adPins) {
       list.push({
         id: `ad-${ad.id}`,
         latitude: ad.latitude as number,
@@ -436,7 +541,7 @@ export default function MapScreen() {
       });
     }
     return list;
-  }, [located, Colors, adsInBounds, t, eventInfo]);
+  }, [pinsLocated, Colors, adPins, t, eventInfo]);
 
   // ── Lista abaixo do mapa ───────────────────────────────────────────
   const distanceFrom = userCoords ?? (bounds ? boundsCenter(bounds) : null);
@@ -458,7 +563,7 @@ export default function MapScreen() {
   const listItems = useMemo(() => {
     if (selectedStackIds) {
       const ids = new Set(selectedStackIds);
-      return withDistance(located.filter((p) => ids.has(p.id)));
+      return withDistance(pinsLocated.filter((p) => ids.has(p.id)));
     }
     const items = withDistance(globalList ? globalResults : located);
     // A lista global já vem do backend ordenada pela distância ao ponto da
@@ -477,11 +582,40 @@ export default function MapScreen() {
       items.sort((a, b) => dist(a.post) - dist(b.post));
     }
     return items;
-  }, [selectedStackIds, globalList, globalResults, located, withDistance, distanceFrom, mode]);
+  }, [selectedStackIds, globalList, globalResults, located, pinsLocated, withDistance, distanceFrom, mode]);
 
-  // ── Tela cheia (só desktop) ────────────────────────────────────────
-  const [fullscreen, setFullscreen] = useState(false);
+  // ── Tela cheia ─────────────────────────────────────────────────────
+  // Desktop: barra lateral + mapa (botão "Tela cheia"). Celular: toque duplo
+  // no mapa abre o mapa sozinho com o painel de baixo (components/MapFullscreen).
+  // A tela cheia é uma camada por cima da página (o mapa da página segue
+  // montado embaixo): entra e sai com MapExpandTransition a partir do
+  // retângulo do mapa da página (`origin`). `closing`: fazendo o caminho de volta.
+  const [fs, setFs] = useState<{ origin: Rect | null; closing: boolean } | null>(null);
+  const fullscreen = fs !== null;
   const isFullscreen = fullscreen && isWide;
+  const isMobileFs = fullscreen && !isWide;
+  // Mapa da tela cheia carregou (primeiro recorte dele) — a transição começa aí.
+  const [fsReady, setFsReady] = useState(false);
+  // Câmera com que o mapa da tela cheia abre: a do mapa da página no momento.
+  const [fsView, setFsView] = useState<{ center: { latitude: number; longitude: number }; zoom: number } | null>(null);
+  // Ao fechar, o mapa da página pula (sem animar) pra onde o da tela cheia
+  // ficou, embaixo da camada — o caminho de volta termina exatamente nele.
+  const [inlineSync, setInlineSync] = useState<MapFlyTo | null>(null);
+  const fsProgress = useSharedValue(0);
+  const inlineMapRef = useRef<View>(null);
+  const onFsReady = useCallback(() => setFsReady(true), []);
+  // A página recua enquanto a tela cheia abre (desktop: afunda e esmaece).
+  const pageStyle = useAnimatedStyle(() => {
+    const p = fsProgress.get();
+    return isWide
+      ? { opacity: 1 - 0.55 * p, transform: [{ scale: 1 - 0.035 * p }] }
+      : { transform: [{ scale: 1 - 0.05 * p }] };
+  });
+  const [sheetDetent, setSheetDetent] = useState<SheetDetent>('collapsed');
+  const [sheetSearch, setSheetSearch] = useState(false);
+  const [recentSearches, setRecentSearches] = useState<string[]>([]);
+  // Com um post escolhido o painel fica na metade: o mapa centra acima dele.
+  const sheetHalfInset = Math.round(windowHeight * MAP_SHEET_HALF_RATIO);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // O que estava aberto encolhe de volta (animado) enquanto o novo se abre.
   const [closingId, setClosingId] = useState<string | null>(null);
@@ -516,10 +650,18 @@ export default function MapScreen() {
     <View style={styles.placeChip}>
       <Ionicons name="calendar" size={14} color={Colors.category.evento} />
       <Text style={styles.placeChipText} numberOfLines={1}>{t('map.placeChip', { place: placeFocus.name })}</Text>
-      <TouchableOpacity onPress={() => setPlaceFocus(null)} hitSlop={8} accessibilityLabel={t('map.placeChipClear')}>
+      <TouchableOpacity style={ROUND_ICON_HIT} onPress={() => setPlaceFocus(null)} hitSlop={8} accessibilityLabel={t('map.placeChipClear')}>
         <Ionicons name="close" size={16} color={Colors.textSecondary} />
       </TouchableOpacity>
     </View>
+    </View>
+  );
+  const pinsNotice = pinsRefreshing && !loading && !nothingSelected && (
+    <View style={styles.pinsNoticeRow} pointerEvents="none">
+      <View style={styles.pinsNotice}>
+        <ActivityIndicator size="small" color={Colors.primary} />
+        <Text style={styles.pinsNoticeText}>{t('map.pinsLoading')}</Text>
+      </View>
     </View>
   );
   const selectPost = (id: string | null) => {
@@ -536,9 +678,9 @@ export default function MapScreen() {
     if (!isFullscreen || !selectedId || head.some((i) => i.post.id === selectedId)) return head;
     const inList = listItems.find((i) => i.post.id === selectedId);
     if (inList) return [...head, inList];
-    const pin = located.find((p) => p.id === selectedId);
+    const pin = pinsLocated.find((p) => p.id === selectedId);
     return pin ? [...withDistance([pin]), ...head] : head;
-  }, [listItems, isFullscreen, selectedId, located, withDistance]);
+  }, [listItems, isFullscreen, selectedId, pinsLocated, withDistance]);
   const hiddenItemsCount = Math.max(0, listItems.length - MAP_LIST_LIMIT);
 
   const inView = scope === 'viewport';
@@ -582,18 +724,38 @@ export default function MapScreen() {
     node?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
   }, [isFullscreen, selectedId]);
 
-  const toggleFullscreen = () => {
-    // Reabre o mapa exatamente onde o usuário estava (o mapa é remontado
-    // num layout novo). Sem focusId: o foco vindo de outra tela já foi usado.
+  // Abre a tela cheia no enquadramento do mapa da página (mesma câmera: a
+  // transição começa mostrando exatamente o que ele mostrava).
+  const openFullscreen = () => {
+    if (fs) return;
     viewTouched.current = true;
-    if (bounds) {
-      setView({ center: boundsCenter(bounds), zoom: bounds.zoom ?? 15, focusId: undefined });
-    }
-    setFlyTo(null);
-    setFullscreen((v) => !v);
-    if (fullscreen) setSelectedId(null);
-    setClosingId(null);
+    measureRect(inlineMapRef).then((origin) => {
+      setFsView(bounds ? { center: boundsCenter(bounds), zoom: bounds.zoom ?? view.zoom } : { center: view.center, zoom: view.zoom });
+      setFsReady(false);
+      setFlyTo(null);
+      setInlineSync(null);
+      setClosingId(null);
+      setSheetDetent('collapsed');
+      setSheetSearch(false);
+      if (!isWide) getRecentList<string>(RECENT_MAP_SEARCHES_KEY).then(setRecentSearches);
+      transitioning.current = true;
+      setFs({ origin, closing: false });
+    });
   };
+  const closeFullscreen = () => {
+    if (!fs || fs.closing) return;
+    transitioning.current = true;
+    if (bounds) setInlineSync({ ...boundsCenter(bounds), zoom: bounds.zoom ?? view.zoom, instant: true, nonce: ++flySeq.current });
+    measureRect(inlineMapRef).then((origin) => setFs((f) => (f ? { origin: origin ?? f.origin, closing: true } : f)));
+  };
+  const onFsClosed = () => {
+    flushBounds();
+    setFs(null);
+    setSelectedId(null);
+    setClosingId(null);
+    setFlyTo(null);
+  };
+  const toggleFullscreen = () => (fs ? closeFullscreen() : openFullscreen());
 
   // O tema do mapa troca dentro dele (LeafletMap manda pro iframe, sem
   // remontar — câmera, pins e órbita ficam). Grava a mesma preferência de
@@ -627,7 +789,7 @@ export default function MapScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isFullscreen, selectedId, bounds]);
 
-  const openPost = (p: Post) => router.push(`/${p.author.username}/post/${p.publicId}` as any);
+  const openPost = (p: Post) => router.push(postPath(p.author.username, p.publicId) as any);
 
   const scrollRef = useRef<ScrollView>(null);
   useRegisterScrollToTop('map', () => {
@@ -635,20 +797,24 @@ export default function MapScreen() {
   });
 
   const handleSelectMarker = (id: string, opts?: { fromCard?: boolean }) => {
-    const clickedAd = adsInBounds.find((a) => `ad-${a.id}` === id);
+    const clickedAd = adPins.find((a) => `ad-${a.id}` === id);
     if (clickedAd) {
       adsApi.trackAdClick(clickedAd.id, { viewerId: adViewerId, creativeId: clickedAd.creativeId, format: 'map' });
       Linking.openURL(clickedAd.targetUrl);
       return;
     }
-    const clickedPost = located.find((p) => p.id === id);
+    const clickedPost = pinsLocated.find((p) => p.id === id);
     if (!clickedPost) return;
     // Tela cheia: o pin só abre o post na barra lateral (expandido no lugar
     // dele na lista, com rotas); o "Ver post completo" do balão leva à tela
     // do post. Visão normal: os dois abrem o post direto, como antes.
-    if (isFullscreen && !opts?.fromCard) {
+    if ((isFullscreen || isMobileFs) && !opts?.fromCard) {
       selectPost(clickedPost.id);
-      flyToPost(clickedPost, true);
+      flyToPost(clickedPost, true, isMobileFs ? sheetHalfInset : 0);
+      if (isMobileFs) {
+        setSheetSearch(false);
+        setSheetDetent('half');
+      }
     } else openPost(clickedPost);
   };
 
@@ -724,7 +890,7 @@ export default function MapScreen() {
   const neighborhoodLabel = viewportNeighborhood || user?.neighborhood || t('map.neighborhoodNotSet');
 
   // ── Blocos compartilhados entre as duas visões ─────────────────────
-  const toolbar = (
+  const renderToolbar = (inFs: boolean) => (
     <View style={styles.toolbar}>
       <View
         style={styles.toolbarMain}
@@ -746,7 +912,7 @@ export default function MapScreen() {
       <MapScopeSwitch
         mode={mode}
         scope={scope}
-        stretch={!isWide || isFullscreen}
+        stretch={!isWide || inFs}
         onChange={(next) => {
           setScope(next);
           setSelectedStackIds(null);
@@ -765,7 +931,7 @@ export default function MapScreen() {
     </View>
   );
 
-  const resultsSection = (
+  const renderResults = (inFs: boolean) => (
     <View style={styles.listSection}>
       <View style={styles.listHeader}>
         <View style={styles.listHeaderText}>
@@ -807,7 +973,7 @@ export default function MapScreen() {
       ) : (
         <View style={styles.list}>
           {visibleItems.map(({ post, meters }) =>
-            isFullscreen && (post.id === selectedId || post.id === closingId) ? (
+            inFs && (post.id === selectedId || post.id === closingId) ? (
               <View
                 key={post.id}
                 ref={(node) => {
@@ -833,15 +999,15 @@ export default function MapScreen() {
               post={post}
               meters={meters}
               mode={mode}
-              compact={!isWide || isFullscreen}
+              compact={!isWide || inFs}
               onPress={() => {
-                if (isFullscreen) {
+                if (inFs) {
                   selectPost(post.id);
                   flyToPost(post, true);
                 } else openPost(post);
               }}
               onLocate={
-                isFullscreen
+                inFs
                   ? undefined
                   : () => {
                       flyToPost(post);
@@ -860,68 +1026,224 @@ export default function MapScreen() {
     </View>
   );
 
-  const map = (style: object) => (
+  // `inFs`: o mapa da camada de tela cheia; senão, o da página — que, com a
+  // tela cheia aberta, fica parado embaixo dela (só recebe o pulo do fechamento).
+  const map = (style: object, inFs: boolean) => (
     <LeafletMap
-      center={view.center}
-      zoom={view.zoom}
-      pitch={view.pitch}
-      bearing={view.bearing}
-      orbit={view.orbit}
+      center={inFs && fsView ? fsView.center : view.center}
+      zoom={inFs && fsView ? fsView.zoom : view.zoom}
+      pitch={inFs ? undefined : view.pitch}
+      bearing={inFs ? undefined : view.bearing}
+      orbit={inFs ? undefined : view.orbit}
       markers={markers}
-      focusId={view.focusId}
-      flyTo={flyTo}
+      focusId={inFs ? undefined : view.focusId}
+      flyTo={inFs || !fullscreen ? flyTo : inlineSync}
       highlight={placeHighlight}
-      orbiting={isFullscreen && !!selectedId}
+      orbiting={inFs && !!selectedId}
+      doubleTap={!isWide && !inFs}
+      onDoubleTap={openFullscreen}
+      tapSelects={inFs && !isWide}
+      // Sem +/− em lugar nenhum (pinça/roda fazem o zoom): no canto fica o
+      // botão de tela cheia.
+      hideControls
       cardHint={t('map.pinOpenPost')}
       onBoundsChange={handleBoundsChange}
+      onReady={inFs ? onFsReady : undefined}
+      stillPins={inFs}
+      // Recorte trocado no meio de uma carga segue "carregando" até a do
+      // recorte novo terminar; recorte em cache não carrega nada.
+      pinsLoading={pinsFetching && needsFetch}
       onSelectStack={(ids) => {
         setSelectedStackIds(ids);
         setSelectedId(null);
-    setClosingId(null);
+        setClosingId(null);
+        if (isMobileFs) {
+          setSheetSearch(false);
+          setSheetDetent('half');
+        }
       }}
       onSelectMarker={handleSelectMarker}
       style={style}
     />
   );
 
-  // ── Tela cheia ─────────────────────────────────────────────────────
-  if (isFullscreen) {
-    return (
-      <SafeAreaView style={styles.fsContainer} edges={['top']}>
-        <View style={[styles.fsSidebar, { width: MAP_FULLSCREEN_SIDEBAR_WIDTH }]}>
-          <View style={styles.fsHeader}>
-            <TouchableOpacity
-              style={styles.iconBtn}
-              onPress={toggleFullscreen}
-              accessibilityLabel={t('map.fullscreen.exit')}
-            >
-              <Ionicons name="arrow-back" size={20} color={Colors.text} />
-            </TouchableOpacity>
-            <View style={styles.headerTexts}>
-              <Text style={styles.headerTitle}>{t('map.title')}</Text>
-              <View style={styles.headerSub}>
-                <Ionicons name="location" size={14} color={Colors.primary} />
-                <Text style={styles.headerSubText} numberOfLines={1}>{neighborhoodLabel}</Text>
+  let overlay: ReactNode = null;
+
+  // ── Tela cheia no celular ──────────────────────────────────────────
+  if (isMobileFs && fs) {
+    const selectedItem = selectedId
+      ? listItems.find((i) => i.post.id === selectedId) ?? withDistance(pinsLocated.filter((p) => p.id === selectedId))[0]
+      : undefined;
+    const pickPost = (post: Post) => {
+      const term = query.trim();
+      if (term) pushRecent(RECENT_MAP_SEARCHES_KEY, term, MAP_RECENT_SEARCHES_MAX, (a, b) => foldText(a) === foldText(b)).then(setRecentSearches);
+      setSheetSearch(false);
+      selectPost(post.id);
+      flyToPost(post, true, sheetHalfInset);
+      setSheetDetent('half');
+    };
+    let content;
+    if (sheetSearch && !query.trim()) {
+      content = (
+        <>
+          <SheetSectionTitle
+            action={recentSearches.length > 0 && (
+              <TouchableOpacity
+                onPress={() => {
+                  clearRecentList(RECENT_MAP_SEARCHES_KEY);
+                  setRecentSearches([]);
+                }}
+                hitSlop={8}
+              >
+                <Text style={styles.sheetLink}>{t('mapFullscreen.clearRecents')}</Text>
+              </TouchableOpacity>
+            )}
+          >
+            {t('mapFullscreen.recents')}
+          </SheetSectionTitle>
+          {recentSearches.length === 0 ? (
+            <SheetEmpty>{t('mapFullscreen.noRecentSearches')}</SheetEmpty>
+          ) : (
+            recentSearches.map((r) => <SheetRow key={r} icon="time-outline" title={r} onPress={() => setQuery(r)} />)
+          )}
+        </>
+      );
+    } else if (sheetSearch) {
+      content = searching ? (
+        <ActivityIndicator style={styles.sheetSpinner} color={accent} />
+      ) : listItems.length === 0 ? (
+        <SheetEmpty>{emptyText}</SheetEmpty>
+      ) : (
+        <>
+          <SheetSectionTitle>{listTitle}</SheetSectionTitle>
+          {listItems.slice(0, MAP_LIST_LIMIT).map(({ post, meters }) => (
+            <MapResultRow key={post.id} post={post} meters={meters} mode={mode} compact bare onPress={() => pickPost(post)} />
+          ))}
+        </>
+      );
+    } else if (selectedItem) {
+      content = (
+        <MapPlaceDetail
+          post={selectedItem.post}
+          meters={selectedItem.meters}
+          onClose={() => {
+            selectPost(null);
+            setSheetDetent('collapsed');
+          }}
+          onOpen={() => openPost(selectedItem.post)}
+          bare
+        />
+      );
+    } else {
+      content = (
+        <>
+          <SheetSectionTitle
+            action={selectedStackIds && (
+              <TouchableOpacity style={ROUND_ICON_HIT} onPress={() => setSelectedStackIds(null)} hitSlop={8} accessibilityLabel={t('map.backToNearby')}>
+                <Ionicons name="close" size={18} color={Colors.textSecondary} />
+              </TouchableOpacity>
+            )}
+          >
+            {listTitle}
+          </SheetSectionTitle>
+          {!searching && listItems.length === 0 ? (
+            <SheetEmpty>{emptyText}</SheetEmpty>
+          ) : (
+            visibleItems.map(({ post, meters }) => (
+              <MapResultRow key={post.id} post={post} meters={meters} mode={mode} compact bare onPress={() => pickPost(post)} />
+            ))
+          )}
+        </>
+      );
+    }
+    overlay = (
+      <MapFullscreen
+        map={map(StyleSheet.absoluteFill, true)}
+        onBack={closeFullscreen}
+        origin={fs.origin}
+        originRadius={20}
+        ready={fsReady}
+        closing={fs.closing}
+        onClosed={onFsClosed}
+        onOpened={flushBounds}
+        progress={fsProgress}
+        detent={sheetDetent}
+        onDetentChange={setSheetDetent}
+        restingDetent={selectedItem ? 'half' : 'collapsed'}
+        query={query}
+        onChangeQuery={(v) => {
+          setQuery(v);
+          setSelectedStackIds(null);
+        }}
+        onSubmitQuery={() => {
+          const term = query.trim();
+          if (term) pushRecent(RECENT_MAP_SEARCHES_KEY, term, MAP_RECENT_SEARCHES_MAX, (a, b) => foldText(a) === foldText(b)).then(setRecentSearches);
+        }}
+        placeholder={t(mode === 'events' ? 'mapFullscreen.searchEvents' : 'mapFullscreen.searchPosts')}
+        searchActive={sheetSearch}
+        onSearchActiveChange={setSheetSearch}
+      >
+        {content}
+      </MapFullscreen>
+    );
+  }
+
+  // ── Tela cheia no desktop ──────────────────────────────────────────
+  // O mapa voa do cartão até a área da direita enquanto a barra lateral
+  // desliza da esquerda, em cascata (cabeçalho, seletor, lista), e os botões
+  // do mapa surgem no fim.
+  if (isFullscreen && fs) {
+    const side = MAP_FULLSCREEN_SIDEBAR_WIDTH;
+    overlay = (
+      <MapExpandTransition
+        origin={fs.origin}
+        originRadius={20}
+        target={({ width, height }) => ({ x: side, y: 0, width: width - side, height })}
+        ready={fsReady}
+        closing={fs.closing}
+        onClosed={onFsClosed}
+        onOpened={flushBounds}
+        progress={fsProgress}
+        backdropColor={Colors.background}
+        map={map(StyleSheet.absoluteFill, true)}
+      >
+        <ExpandReveal progress={fsProgress} range={[0.05, 0.85]} translateX={-64} style={[styles.fsSidebar, styles.fsSidebarOverlay, { width: side }]}>
+          <ExpandReveal progress={fsProgress} range={[0.2, 0.85]} translateY={10}>
+            <View style={styles.fsHeader}>
+              <TouchableOpacity
+                style={styles.iconBtn}
+                onPress={closeFullscreen}
+                accessibilityLabel={t('map.fullscreen.exit')}
+              >
+                <Ionicons name="arrow-back" size={20} color={Colors.text} />
+              </TouchableOpacity>
+              <View style={styles.headerTexts}>
+                <Text style={styles.headerTitle}>{t('map.title')}</Text>
+                <View style={styles.headerSub}>
+                  <Ionicons name="location" size={14} color={Colors.primary} />
+                  <Text style={styles.headerSubText} numberOfLines={1}>{neighborhoodLabel}</Text>
+                </View>
               </View>
             </View>
-          </View>
-          <View style={styles.fsControls}>
+          </ExpandReveal>
+          <ExpandReveal progress={fsProgress} range={[0.3, 0.92]} translateY={12} style={styles.fsControls}>
             <MapModeSwitch mode={mode} onChange={changeMode} stretch />
-          </View>
-          <ScrollView style={styles.flex} contentContainerStyle={styles.fsScroll} keyboardShouldPersistTaps="handled">
-            <View style={styles.fsToolbar}>{toolbar}</View>
-            {resultsSection}
-          </ScrollView>
-        </View>
+          </ExpandReveal>
+          <ExpandReveal progress={fsProgress} range={[0.4, 1]} translateY={18} style={styles.flex}>
+            <ScrollView style={styles.flex} contentContainerStyle={styles.fsScroll} keyboardShouldPersistTaps="handled">
+              <View style={styles.fsToolbar}>{renderToolbar(true)}</View>
+              {renderResults(true)}
+            </ScrollView>
+          </ExpandReveal>
+        </ExpandReveal>
 
-        <View style={styles.fsMapArea}>
-          {map(styles.map)}
+        <View pointerEvents="box-none" style={[styles.fsMapOverlay, { left: side }]}>
           {loading && !nothingSelected && (
             <View style={styles.mapLoading}>
               <ActivityIndicator color={Colors.primary} size="large" />
             </View>
           )}
-          <View style={styles.fsMapActions}>
+          <ExpandReveal progress={fsProgress} range={[0.55, 1]} translateY={-10} style={styles.fsMapActions}>
             {userCoords && (
               <TouchableOpacity
                 style={styles.mapFab}
@@ -933,20 +1255,26 @@ export default function MapScreen() {
                 <Ionicons name="navigate" size={18} color={Colors.text} />
               </TouchableOpacity>
             )}
-            <TouchableOpacity style={styles.mapFabWide} onPress={toggleFullscreen}>
-              <Ionicons name="contract-outline" size={18} color={Colors.text} />
-              <Text style={styles.mapFabText}>{t('map.fullscreen.exitShort')}</Text>
-            </TouchableOpacity>
             {darkSwitch}
-          </View>
+          </ExpandReveal>
+          <ExpandReveal progress={fsProgress} range={[0.55, 1]} scale={0.6} style={styles.mapCornerSlot}>
+            <TouchableOpacity style={styles.mapCornerBtn} onPress={closeFullscreen} accessibilityLabel={t('map.fullscreen.exit')}>
+              <Ionicons name="contract-outline" size={18} color={Colors.text} />
+            </TouchableOpacity>
+          </ExpandReveal>
           {placeChip}
+          {pinsNotice}
         </View>
-      </SafeAreaView>
+      </MapExpandTransition>
     );
   }
 
   // ── Visão normal ───────────────────────────────────────────────────
   return (
+    <View style={styles.flex}>
+    <Animated.View style={[styles.flex, pageStyle]}>
+    {/* Coberta pela tela cheia, a página fica parada: ver components/Frozen. */}
+    <Frozen frozen={!!fs && !fs.closing}>
     <FeedLayout showMobileMenu={false} hideRightSidebar>
       <ScrollView
         ref={scrollRef}
@@ -978,23 +1306,22 @@ export default function MapScreen() {
           )}
         </View>
 
-        <View style={[styles.mapWrapper, { height: isWide ? MAP_HEIGHT_WIDE : MAP_HEIGHT_MOBILE }]}>
-          {map(styles.map)}
+        <View ref={inlineMapRef} style={[styles.mapWrapper, { height: isWide ? MAP_HEIGHT_WIDE : MAP_HEIGHT_MOBILE }]}>
+          {map(styles.map, false)}
           {loading && !nothingSelected && (
             <View style={styles.mapLoading}>
               <ActivityIndicator color={Colors.primary} size="large" />
             </View>
           )}
-          <View style={styles.mapActions}>
-            {isWide && (
-              <TouchableOpacity style={styles.mapFabWide} onPress={toggleFullscreen}>
-                <Ionicons name="expand-outline" size={17} color={Colors.text} />
-                <Text style={styles.mapFabText}>{t('map.fullscreen.enter')}</Text>
-              </TouchableOpacity>
-            )}
-            {darkSwitch}
+          <View style={styles.mapActions}>{darkSwitch}</View>
+          {/* No canto dos antigos botões de zoom: só o ícone, numa caixa. */}
+          <View style={styles.mapCornerSlot}>
+            <TouchableOpacity style={styles.mapCornerBtn} onPress={openFullscreen} accessibilityLabel={t('map.fullscreen.enter')}>
+              <Ionicons name="expand-outline" size={18} color={Colors.text} />
+            </TouchableOpacity>
           </View>
           {placeChip}
+          {pinsNotice}
         </View>
 
         <View
@@ -1003,9 +1330,9 @@ export default function MapScreen() {
             toolbarY.current = e.nativeEvent.layout.y;
           }}
         >
-          {toolbar}
+          {renderToolbar(false)}
         </View>
-        {resultsSection}
+        {renderResults(false)}
 
         {mode === 'all' && (
           <View style={styles.heatCard}>
@@ -1028,11 +1355,17 @@ export default function MapScreen() {
         <View style={{ height: 24 }} />
       </ScrollView>
     </FeedLayout>
+    </Frozen>
+    </Animated.View>
+    {overlay}
+    </View>
   );
 }
 
 const makeStyles = (Colors: Palette) => StyleSheet.create({
   flex: { flex: 1 },
+  sheetLink: { fontSize: 13, fontWeight: '700', color: Colors.primary },
+  sheetSpinner: { marginVertical: 24 },
   header: {
     paddingHorizontal: 16,
     paddingTop: 16,
@@ -1097,6 +1430,21 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   // "Eventos em X": lugar destacado vindo do painel de bairros — no topo, ao
   // centro (os cantos de cima já têm o switch de tema e o zoom).
   placeChipRow: { position: 'absolute', top: 12, left: 0, right: 0, alignItems: 'center' },
+  // Embaixo, no centro: em cima já estão os botões, o zoom e o chip do lugar.
+  pinsNoticeRow: { position: 'absolute', bottom: 14, left: 0, right: 0, alignItems: 'center' },
+  pinsNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    ...Colors.shadow.md,
+  },
+  pinsNoticeText: { fontSize: 13, fontWeight: '600', color: Colors.textSecondary },
   placeChip: {
     maxWidth: '60%',
     flexDirection: 'row',
@@ -1187,4 +1535,19 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   fsToolbar: { paddingHorizontal: 16 },
   fsMapArea: { flex: 1, position: 'relative' },
   fsMapActions: { position: 'absolute', top: 16, left: 16, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  fsSidebarOverlay: { position: 'absolute', left: 0, top: 0, bottom: 0 },
+  fsMapOverlay: { position: 'absolute', top: 0, right: 0, bottom: 0 },
+  // Botão de tela cheia no canto de cima à direita (onde ficavam o + e o −).
+  mapCornerSlot: { position: 'absolute', top: 12, right: 12 },
+  mapCornerBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    ...Colors.shadow.md,
+  },
 });

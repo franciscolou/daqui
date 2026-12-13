@@ -1719,10 +1719,11 @@
     "scope": {
       "label": "Alcance da lista",
       "all": "Tudo",
-      "viewport": "No recorte do mapa"
+      "viewport": "Recorte do mapa"
     },
     "placeChip": "Eventos em {{place}}",
-    "placeChipClear": "Remover destaque"
+    "placeChipClear": "Remover destaque",
+    "pinsLoading": "Carregando posts…"
   },
   "rightSidebar": {
     "noLocation": "Sem localização",
@@ -1845,5 +1846,18 @@
     "settingsTitle": "Usuários bloqueados",
     "settingsDesc": "Quem você bloqueou não vê seu conteúdo e não pode te mandar mensagens.",
     "settingsEmpty": "Você não bloqueou ninguém."
+  },
+  "mapFullscreen": {
+    "enter": "Abrir em tela cheia",
+    "back": "Sair da tela cheia",
+    "toggleSheet": "Abrir ou recolher o painel",
+    "clear": "Limpar busca",
+    "recents": "Recentes",
+    "clearRecents": "Limpar",
+    "noRecentSearches": "Suas buscas recentes aparecem aqui.",
+    "noRecentPlaces": "Os lugares que você buscar aparecem aqui.",
+    "searchPosts": "Buscar no mapa",
+    "searchEvents": "Buscar eventos",
+    "closeDetail": "Fechar"
   }
 }

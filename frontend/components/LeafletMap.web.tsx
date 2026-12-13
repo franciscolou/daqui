@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { StyleProp, View, ViewStyle } from 'react-native';
+import { StyleProp, View, ViewStyle, useWindowDimensions } from 'react-native';
+import { DESKTOP_BREAKPOINT } from '../constants/config';
 import {
   buildLeafletHtml,
   LeafletHtmlOptions,
@@ -10,6 +11,7 @@ import {
   SET_MARKERS_MESSAGE_TYPE,
   FLY_TO_MESSAGE_TYPE,
   SET_ORBIT_MESSAGE_TYPE,
+  SET_PINS_LOADING_MESSAGE_TYPE,
   SET_AREAS_MESSAGE_TYPE,
   SELECT_AREA_MESSAGE_TYPE,
   SET_HIGHLIGHT_MESSAGE_TYPE,
@@ -44,6 +46,13 @@ export interface LeafletMapProps extends LeafletHtmlOptions {
   onSelectArea?: (id: string) => void;
   // Destaca uma área (e, com `fit`, enquadra ela) sem recriar o mapa.
   selectArea?: MapSelectArea | null;
+  // Toque duplo fora de pin (só com a opção `doubleTap`).
+  onDoubleTap?: () => void;
+  // Primeira vez que o mapa termina de desenhar (estilo + tiles).
+  onReady?: () => void;
+  // Páginas de pins ainda chegando: os círculos com contagem só se refazem
+  // quando vira false (ver leafletHtml.ts::clusterize).
+  pinsLoading?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -59,6 +68,9 @@ export default function LeafletMap({
   orbiting,
   onSelectArea,
   selectArea,
+  onDoubleTap,
+  onReady,
+  pinsLoading,
   style,
   ...options
 }: LeafletMapProps) {
@@ -70,7 +82,10 @@ export default function LeafletMap({
   // As opções abaixo são enumeradas de propósito: mudanças nos pins usam a
   // ponte JS e não podem recriar o iframe (isso perderia pan e zoom).
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const html = useMemo(() => buildLeafletHtml({ ...options, appearance }), [
+  // Celular: sem os botões de zoom (+/−) em mapa nenhum — a pinça faz isso.
+  const { width } = useWindowDimensions();
+  const hideControls = options.hideControls ?? width < DESKTOP_BREAKPOINT;
+  const html = useMemo(() => buildLeafletHtml({ ...options, appearance, hideControls }), [
     options.center.latitude,
     options.center.longitude,
     options.zoom,
@@ -84,6 +99,12 @@ export default function LeafletMap({
     options.pitch,
     options.bearing,
     options.orbit,
+    options.doubleTap,
+    options.tapSelects,
+    hideControls,
+    options.stillPins,
+    // Cena: objeto novo a cada render recriaria o mapa — compara pelo conteúdo.
+    JSON.stringify(options.scene ?? null),
   ]);
 
   // Tema claro/escuro: trocado dentro do mapa (daquiSetAppearance em
@@ -113,7 +134,7 @@ export default function LeafletMap({
   }, [htmlBlobUrl]);
 
   useEffect(() => {
-    if (!onSelectMarker && !onPick && !onBoundsChange && !onCameraChange && !onSelectStack && !onSelectArea) return;
+    if (!onSelectMarker && !onPick && !onBoundsChange && !onCameraChange && !onSelectStack && !onSelectArea && !onDoubleTap && !onReady) return;
     const handler = (event: MessageEvent) => {
       // Cada mapa montado escuta o `window` inteiro — sem isso, um mapa
       // reagiria ao clique de pin de OUTRO mapa (ex.: um modal de local por
@@ -123,7 +144,9 @@ export default function LeafletMap({
         const data =
           typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
         if (data?.type !== MAP_MESSAGE_TYPE) return;
-        if (data.areaId) onSelectArea?.(String(data.areaId));
+        if (data.ready) onReady?.();
+        else if (data.doubleTap) onDoubleTap?.();
+        else if (data.areaId) onSelectArea?.(String(data.areaId));
         else if (data.camera) onCameraChange?.(data.camera);
         else if (data.bounds) onBoundsChange?.(data.bounds);
         else if (data.stackIds) onSelectStack?.(data.stackIds.map(String));
@@ -137,25 +160,27 @@ export default function LeafletMap({
     };
     window.addEventListener('message', handler);
     return () => window.removeEventListener('message', handler);
-  }, [onSelectMarker, onPick, onBoundsChange, onCameraChange, onSelectStack, onSelectArea]);
+  }, [onSelectMarker, onPick, onBoundsChange, onCameraChange, onSelectStack, onSelectArea, onDoubleTap, onReady]);
 
   // Atualiza os pins sem recarregar o iframe (ver SET_MARKERS_MESSAGE_TYPE em
   // leafletHtml.ts) — necessário porque agora `markers` muda a cada pan/zoom
   // (bounding box novo, ver (tabs)/map.tsx); recarregar o iframe a cada vez
   // resetaria a posição em que o usuário deixou o mapa. Pula a primeira
   // chamada: o load inicial já usa `options.markers` (embutido no `html`).
-  const isFirstMarkers = useRef(true);
+  // Compara por referência e só então pelo conteúdo: serializar centenas de
+  // pins a cada render da tela pesava (e a tela re-renderiza bastante).
+  const sentMarkers = useRef(options.markers);
+  const sentMarkersJson = useRef<string | null>(null);
+  const markers = options.markers;
   useEffect(() => {
-    if (isFirstMarkers.current) {
-      isFirstMarkers.current = false;
-      return;
-    }
-    iframeRef.current?.contentWindow?.postMessage(
-      { type: SET_MARKERS_MESSAGE_TYPE, markers: options.markers ?? [] },
-      '*',
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [JSON.stringify(options.markers)]);
+    if (markers === sentMarkers.current) return;
+    sentMarkersJson.current ??= JSON.stringify(sentMarkers.current ?? []);
+    sentMarkers.current = markers;
+    const json = JSON.stringify(markers ?? []);
+    if (json === sentMarkersJson.current) return;
+    sentMarkersJson.current = json;
+    iframeRef.current?.contentWindow?.postMessage({ type: SET_MARKERS_MESSAGE_TYPE, markers: markers ?? [] }, '*');
+  }, [markers]);
 
   useEffect(() => {
     if (!flyTo) return;
@@ -191,6 +216,10 @@ export default function LeafletMap({
       '*',
     );
   }, [selectArea]);
+
+  useEffect(() => {
+    iframeRef.current?.contentWindow?.postMessage({ type: SET_PINS_LOADING_MESSAGE_TYPE, loading: !!pinsLoading }, '*');
+  }, [pinsLoading]);
 
   const wasOrbiting = useRef(false);
   useEffect(() => {

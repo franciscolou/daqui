@@ -25,10 +25,14 @@ export function MapResultRow({
   onPress,
   onLocate,
   compact,
+  bare,
 }: {
   post: Post;
   meters: number | null;
   mode: MapMode;
+  // Dentro de um painel que já é o fundo (tela cheia do celular): sem caixa
+  // própria, só um divisor embaixo.
+  bare?: boolean;
   selected?: boolean;
   // Telas estreitas: a pílula desce pra linha da distância, liberando a
   // largura toda pro título.
@@ -64,7 +68,7 @@ export function MapResultRow({
   return (
     <View style={[styles.rowWrap, burstOpen && styles.rowWrapRaised]}>
       <TouchableOpacity
-        style={[styles.card, selected && { borderColor: color, backgroundColor: color + '0D' }]}
+        style={[styles.card, bare && styles.cardBare, selected && { borderColor: color, backgroundColor: color + '0D' }]}
         activeOpacity={0.9}
         onPress={onPress}
       >
@@ -202,11 +206,14 @@ export function MapPlaceDetail({
   meters,
   onClose,
   onOpen,
+  bare,
 }: {
   post: Post;
   meters: number | null;
   onClose: () => void;
   onOpen: () => void;
+  // Integrado ao painel de baixo da tela cheia do celular, sem caixa própria.
+  bare?: boolean;
 }) {
   const { t, i18n } = useT();
   const Colors = useTheme();
@@ -217,7 +224,7 @@ export function MapPlaceDetail({
   const types = post.eventTypes ?? [];
 
   return (
-    <View style={styles.detail}>
+    <View style={[styles.detail, bare && styles.detailBare]}>
       <View style={styles.detailTop}>
         <View style={[styles.pill, { backgroundColor: color + '18' }]}>
           <Ionicons name={CATEGORY_ICONS[post.category] as any} size={12} color={color} />
@@ -287,6 +294,17 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   rowWrap: { flexDirection: 'row', alignItems: 'center', gap: 8, position: 'relative', zIndex: 0 },
   // Tags do "+N" abertas: a linha passa por cima das vizinhas.
   rowWrapRaised: { zIndex: 20 },
+  cardBare: {
+    backgroundColor: 'transparent',
+    borderWidth: 0,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
+    borderRadius: 0,
+    paddingHorizontal: 0,
+    shadowOpacity: 0,
+    elevation: 0,
+    boxShadow: 'none',
+  } as object,
   card: {
     flex: 1,
     minWidth: 0,
@@ -334,6 +352,16 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     gap: 12,
     ...Colors.shadow.md,
   },
+  detailBare: {
+    backgroundColor: 'transparent',
+    borderWidth: 0,
+    borderRadius: 0,
+    paddingHorizontal: 0,
+    paddingTop: 4,
+    shadowOpacity: 0,
+    elevation: 0,
+    boxShadow: 'none',
+  } as object,
   detailTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   closeBtn: {
     width: 32,
