@@ -7,6 +7,7 @@ import { User } from '../data/mock';
 import { useTheme, useThemedStyles } from '../lib/theme';
 import ImageViewerModal from './ImageViewerModal';
 import { useT } from '../lib/i18n';
+import { ROUND_ICON_HIT } from '../lib/iconHit';
 
 interface ProfileHeaderProps {
   user: User;
@@ -169,7 +170,7 @@ export default function ProfileHeader({
             accessibilityLabel={t('profile.search')}
           />
           {!!searchQuery && (
-            <TouchableOpacity onPress={() => updateSearch('')} hitSlop={8}>
+            <TouchableOpacity style={ROUND_ICON_HIT} onPress={() => updateSearch('')} hitSlop={8}>
               <Ionicons name="close-circle" size={18} color={Colors.textTertiary} />
             </TouchableOpacity>
           )}

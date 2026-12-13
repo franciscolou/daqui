@@ -237,7 +237,7 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     fontSize: 15,
     color: Colors.text,
   },
-  removeOpt: { padding: 2 },
+  removeOpt: { padding: 2, borderRadius: 999 },
   addOpt: {
     flexDirection: 'row',
     alignItems: 'center',
