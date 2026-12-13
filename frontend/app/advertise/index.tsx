@@ -1,11 +1,12 @@
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Linking, Pressable, useWindowDimensions } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Linking, Pressable, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import Animated, {
   useSharedValue, useAnimatedStyle, withTiming, withDelay, withSpring, Easing,
+  useAnimatedScrollHandler, interpolate,
 } from 'react-native-reanimated';
 import { Palette } from '../../constants/Colors';
 import { useTheme, useThemedStyles } from '../../lib/theme';
@@ -13,11 +14,16 @@ import { useReducedMotion } from '../../lib/useReducedMotion';
 import { goBack } from '../../lib/navigation';
 import { adsApi, AdPlan, AdPlanCategory, AdFormat } from '../../lib/adsApi';
 import { AD_CONTACT_CHANNELS } from '../../constants/ads';
-import AdCirculationArt from '../../components/AdCirculationArt';
+import LeafletMap from '../../components/LeafletMap';
 import { useT } from '../../lib/i18n';
 import { activeLocale } from '../../lib/time';
 
 const CONTENT_MAX = 1180;
+// Altura da linha do cabeçalho (sem a área segura).
+const HEADER_H = 68;
+// Cena do topo: um bairro denso de verdade (Botafogo/Copacabana, Rio), visto
+// de cima e inclinado — ver LeafletMap `scene`.
+const HERO_SCENE_CENTER = { latitude: -22.9536, longitude: -43.1862 };
 
 const FORMAT_LABEL: Record<AdFormat, string> = {
   post: 'Post no feed',
@@ -72,11 +78,6 @@ const CATEGORIES: {
   },
 ];
 
-const HERO_BULLETS: { icon: keyof typeof Ionicons.glyphMap; text: string }[] = [
-  { icon: 'location-outline', text: 'Alcance por bairro, sob seu controle' },
-  { icon: 'layers-outline', text: 'Controle cada detalhe' },
-  { icon: 'people-outline', text: 'Monte a campanha perfeita' },
-];
 
 function formatMoney(cents: number) {
   return (cents / 100).toLocaleString(activeLocale(), { style: 'currency', currency: 'BRL' });
@@ -251,60 +252,82 @@ export default function AdvertiseScreen() {
   const activeMeta = CATEGORIES.find((c) => c.key === activeCategory)!;
   const activePlans = plansByCategory[activeCategory] ?? [];
 
+  const insets = useSafeAreaInsets();
+  const wide = bp !== 'mobile';
+  const heroHeight = insets.top + (wide ? 520 : 500);
+  // Celular: o pin sobe (o texto fica embaixo); desktop: vai pra direita.
+  const sceneOptions = useMemo(
+    () => (wide ? { padLeft: 0.42, still: reducedMotion } : { padBottom: 0.34, still: reducedMotion }),
+    [wide, reducedMotion],
+  );
+  const scrollY = useSharedValue(0);
+  const onScroll = useAnimatedScrollHandler((e) => {
+    scrollY.value = e.contentOffset.y;
+  });
+  // O cabeçalho ganha fundo quando o hero já quase saiu da tela.
+  const fadeStart = heroHeight - insets.top - HEADER_H - 160;
+  const fadeEnd = fadeStart + 80;
+  const headerBgStyle = useAnimatedStyle(() => ({ opacity: interpolate(scrollY.value, [fadeStart, fadeEnd], [0, 1], 'clamp') }));
+  const headerDarkStyle = useAnimatedStyle(() => ({ opacity: interpolate(scrollY.value, [fadeStart, fadeEnd], [0, 1], 'clamp') }));
+  const headerLightStyle = useAnimatedStyle(() => ({ opacity: interpolate(scrollY.value, [fadeStart, fadeEnd], [1, 0], 'clamp') }));
+
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
-        <View style={styles.headerInner}>
-          <TouchableOpacity
-            style={styles.iconBtn}
-            onPress={() => goBack('/')}
-            accessibilityRole="button"
-            accessibilityLabel={t('common.back')}
-          >
-            <Ionicons name="chevron-back" size={22} color={Colors.text} />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle} accessibilityRole="header">{t('ads.landing.title')}</Text>
-          <View style={styles.iconBtn} />
+    <View style={styles.container}>
+      <Animated.ScrollView
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+        contentContainerStyle={styles.scrollBody}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* ── Hero: o mapa toma o topo inteiro da página (por trás do
+            cabeçalho, de ponta a ponta) e desce num degradê até a cor da
+            tela, onde o resto do conteúdo começa. */}
+        <View style={[styles.hero, { height: heroHeight }]}>
+          <View style={StyleSheet.absoluteFill} pointerEvents="none">
+            <LeafletMap
+              center={HERO_SCENE_CENTER}
+              zoom={wide ? 15.6 : 15.2}
+              pitch={64}
+              bearing={-24}
+              interactive={false}
+              hideControls
+              scene={sceneOptions}
+              style={StyleSheet.absoluteFill}
+            />
+          </View>
+          {/* Lado do texto escurecido (desktop) / base (celular), topo pra
+              legibilidade do cabeçalho e o degradê final até a cor da tela. */}
+          <LinearGradient
+            pointerEvents="none"
+            // Faixa só por `locations` (na web o `end` não encurta o degradê,
+            // ele cobre a caixa toda) — o lado do pin fica sem véu nenhum.
+            colors={wide
+              ? ['rgba(5,40,20,0.95)', 'rgba(5,40,20,0.86)', 'rgba(5,40,20,0.45)', 'rgba(5,40,20,0)', 'rgba(5,40,20,0)']
+              : ['rgba(5,40,20,0)', 'rgba(5,40,20,0)', 'rgba(5,40,20,0.78)', 'rgba(5,40,20,0.92)', 'rgba(5,40,20,0.92)']}
+            locations={wide ? [0, 0.38, 0.55, 0.66, 1] : [0, 0.3, 0.45, 0.6, 1]}
+            start={wide ? { x: 0, y: 0 } : { x: 0, y: 0 }}
+            end={wide ? { x: 1, y: 0 } : { x: 0, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
+          <LinearGradient
+            pointerEvents="none"
+            colors={['rgba(5,40,20,0.75)', 'rgba(5,40,20,0)']}
+            style={[styles.heroTopShade, { height: insets.top + 110 }]}
+          />
+          <LinearGradient
+            pointerEvents="none"
+            colors={['rgba(5,40,20,0)', Colors.background]}
+            style={styles.heroBottomFade}
+          />
+          <View style={[styles.heroInner, { paddingTop: insets.top + HEADER_H }, !wide && styles.heroInnerMobile]}>
+            <FadeSlideIn delay={0} reducedMotion={reducedMotion} style={[styles.heroText, wide && styles.heroTextWide]}>
+              <Text style={[styles.heroTitle, !wide && styles.heroTitleMobile]} accessibilityRole="header">{t('ads.landing.heroTitle')}</Text>
+              <Text style={styles.heroSubtitle}>{t('ads.landing.heroSubtitle')}</Text>
+            </FadeSlideIn>
+          </View>
         </View>
-      </View>
 
-      <ScrollView contentContainerStyle={styles.scrollBody} showsVerticalScrollIndicator={false}>
         <View style={styles.body}>
-          {/* ── Hero ────────────────────────────────────────────────── */}
-          <FadeSlideIn delay={0} reducedMotion={reducedMotion}>
-            <LinearGradient
-              colors={['#15803D', '#16A34A', '#22C55E']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={[styles.hero, bp !== 'mobile' && styles.heroWide]}
-            >
-              <View style={styles.heroGlow} />
-              <View style={[styles.heroContent, bp !== 'mobile' && styles.heroContentRow]}>
-                <View style={styles.heroText}>
-                  {/* <View style={styles.eyebrowPill}>
-                    <Ionicons name="megaphone" size={13} color="#fff" />
-                    <Text style={styles.eyebrowText}>PUBLICIDADE LOCAL</Text>
-                  </View> */}
-                  <Text style={styles.heroTitle} accessibilityRole="header">{t('ads.landing.heroTitle')}</Text>
-                  <Text style={styles.heroSubtitle}>{t('ads.landing.heroSubtitle')}</Text>
-                  <View style={styles.heroBullets}>
-                    {HERO_BULLETS.map((b, i) => (
-                      <View key={b.text} style={styles.heroBulletRow}>
-                        <Ionicons name={b.icon} size={15} color="rgba(255,255,255,0.95)" />
-                        <Text style={styles.heroBulletText}>{t(`ads.landing.bullets.${i}`)}</Text>
-                      </View>
-                    ))}
-                  </View>
-                </View>
-                {bp !== 'mobile' && (
-                  <View style={styles.heroArt}>
-                    <AdCirculationArt reducedMotion={reducedMotion} />
-                  </View>
-                )}
-              </View>
-            </LinearGradient>
-          </FadeSlideIn>
-
           {/* ── Seleção de perfil ──────────────────────────────────── */}
           <FadeSlideIn delay={70} reducedMotion={reducedMotion} style={styles.sectionHead}>
             <Text style={styles.sectionTitle} accessibilityRole="header">{t('ads.landing.chooseProfile')}</Text>
@@ -488,19 +511,49 @@ export default function AdvertiseScreen() {
             </View>
           </View>
         </View>
-      </ScrollView>
-    </SafeAreaView>
+      </Animated.ScrollView>
+
+      {/* Cabeçalho por cima do hero: transparente com chevron/título brancos;
+          rolando pra além do hero, ganha o fundo da tela e o texto escuro. */}
+      <View style={[styles.header, { paddingTop: insets.top }]} pointerEvents="box-none">
+        <Animated.View style={[StyleSheet.absoluteFill, styles.headerBg, headerBgStyle]} pointerEvents="none" />
+        <View style={styles.headerInner}>
+          <TouchableOpacity
+            style={styles.iconBtn}
+            onPress={() => goBack('/')}
+            accessibilityRole="button"
+            accessibilityLabel={t('common.back')}
+          >
+            <Animated.View style={[styles.headerLayer, headerLightStyle]}>
+              <Ionicons name="chevron-back" size={22} color="#fff" />
+            </Animated.View>
+            <Animated.View style={[styles.headerLayer, headerDarkStyle]}>
+              <Ionicons name="chevron-back" size={22} color={Colors.text} />
+            </Animated.View>
+          </TouchableOpacity>
+          <View style={styles.headerTitleWrap}>
+            <Animated.Text style={[styles.headerTitle, styles.headerTitleLight, headerLightStyle]} accessibilityRole="header">
+              {t('ads.landing.title')}
+            </Animated.Text>
+            <Animated.Text style={[styles.headerTitle, styles.headerTitleOver, headerDarkStyle]} aria-hidden>
+              {t('ads.landing.title')}
+            </Animated.Text>
+          </View>
+          <View style={styles.iconBtn} />
+        </View>
+      </View>
+    </View>
   );
 }
 
 const makeStyles = (Colors: Palette) => StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
-  header: {
-    backgroundColor: Colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.borderLight,
-    ...Colors.shadow.sm,
-  },
+  header: { position: 'absolute', top: 0, left: 0, right: 0 },
+  headerBg: { backgroundColor: Colors.surface, borderBottomWidth: 1, borderBottomColor: Colors.borderLight, ...Colors.shadow.sm },
+  headerLayer: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
+  headerTitleWrap: { flex: 1 },
+  headerTitleLight: { color: '#fff' },
+  headerTitleOver: { position: 'absolute', left: 0, right: 0, top: 0 },
   headerInner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -514,36 +567,20 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   iconBtn: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   headerTitle: { flex: 1, fontSize: 19, fontWeight: '800', color: Colors.text, letterSpacing: -0.2 },
 
-  scrollBody: { padding: 20, paddingBottom: 56 },
-  body: { gap: 28, maxWidth: CONTENT_MAX, width: '100%', alignSelf: 'center' },
+  scrollBody: { paddingBottom: 56 },
+  body: { gap: 28, maxWidth: CONTENT_MAX, width: '100%', alignSelf: 'center', paddingHorizontal: 20, marginTop: -20 },
 
-  // ── Hero ──────────────────────────────────────────────────────
-  hero: {
-    borderRadius: 26,
-    padding: 28,
-    overflow: 'hidden',
-    boxShadow: '0px 16px 40px rgba(15,60,30,0.28)',
-  } as any,
-  heroWide: { padding: 40 },
-  heroGlow: {
-    position: 'absolute', width: 320, height: 320, borderRadius: 160,
-    backgroundColor: 'rgba(255,255,255,0.08)', top: -140, left: -100,
-  },
-  heroContent: { gap: 24 },
-  heroContentRow: { flexDirection: 'row', alignItems: 'center', gap: 40 },
-  heroText: { gap: 14, flex: 1.05, minWidth: 0 },
-  eyebrowPill: {
-    flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start',
-    paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.16)',
-  },
-  eyebrowText: { fontSize: 11, fontWeight: '800', color: '#fff', letterSpacing: 0.6 },
-  heroTitle: { fontSize: 30, fontWeight: '800', color: '#fff', letterSpacing: -0.6, lineHeight: 36 },
-  heroSubtitle: { fontSize: 15, color: 'rgba(255,255,255,0.94)', lineHeight: 22, maxWidth: 480 },
-  heroBullets: { gap: 9, marginTop: 4 },
-  heroBulletRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  heroBulletText: { fontSize: 13.5, fontWeight: '600', color: 'rgba(255,255,255,0.96)' },
-  heroArt: { flex: 0.95, height: 260, minWidth: 260 },
+  // ── Hero (mapa de ponta a ponta no topo) ─────────────────────
+  hero: { width: '100%', overflow: 'hidden', backgroundColor: '#0C3D22' },
+  heroTopShade: { position: 'absolute', top: 0, left: 0, right: 0 },
+  heroBottomFade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 240 },
+  heroInner: { flex: 1, width: '100%', maxWidth: CONTENT_MAX, alignSelf: 'center', paddingHorizontal: 20, justifyContent: 'center' },
+  heroInnerMobile: { justifyContent: 'flex-end', paddingBottom: 110 },
+  heroText: { gap: 16 },
+  heroTextWide: { maxWidth: 680, marginTop: -40 },
+  heroTitle: { fontSize: 46, fontWeight: '800', color: '#fff', letterSpacing: -1.2, lineHeight: 52 },
+  heroTitleMobile: { fontSize: 34, lineHeight: 40, letterSpacing: -0.8 },
+  heroSubtitle: { fontSize: 18, color: 'rgba(255,255,255,0.9)', lineHeight: 27, maxWidth: 540 },
 
   // ── Cabeçalhos de seção ──────────────────────────────────────
   sectionHead: { gap: 4 },

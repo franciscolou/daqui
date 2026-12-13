@@ -808,13 +808,8 @@
     },
     "landing": {
       "title": "Advertise on Daqui",
-      "heroTitle": "Focus on your business. We take care of the rest.",
-      "heroSubtitle": "Reach nearby residents with feed posts, map pins, Updates notices, and Messages recommendations — all targeted by neighborhood.",
-      "bullets": {
-        "0": "Neighborhood reach under your control",
-        "1": "Control every detail",
-        "2": "Build the perfect campaign"
-      },
+      "heroTitle": "Hit your audience right on target.",
+      "heroSubtitle": "Take full control of your promotion with our tailor-made customization tools. Plans for every kind of business.",
       "chooseProfile": "Choose your profile",
       "profileHint": "Your profile helps us show the plans that best fit your ad.",
       "categories": {

@@ -808,13 +808,8 @@
     },
     "landing": {
       "title": "Anuncie no Daqui",
-      "heroTitle": "Foque no seu negócio, o resto a gente resolve.",
-      "heroSubtitle": "Apareça para quem mora perto: post no feed, marcação no mapa, aviso em Novidades e recomendação nas Mensagens — tudo segmentado por bairro.",
-      "bullets": {
-        "0": "Alcance por bairro, sob seu controle",
-        "1": "Controle cada detalhe",
-        "2": "Monte a campanha perfeita"
-      },
+      "heroTitle": "Acerte o seu público na mosca.",
+      "heroSubtitle": "Tenha total controle sobre sua divulgação através das nossas ferramentas de personalização sob medida. Planos para todo tipo de negócio.",
       "chooseProfile": "Escolha o seu perfil",
       "profileHint": "O perfil define quais planos fazem mais sentido para o seu anúncio.",
       "categories": {

@@ -457,3 +457,8 @@ export const AD_DISCOUNT_CHART_POINTS: { days: number; pct: number }[] = [
 // Abrem colados no botão que os originou; duração do "aparecer".
 export const ACTION_MENU_APPEAR_MS = 140;
 export const ACTION_MENU_GAP = 6;
+
+// ── Cena do topo de "Anuncie no Daqui" (LeafletMap `scene`, ver
+// leafletHtml.ts::applyScene) ─────────────────────────────────────────
+// Tempo de uma volta inteira da câmera em torno do pin (bem devagar).
+export const AD_ART_ROTATION_PERIOD_S = 300;
