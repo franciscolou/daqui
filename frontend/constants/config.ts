@@ -370,6 +370,8 @@ export const REPORT_SUCCESS_CLOSE_MS = 1400;
 
 // ── Enquetes (ver components/PollEditor.tsx) ─────────────────────────
 export const MAX_POLL_OPTIONS = 10;
+// Ao votar, as barras de resultado enchem de 0 até a porcentagem (PollBlock).
+export const POLL_RESULT_FILL_MS = 650;
 
 // ── Publicação (ver app/(tabs)/publish.tsx) ──────────────────────────
 export const MAX_POST_MEDIA = 10;

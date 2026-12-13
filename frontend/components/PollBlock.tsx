@@ -1,7 +1,8 @@
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Animated, Easing, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
 import { Palette } from '../constants/Colors';
+import { DESKTOP_BREAKPOINT, POLL_RESULT_FILL_MS } from '../constants/config';
 import { Poll } from '../data/mock';
 import { api } from '../lib/api';
 import { useTheme, useThemedStyles } from '../lib/theme';
@@ -13,6 +14,26 @@ function formatCloses(iso: string, closed: boolean, locale: string, closedLabel:
   const date = d.toLocaleDateString(locale, { day: '2-digit', month: '2-digit' });
   const time = d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
   return closed ? closedLabel : openLabel(date, time);
+}
+
+// Barra de resultado de uma opção. `fromZero`: acabou de votar — monta vazia
+// e enche até a porcentagem; senão já monta cheia. Mudança de porcentagem
+// depois de montada (voto de outra pessoa ao recarregar) também anima.
+function ResultFill({ pct, fromZero, color }: { pct: number; fromZero: boolean; color: string }) {
+  const styles = useThemedStyles(makeStyles);
+  const [anim] = useState(() => new Animated.Value(fromZero ? 0 : pct));
+  useEffect(() => {
+    const a = Animated.timing(anim, {
+      toValue: pct,
+      duration: POLL_RESULT_FILL_MS,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false, // largura (layout) não roda no driver nativo
+    });
+    a.start();
+    return () => a.stop();
+  }, [anim, pct]);
+  const width = anim.interpolate({ inputRange: [0, 100], outputRange: ['0%', '100%'] });
+  return <Animated.View style={[styles.resultFill, { width, backgroundColor: color }]} />;
 }
 
 export default function PollBlock({
@@ -35,6 +56,11 @@ export default function PollBlock({
   );
   const [selected, setSelected] = useState<Set<string>>(new Set(pollProp.myVotes));
   const [busy, setBusy] = useState(false);
+  // Resultado que veio de um voto agora (não da carga do post): barras enchem.
+  const [justVoted, setJustVoted] = useState(false);
+  // Mobile: contagem/prazo numa linha e os botões embaixo — lado a lado não cabiam.
+  const { width } = useWindowDimensions();
+  const isWide = width >= DESKTOP_BREAKPOINT;
 
   // Sincroniza quando a enquete muda por fora (ex.: após edição do autor).
   useEffect(() => {
@@ -51,6 +77,7 @@ export default function PollBlock({
       if (updated.poll) {
         setPoll(updated.poll);
         onChange?.(updated.poll);
+        setJustVoted(true);
         setMode('results');
       }
     } catch {
@@ -146,7 +173,7 @@ export default function PollBlock({
           const mine = poll.myVotes.includes(o.id);
           return (
             <View key={o.id} style={styles.resultRow}>
-              <View style={[styles.resultFill, { width: `${pct}%`, backgroundColor: accent + (mine ? '2E' : '18') }]} />
+              <ResultFill pct={pct} fromZero={justVoted} color={accent + (mine ? '2E' : '18')} />
               <View style={styles.resultContent}>
                 <View style={styles.resultLeft}>
                   {mine && <Ionicons name="checkmark-circle" size={15} color={accent} />}
@@ -161,14 +188,14 @@ export default function PollBlock({
         })
       )}
 
-      <View style={styles.footer}>
+      <View style={[styles.footer, !isWide && styles.footerStacked]}>
         <Text style={styles.footerText}>
           {t('poll.voteCount', { count: poll.totalVotes })}
           {'  ·  '}
           {formatCloses(poll.closesAt, poll.closed, i18n.language, t('poll.closed'), (date, time) => t('poll.closes', { date, time }))}
         </Text>
         {mode === 'results' && !poll.closed && (
-          <View style={styles.footerActions}>
+          <View style={[styles.footerActions, !isWide && styles.footerActionsStacked]}>
             {poll.myVotes.length > 0 && (
               <TouchableOpacity onPress={unvote} hitSlop={8} disabled={busy} style={styles.footerAction} id={`poll-unvote-plain-hover-${postId}`}>
                 <Text style={[styles.changeVote, { color: Colors.textTertiary }]}>{t('poll.removeVote')}</Text>
@@ -255,8 +282,11 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     justifyContent: 'space-between',
     marginTop: 2,
   },
-  footerText: { fontSize: 12, color: Colors.textTertiary, fontWeight: '500' },
+  footerStacked: { flexDirection: 'column', alignItems: 'flex-start', gap: 4 },
+  footerText: { fontSize: 12, color: Colors.textTertiary, fontWeight: '500', flexShrink: 1 },
   footerActions: { flexDirection: 'row', alignItems: 'center', gap: 6, marginRight: -8 },
+  // Embaixo da contagem: alinha o texto dos botões com ela (o padding do hover fica pra fora).
+  footerActionsStacked: { marginRight: 0, marginLeft: -8 },
   footerAction: { borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3 },
   changeVote: { fontSize: 12, fontWeight: '800' },
 });
