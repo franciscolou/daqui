@@ -1127,6 +1127,7 @@
     "loadError": "Could not load the document. Check your connection."
   },
   "postDetail": {
+    "unknownAuthor": "User",
     "reply": "Reply",
     "hideReplies": "Hide replies",
     "viewReplies_one": "View 1 reply",

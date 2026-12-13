@@ -7,6 +7,7 @@ import { useTheme, useThemedStyles } from '../lib/theme';
 import HoverTime from './HoverTime';
 import { useT } from '../lib/i18n';
 import MentionText from './MentionText';
+import { postPath } from '../lib/routes';
 
 interface Props {
   comment: SharedComment;
@@ -56,7 +57,7 @@ export default function SharedCommentPreview({ comment, static: isStatic }: Prop
     <TouchableOpacity
       style={styles.card}
       activeOpacity={0.85}
-      onPress={() => router.push(`/${comment.postAuthorUsername}/post/${comment.postPublicId}` as any)}
+      onPress={() => router.push(postPath(comment.postAuthorUsername!, comment.postPublicId!) as any)}
     >
       {body}
     </TouchableOpacity>

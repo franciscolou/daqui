@@ -8,6 +8,7 @@ import { useT } from '../lib/i18n';
 import { activeLocale } from '../lib/time';
 import { Coords, haversineMeters, formatDistance } from '../lib/location';
 import { getPostStatus } from '../lib/postStatus';
+import { postPath } from '../lib/routes';
 
 function formatPrice(price: number): string {
   return price.toLocaleString(activeLocale(), {
@@ -46,7 +47,7 @@ export default function SaleGridCard({ post, referenceCoords }: SaleGridCardProp
     <TouchableOpacity
       style={styles.card}
       activeOpacity={0.85}
-      onPress={() => router.push(`/${post.author.username}/post/${post.publicId}` as any)}
+      onPress={() => router.push(postPath(post.author.username, post.publicId) as any)}
     >
       <View style={styles.imageWrap}>
         {image ? (

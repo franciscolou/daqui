@@ -28,13 +28,21 @@ import ReportModal from '../../components/ReportModal';
 import BlockUserModal from '../../components/BlockUserModal';
 import { useT } from '../../lib/i18n';
 import { ProfileSkeleton } from '../../components/Skeleton';
+import NotFoundScreen from '../+not-found';
+import { parseHandle } from '../../lib/routes';
 
 const normalizeSearch = (value: string) =>
   value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR').trim();
 
-export default function UserScreen() {
+// `/@username` — sem o `@` o segmento não é perfil (ver lib/routes.ts).
+export default function ProfileRoute() {
+  const { handle } = useLocalSearchParams<{ handle: string }>();
+  const username = parseHandle(handle);
+  return username ? <UserScreen username={username} /> : <NotFoundScreen />;
+}
+
+function UserScreen({ username }: { username: string }) {
   const { t } = useT();
-  const { username } = useLocalSearchParams<{ username: string }>();
   const { width } = useWindowDimensions();
   const isWide = width >= DESKTOP_BREAKPOINT;
   const { user: me } = useAuth();
@@ -59,6 +67,12 @@ export default function UserScreen() {
   const handlePostDeleted = useCallback((postId: string) => {
     setUserPosts((prev) => prev.filter((p) => p.id !== postId));
   }, []);
+  // Bloqueou pelo "..." de um post: se é o dono do perfil, a timeline vira o
+  // aviso de bloqueio; se é o autor de um repost, só os posts dele somem.
+  const handleAuthorBlocked = useCallback((authorId: string) => {
+    setUser((u) => (u && u.id === authorId ? { ...u, isBlocked: true } : u));
+    setUserPosts((prev) => prev.filter((p) => p.author.id !== authorId));
+  }, []);
 
   const timelineItems = useMemo(() => {
     const items: {
@@ -73,7 +87,7 @@ export default function UserScreen() {
         date: post.createdAt,
         searchText: [post.title, post.content, post.location, post.category].filter(Boolean).join(' '),
         category: post.category,
-        node: <PostCard key={postListKey(post)} post={post} onDeleted={handlePostDeleted} />,
+        node: <PostCard key={postListKey(post)} post={post} onDeleted={handlePostDeleted} onAuthorBlocked={handleAuthorBlocked} />,
       })),
       ...linkedAds.map((ad) => ({
         key: `ad-${ad.id}`,
@@ -93,7 +107,7 @@ export default function UserScreen() {
       })),
     ];
     return items.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [userPosts, linkedAds, me?.id, handlePostDeleted]);
+  }, [userPosts, linkedAds, me?.id, handlePostDeleted, handleAuthorBlocked]);
 
   const activeCategory = effectiveProfileCategory(userPosts, category);
 

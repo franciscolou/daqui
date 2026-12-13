@@ -31,6 +31,7 @@ import { formatNotificationTime } from '../../lib/time';
 import FeedLayout from '../../components/FeedLayout';
 import MobileMenu from '../../components/MobileMenu';
 import { ListRowSkeleton } from '../../components/Skeleton';
+import { postPath, profilePath } from '../../lib/routes';
 
 const REMOVED_TYPES = new Set(['post_removed', 'comment_removed']);
 
@@ -183,7 +184,9 @@ export default function NotificationsScreen() {
         }
         ItemSeparatorComponent={() => <View style={styles.separator} />}
         ListEmptyComponent={
-          loading ? (
+          // Notificações em mãos mas a lista ainda vazia: a intercalação de
+          // anúncios (efeito assíncrono acima) ainda não terminou.
+          loading || notifications.length > 0 ? (
             <ListRowSkeleton count={8} trailing />
           ) : (
             <View style={styles.empty}>
@@ -231,8 +234,8 @@ export default function NotificationsScreen() {
             if (REMOVED_TYPES.has(item.type) && item.snapshot) setRemovedPreview(item);
             else if (item.type === 'welcome') router.push('/help');
             else if (item.postId && item.postAuthorUsername && item.postPublicId) {
-              router.push(`/${item.postAuthorUsername}/post/${item.postPublicId}` as any);
-            } else if (item.actor) router.push(`/user/${item.actor.username}` as any);
+              router.push(postPath(item.postAuthorUsername, item.postPublicId) as any);
+            } else if (item.actor) router.push(profilePath(item.actor.username) as any);
           };
           return (
             <TouchableOpacity

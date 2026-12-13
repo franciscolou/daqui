@@ -5,7 +5,7 @@ export type PostStatus = 'expired' | 'sold' | 'found';
 // Um post pode ganhar um aviso fixo por cima do conteúdo: "Expirado"
 // (enquete/evento, calculado — nunca persistido) ou "Vendido"/"Encontrado"
 // (venda/perdidos, ação manual do autor — ver PostCard.tsx e
-// app/[username]/post/[publicId].tsx, que renderizam PostStatusBanner com
+// app/[handle]/post/[publicId].tsx, que renderizam PostStatusBanner com
 // o valor calculado aqui).
 export function getPostStatus(post: Post): PostStatus | null {
   if (post.category === 'venda' && post.resolvedStatus === 'sold') return 'sold';

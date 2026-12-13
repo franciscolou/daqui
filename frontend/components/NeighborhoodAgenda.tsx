@@ -15,6 +15,7 @@ import type { NeighborhoodEvent } from '../lib/api';
 import { useT } from '../lib/i18n';
 import { activeLocale } from '../lib/time';
 import { useTheme, useThemedStyles } from '../lib/theme';
+import { postPath } from '../lib/routes';
 
 const iso = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -202,7 +203,7 @@ export default function NeighborhoodAgenda({ events }: { events: NeighborhoodEve
                           key={ev.publicId}
                           style={[styles.event, { backgroundColor: color + '1F', borderLeftColor: color }]}
                           activeOpacity={0.7}
-                          onPress={() => router.push(`/${ev.authorUsername}/post/${ev.publicId}` as any)}
+                          onPress={() => router.push(postPath(ev.authorUsername, ev.publicId) as any)}
                         >
                           {!!time && (
                             <Text style={[styles.eventTime, { color }]} numberOfLines={1}>

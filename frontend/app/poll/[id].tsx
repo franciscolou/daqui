@@ -23,6 +23,7 @@ import PollEditor, {
   cleanPollOptions,
   buildClosesAt,
 } from '../../components/PollEditor';
+import { postPath } from '../../lib/routes';
 
 // ISO → { date: 'YYYY-MM-DD', time: 'HH:MM' } no fuso local.
 function splitLocal(iso: string): { date: string; time: string } {
@@ -57,7 +58,7 @@ export default function EditPollScreen() {
         setNotAllowed(true);
         return;
       }
-      setPostHref(`/${post.author.username}/post/${post.publicId}`);
+      setPostHref(postPath(post.author.username, post.publicId));
       const { date, time } = splitLocal(post.poll.closesAt);
       setQuestion(post.content);
       setDraft({

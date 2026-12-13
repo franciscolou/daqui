@@ -27,6 +27,7 @@ import ImageViewerModal from '../../../components/ImageViewerModal';
 import ConfirmModal from '../../../components/ConfirmModal';
 import NotificationMuteRow from '../../../components/NotificationMuteRow';
 import { ListRowSkeleton } from '../../../components/Skeleton';
+import { profilePath } from '../../../lib/routes';
 
 const PRIVACY_OPTIONS: GroupPrivacy[] = ['public', 'request', 'closed'];
 
@@ -538,7 +539,7 @@ export default function GroupInfoScreen() {
                 key={m.user.id}
                 style={styles.memberRow}
                 activeOpacity={0.8}
-                onPress={() => router.push(`/user/${m.user.username}` as any)}
+                onPress={() => router.push(profilePath(m.user.username) as any)}
               >
                 <Image source={{ uri: m.user.avatar }} style={styles.memberAvatar} />
                 <View style={styles.flex}>

@@ -18,6 +18,7 @@ import { goBack } from '../../lib/navigation';
 import { useTheme, useThemedStyles } from '../../lib/theme';
 import FeedLayout from '../../components/FeedLayout';
 import { ListRowSkeleton } from '../../components/Skeleton';
+import { profilePath } from '../../lib/routes';
 
 export default function NeighborsScreen() {
   const { user } = useAuth();
@@ -75,7 +76,7 @@ export default function NeighborsScreen() {
           <TouchableOpacity
             style={styles.card}
             activeOpacity={0.85}
-            onPress={() => router.push(`/user/${item.username}` as any)}
+            onPress={() => router.push(profilePath(item.username) as any)}
           >
             <Image source={{ uri: item.avatar }} style={styles.avatar} />
             <Text style={styles.cardName} numberOfLines={1}>{item.name}</Text>

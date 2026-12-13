@@ -21,6 +21,7 @@ import NotificationMuteRow from '../../../components/NotificationMuteRow';
 import BlockUserModal from '../../../components/BlockUserModal';
 import VerifiedBadge from '../../../components/VerifiedBadge';
 import { ListRowSkeleton } from '../../../components/Skeleton';
+import { profilePath } from '../../../lib/routes';
 
 // Configurações da conversa (DM) — mesmo papel do "Informações do grupo"
 // (app/groups/[id]/info.tsx), só que para uma conversa individual: aberta ao
@@ -101,7 +102,7 @@ export default function DmInfoScreen() {
           <TouchableOpacity
             style={styles.row}
             activeOpacity={0.7}
-            onPress={() => router.push(`/user/${other.username}` as any)}
+            onPress={() => router.push(profilePath(other.username) as any)}
           >
             <View style={styles.iconWrap}>
               <Ionicons name="person-outline" size={18} color={Colors.primary} />

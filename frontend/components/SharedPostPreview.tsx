@@ -7,6 +7,7 @@ import { useTheme, useThemedStyles } from '../lib/theme';
 import HoverTime from './HoverTime';
 import { useT } from '../lib/i18n';
 import MentionText from './MentionText';
+import { postPath } from '../lib/routes';
 
 interface Props {
   post: SharedPost;
@@ -54,7 +55,7 @@ export default function SharedPostPreview({ post, static: isStatic }: Props) {
     <TouchableOpacity
       style={styles.card}
       activeOpacity={0.85}
-      onPress={() => router.push(`/${post.author.username}/post/${post.publicId}` as any)}
+      onPress={() => router.push(postPath(post.author.username, post.publicId) as any)}
     >
       {body}
     </TouchableOpacity>

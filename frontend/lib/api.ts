@@ -314,7 +314,7 @@ interface BackendSession {
 export interface Comment {
   id: string;
   postId: string;
-  // Post pai, pra montar o link `/{username}/post/{postPublicId}` sem
+  // Post pai, pra montar o link `/@{username}/post/{postPublicId}` sem
   // expor `postId` (ausentes no raro caso de post pai já apagado).
   postPublicId?: string;
   postAuthorUsername?: string;
@@ -550,7 +550,7 @@ export interface SharedPost {
 export interface SharedComment {
   id: string;
   postId: string;
-  // Post pai, pra montar o link `/{username}/post/{publicId}` sem
+  // Post pai, pra montar o link `/@{username}/post/{publicId}` sem
   // expor `postId` (ver backend models/comment.py). Ausentes no raro caso
   // de post pai já apagado.
   postPublicId?: string;
@@ -785,7 +785,7 @@ export interface AppNotification {
   time: string;
   read: boolean;
   postId?: string;
-  // Post alvo, pra montar o link `/{username}/post/{publicId}` sem
+  // Post alvo, pra montar o link `/@{username}/post/{publicId}` sem
   // expor `postId` — ausentes quando não há post (ou já foi apagado).
   postPublicId?: string;
   postAuthorUsername?: string;
@@ -1561,7 +1561,7 @@ export const api = {
     return mapPost(await request<BackendPost>(`/posts/${id}`));
   },
 
-  // Resolve a URL pública `/{username}/post/{publicId}` — o
+  // Resolve a URL pública `/@{username}/post/{publicId}` — o
   // `username` no path é decorativo, a busca é só pelo `publicId`.
   async getPostByPublicId(publicId: string): Promise<Post> {
     return mapPost(await request<BackendPost>(`/posts/by-public-id/${encodeURIComponent(publicId)}`));

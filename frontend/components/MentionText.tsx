@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { useTheme } from '../lib/theme';
 import { api } from '../lib/api';
 import ExternalLinkModal, { shouldSkipExternalLinkWarning } from './ExternalLinkModal';
+import { profilePath } from '../lib/routes';
 
 // Renderiza um texto transformando cada "@usuario" em link para o perfil —
 // mesma ideia das redes sociais. O texto continua sendo guardado como string
@@ -53,7 +54,7 @@ async function openMention(handle: string) {
     // Confirma que a conta existe antes de navegar; usa o username canônico
     // devolvido pelo backend (normalizado), não o texto digitado na menção.
     const u = await api.getUserByUsername(handle);
-    router.push(`/user/${u.username}` as any);
+    router.push(profilePath(u.username) as any);
   } catch {
     // handle sem conta correspondente — não faz nada.
   }

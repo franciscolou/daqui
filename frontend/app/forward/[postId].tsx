@@ -25,6 +25,7 @@ import SharedPostPreview from '../../components/SharedPostPreview';
 import SharedCommentPreview from '../../components/SharedCommentPreview';
 import SharedAdPreview from '../../components/SharedAdPreview';
 import { ListRowSkeleton } from '../../components/Skeleton';
+import { postPath } from '../../lib/routes';
 
 // Converte o Post completo na prévia compacta usada nas mensagens.
 function toSharedPost(p: Post): SharedPost {
@@ -160,12 +161,12 @@ export default function ForwardScreen() {
   const notFound = forwardingAd ? !ad : forwardingComment ? !comment : !post;
 
   // Alvo do "voltar": post pai do comentário citado, ou o próprio post —
-  // ambos com a URL pública `/post/{username}/status/{publicId}`.
+  // ambos com a URL pública `/@{username}/post/{publicId}` (lib/routes.ts).
   const postBackHref =
     forwardingComment && comment?.postAuthorUsername && comment?.postPublicId
-      ? `/${comment.postAuthorUsername}/post/${comment.postPublicId}`
+      ? postPath(comment.postAuthorUsername, comment.postPublicId)
       : !forwardingComment && post
-        ? `/${post.author.username}/post/${post.publicId}`
+        ? postPath(post.author.username, post.publicId)
         : '/';
 
   return (

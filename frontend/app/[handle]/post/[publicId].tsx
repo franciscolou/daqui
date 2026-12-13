@@ -6,7 +6,6 @@ import {
   Image,
   TextInput,
   FlatList,
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   ViewProps,
@@ -14,13 +13,10 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import * as ImagePicker from 'expo-image-picker';
-import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactElement } from 'react';
 import { Palette } from '../../../constants/Colors';
-import { MAX_COMMENT_INDENT_DEPTH } from '../../../constants/config';
 import { CATEGORY_ICONS, Post } from '../../../data/mock';
 import { getPostStatus } from '../../../lib/postStatus';
-import { trackClick } from '../../../lib/analytics';
 import { trackPostImpression } from '../../../lib/postImpressions';
 import { useRateLimitCooldown } from '../../../lib/rateLimit';
 import { api, Comment } from '../../../lib/api';
@@ -29,15 +25,13 @@ import { formatExactDateTime } from '../../../lib/time';
 import { useAuth } from '../../../lib/auth';
 import { goBack } from '../../../lib/navigation';
 import { useTheme, useThemedStyles } from '../../../lib/theme';
-import { submitOnEnter } from '../../../lib/keyboard';
 import { useT } from '../../../lib/i18n';
-import { isDesktopBrowser } from '../../../lib/platform';
 
 import WideLayout from '../../../components/WideLayout';
 import PollBlock from '../../../components/PollBlock';
 import ActionMenu from '../../../components/ActionMenu';
-import HoverTime from '../../../components/HoverTime';
 import ReportModal from '../../../components/ReportModal';
+import BlockUserModal from '../../../components/BlockUserModal';
 import ConfirmModal from '../../../components/ConfirmModal';
 import PostStatusBanner from '../../../components/PostStatusBanner';
 import EventAttendance from '../../../components/EventAttendance';
@@ -45,51 +39,63 @@ import EventPlaceCard from '../../../components/EventPlaceCard';
 import EventSchedule from '../../../components/EventSchedule';
 import { EventTypeBurst } from '../../../components/EventTypeTags';
 import PostMediaGallery from '../../../components/PostMediaGallery';
+import CommentRow from '../../../components/CommentRow';
+import CommentComposer from '../../../components/CommentComposer';
+import { usePostCommentThread } from '../../../lib/usePostCommentThread';
 import ImageViewerModal from '../../../components/ImageViewerModal';
 import ResidentBadge from '../../../components/ResidentBadge';
 import SharedCommentPreview from '../../../components/SharedCommentPreview';
 import SharedPostPreview from '../../../components/SharedPostPreview';
 import SharedAdPreview from '../../../components/SharedAdPreview';
-import MentionInput from '../../../components/MentionInput';
 import MentionText from '../../../components/MentionText';
 import LikersModal from '../../../components/LikersModal';
 import { PostDetailSkeleton } from '../../../components/Skeleton';
 import { LikeHeart } from '../../../components/LikeHeart';
+import NotFoundScreen from '../../+not-found';
+import { parseHandle, profilePath } from '../../../lib/routes';
 
 // react-native-web repassa onMouseEnter/onMouseLeave pro elemento, mas os
 // tipos de View (focados no nativo) não os declaram (mesmo padrão de HoverTime.tsx).
 type WebViewProps = ViewProps & { onMouseEnter?: () => void; onMouseLeave?: () => void };
 const HoverableView = View as unknown as ComponentType<WebViewProps>;
 
-// Popularidade dos comentários principais: uma resposta e uma curtida têm o
-// mesmo peso. O backend entrega nessa ordem; este comparador também preserva a
-// ordem depois de atualizações otimistas feitas na tela.
-const sortCommentsByPopularity = (comments: Comment[]) =>
-  [...comments].sort((a, b) => {
-    const scoreDifference =
-      b.likesCount + b.repliesCount - (a.likesCount + a.repliesCount);
-    if (scoreDifference !== 0) return scoreDifference;
-    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-  });
+// `/@username/post/:publicId` — sem o `@` não é URL de post (lib/routes.ts).
+export default function PostRoute() {
+  const { handle } = useLocalSearchParams<{ handle: string }>();
+  return parseHandle(handle) ? <PostDetailScreen /> : <NotFoundScreen />;
+}
 
-export default function PostDetailScreen() {
+function PostDetailScreen() {
   const { t } = useT();
-  const isDesktopWeb = isDesktopBrowser();
-  // URL pública estilo Twitter: `/{username}/post/{publicId}`. O
+  // URL pública estilo Twitter: `/@{username}/post/{publicId}`. O
   // `username` é decorativo (não precisa bater com o autor real) — a busca
   // é sempre por `publicId`, o identificador opaco que não expõe a posição
   // sequencial do post (ver lib/api.ts::getPostByPublicId).
   // `comment=1`: veio do botão de comentar do card — foca o campo ao carregar.
-  const { publicId, comment: focusComment } = useLocalSearchParams<{ username: string; publicId: string; comment?: string }>();
+  const { publicId, comment: focusComment } = useLocalSearchParams<{ handle: string; publicId: string; comment?: string }>();
   const { user } = useAuth();
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
 
   const [post, setPost] = useState<Post | null>(null);
-  const [comments, setComments] = useState<Comment[]>([]);
+  // Thread de comentários (topo + respostas sob demanda) — lib/usePostCommentThread.ts.
+  const thread = usePostCommentThread(post?.id);
+  const {
+    comments,
+    setComments,
+    repliesByParent,
+    setRepliesByParent,
+    expanded,
+    setExpanded,
+    loadingReplies,
+    replyingTo,
+    setReplyingTo,
+    reset: resetThread,
+    updateComment,
+    expandReplies,
+    toggleCommentLike,
+  } = thread;
   const [loading, setLoading] = useState(true);
-  const [text, setText] = useState('');
-  const [sending, setSending] = useState(false);
   // Limite de comentários estourado (429): botão de enviar vira contagem.
   const commentCooldown = useRateLimitCooldown('comments.create');
   const [liked, setLiked] = useState(false);
@@ -104,12 +110,8 @@ export default function PostDetailScreen() {
   const [reportComment, setReportComment] = useState<Comment | null>(null);
   const [postMenuVisible, setPostMenuVisible] = useState(false);
   const [reportPostVisible, setReportPostVisible] = useState(false);
-  const [replyingTo, setReplyingTo] = useState<Comment | null>(null);
+  const [blockAuthorVisible, setBlockAuthorVisible] = useState(false);
   const inputRef = useRef<TextInput>(null);
-  // Foto anexada ao comentário em digitação (câmera ou galeria).
-  const [imageDraft, setImageDraft] = useState<{ localUri: string; url?: string; uploading: boolean } | null>(null);
-  const [imageError, setImageError] = useState<string | null>(null);
-  const [attachMenuVisible, setAttachMenuVisible] = useState(false);
   const [viewerImage, setViewerImage] = useState<string | null>(null);
   // Confirmação de exclusão (post ou comentário) + estado de envio.
   const [confirmDeletePost, setConfirmDeletePost] = useState(false);
@@ -121,10 +123,6 @@ export default function PostDetailScreen() {
   const [resolving, setResolving] = useState(false);
   // Total de comentários (topo + respostas) — reflete o contador denormalizado do post.
   const [commentCount, setCommentCount] = useState(0);
-  // Respostas carregadas sob demanda por comentário + quais estão expandidas/carregando.
-  const [repliesByParent, setRepliesByParent] = useState<Record<string, Comment[]>>({});
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [loadingReplies, setLoadingReplies] = useState<Set<string>>(new Set());
   const [quotedAd, setQuotedAd] = useState<Ad | null>(null);
   // Tags do evento abertas: o cabeçalho sobe por cima do que vem abaixo.
   const [typesOpen, setTypesOpen] = useState(false);
@@ -150,11 +148,10 @@ export default function PostDetailScreen() {
       setLikesCount(p.likesCount);
       setReposted(!!p.reposted);
       setSharesCount(p.sharesCount);
-      setComments(sortCommentsByPopularity(c)); // apenas comentários de topo; respostas vêm sob demanda
+      // Só comentários de topo; respostas vêm sob demanda. A recarga completa
+      // da tela zera o estado das respostas expandidas.
+      resetThread(c);
       setCommentCount(p.commentsCount);
-      // Recarga completa da tela zera o estado das respostas expandidas.
-      setRepliesByParent({});
-      setExpanded(new Set());
     } catch {
       setPost(null);
     } finally {
@@ -162,7 +159,7 @@ export default function PostDetailScreen() {
       // O campo só existe depois do render com o post carregado.
       if (focusComment) setTimeout(() => inputRef.current?.focus(), 80);
     }
-  }, [publicId, focusComment]);
+  }, [publicId, focusComment, resetThread]);
 
   useEffect(() => {
     load();
@@ -209,167 +206,17 @@ export default function PostDetailScreen() {
     router.push(`/quote/${comment.postId}?commentId=${comment.id}` as any);
   };
 
-  // Atualiza um comentário onde quer que ele esteja (topo ou dentro das respostas).
-  const updateComment = (commentId: string, updater: (c: Comment) => Comment) => {
-    setComments((prev) =>
-      sortCommentsByPopularity(prev.map((c) => (c.id === commentId ? updater(c) : c))),
-    );
-    setRepliesByParent((prev) => {
-      let changed = false;
-      const next: Record<string, Comment[]> = {};
-      for (const [key, arr] of Object.entries(prev)) {
-        if (arr.some((c) => c.id === commentId)) {
-          changed = true;
-          next[key] = arr.map((c) => (c.id === commentId ? updater(c) : c));
-        } else {
-          next[key] = arr;
-        }
-      }
-      return changed ? next : prev;
-    });
-  };
-
-  // Anexa foto ao comentário em digitação (câmera no nativo, galeria em
-  // qualquer plataforma — expo-image-picker não suporta câmera na web).
-  const pickCommentImage = async (source: 'camera' | 'library') => {
-    setImageError(null);
-    try {
-      const perm =
-        source === 'camera'
-          ? await ImagePicker.requestCameraPermissionsAsync()
-          : await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) {
-        setImageError(
-          source === 'camera' ? t('postDetail.cameraPermission') : t('postDetail.mediaPermission'),
-        );
-        return;
-      }
-      const res =
-        source === 'camera'
-          ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7 })
-          : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7 });
-      if (res.canceled) return;
-
-      const asset = res.assets[0];
-      const localUri = asset.uri;
-      setImageDraft({ localUri, uploading: true });
-      try {
-        const uploaded = await api.uploadCommentAttachment({
-          uri: asset.uri,
-          mimeType: asset.mimeType ?? undefined,
-          fileName: asset.fileName ?? undefined,
-        });
-        setImageDraft({ localUri, url: uploaded.url, uploading: false });
-      } catch {
-        setImageDraft(null);
-        setImageError(t('postDetail.imageUploadError'));
-      }
-    } catch {
-      setImageError(t('postDetail.imageLoadError'));
-    }
-  };
-
-  // No desktop web, abre o seletor diretamente: o atributo `capture` usado
-  // pelo expo-image-picker não garante acesso à webcam nesses navegadores.
-  const openAttach = () => {
-    setImageError(null);
-    if (isDesktopWeb) {
-      void pickCommentImage('library');
-      return;
-    }
-    setAttachMenuVisible(true);
-  };
-
-  const submit = async () => {
-    const content = text.trim();
-    const imageUrl = imageDraft?.url;
-    if ((!content && !imageUrl) || sending || !post || imageDraft?.uploading) return;
-    setSending(true);
-    try {
-      const created = await api.addComment(post.id, content, replyingTo?.id, imageUrl);
-      trackClick(replyingTo ? 'reply_comment' : 'comment_post');
-      setText('');
-      setImageDraft(null);
-      setCommentCount((n) => n + 1);
-      if (created.parentId) {
-        const parentId = created.parentId;
-        // Conta a nova resposta no botão do pai e mostra a thread com ela no topo.
-        updateComment(parentId, (c) => ({ ...c, repliesCount: c.repliesCount + 1 }));
-        const alreadyLoaded = !!repliesByParent[parentId];
-        if (alreadyLoaded) {
-          setRepliesByParent((prev) => ({ ...prev, [parentId]: [created, ...prev[parentId]] }));
-        }
-        setExpanded((prev) => new Set(prev).add(parentId));
-        if (!alreadyLoaded) {
-          // Carga direcionada só desse pai (não recarrega a página inteira).
-          try {
-            const replies = await api.getReplies(parentId);
-            setRepliesByParent((prev) => ({ ...prev, [parentId]: replies }));
-          } catch {
-            // se falhar, o botão "Ver respostas" ainda permite recarregar
-          }
-        }
-      } else {
-        setComments((prev) => sortCommentsByPopularity([created, ...prev]));
-      }
-      setReplyingTo(null);
-    } catch {
-      // mantém o texto para nova tentativa
-    } finally {
-      setSending(false);
-    }
+  // Publica o comentário (ou a resposta) — chamado pelo CommentComposer, que
+  // limpa o campo quando isto devolve true.
+  const submit = async (content: string, imageUrl?: string): Promise<boolean> => {
+    const created = await thread.submit(content, imageUrl);
+    if (created) setCommentCount((n) => n + 1);
+    return !!created;
   };
 
   const startReply = (comment: Comment) => {
     setReplyingTo(comment);
     inputRef.current?.focus();
-  };
-
-  // Carrega/oculta as respostas de um comentário. Só busca do backend no
-  // primeiro clique; recolher/reexpandir usa o que já está em memória.
-  const expandReplies = async (comment: Comment) => {
-    if (expanded.has(comment.id)) {
-      setExpanded((prev) => {
-        const next = new Set(prev);
-        next.delete(comment.id);
-        return next;
-      });
-      return;
-    }
-    if (repliesByParent[comment.id]) {
-      setExpanded((prev) => new Set(prev).add(comment.id));
-      return;
-    }
-    setLoadingReplies((prev) => new Set(prev).add(comment.id));
-    try {
-      const replies = await api.getReplies(comment.id);
-      setRepliesByParent((prev) => ({ ...prev, [comment.id]: replies }));
-      setExpanded((prev) => new Set(prev).add(comment.id));
-    } catch {
-      // silencioso — o botão continua disponível para nova tentativa
-    } finally {
-      setLoadingReplies((prev) => {
-        const next = new Set(prev);
-        next.delete(comment.id);
-        return next;
-      });
-    }
-  };
-
-  const toggleCommentLike = async (comment: Comment) => {
-    const nextLiked = !comment.liked;
-    // Atualização otimista.
-    updateComment(comment.id, (c) => ({
-      ...c,
-      liked: nextLiked,
-      likesCount: c.likesCount + (nextLiked ? 1 : -1),
-    }));
-    try {
-      const updated = await api.toggleCommentLike(comment.id);
-      updateComment(comment.id, (c) => ({ ...c, liked: updated.liked, likesCount: updated.likesCount }));
-    } catch {
-      updateComment(comment.id, (c) => ({ ...c, liked: comment.liked, likesCount: comment.likesCount }));
-    }
   };
 
   const toggleCommentRepost = async (comment: Comment) => {
@@ -479,139 +326,48 @@ export default function PostDetailScreen() {
   };
 
   // Renderiza um comentário e, se expandido, suas respostas (recursivo).
-  const renderComment = (comment: Comment, depth: number) => {
-    const indent = Math.min(depth, MAX_COMMENT_INDENT_DEPTH) * 22;
-    const isExpanded = expanded.has(comment.id);
-    const isLoading = loadingReplies.has(comment.id);
-    const replies = repliesByParent[comment.id] ?? [];
-    return (
-      <View
-        key={comment.id}
-        style={[styles.commentSubtree, depth === 0 && styles.commentThread]}
-      >
-        {isExpanded && replies.length > 0 && (
-          <View style={[styles.threadLine, { left: 32 + indent }]} />
-        )}
-        <View style={[styles.comment, { paddingLeft: 16 + indent }]}>
+  const renderComment = (comment: Comment, depth: number): ReactElement => (
+    <CommentRow
+      key={comment.id}
+      comment={comment}
+      depth={depth}
+      expanded={expanded.has(comment.id)}
+      loadingReplies={loadingReplies.has(comment.id)}
+      replies={(repliesByParent[comment.id] ?? []).map((r) => renderComment(r, depth + 1))}
+      onToggleReplies={() => expandReplies(comment)}
+      onLike={() => toggleCommentLike(comment)}
+      onReply={() => startReply(comment)}
+      onMenu={() => setCommentMenu(comment)}
+      onViewImage={setViewerImage}
+      extraActions={
+        <>
           <TouchableOpacity
-            style={styles.commentAvatarBtn}
-            onPress={() => router.push(`/user/${comment.author.username}` as any)}
+            style={styles.commentAction}
+            onPress={() => setRepostMenuComment(comment)}
+            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
           >
-            <Image source={{ uri: comment.author.avatar }} style={styles.commentAvatar} />
-          </TouchableOpacity>
-          <View style={styles.commentMain}>
-            <View style={styles.commentBubble}>
-              <View style={styles.commentHead}>
-                <TouchableOpacity
-                  onPress={() => router.push(`/user/${comment.author.username}` as any)}
-                  activeOpacity={0.7}
-                  focusable={false}
-                >
-                  <Text style={styles.commentAuthor} numberOfLines={1}>{comment.author.name}</Text>
-                </TouchableOpacity>
-                {!!comment.author.username && (
-                  <Text style={styles.commentUsername} numberOfLines={1}>@{comment.author.username}</Text>
-                )}
-                {comment.authorIsResident && <ResidentBadge />}
-                <HoverTime iso={comment.createdAt} style={styles.commentTime} />
-                <TouchableOpacity
-                  style={[styles.iconBtn, styles.commentMenuBtn]}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  onPress={() => setCommentMenu(comment)}
-                >
-                  <Ionicons name="ellipsis-horizontal" size={15} color={Colors.textTertiary} />
-                </TouchableOpacity>
-              </View>
-              {!!comment.content && (
-                <MentionText style={styles.commentText}>{comment.content}</MentionText>
-              )}
-              {!!comment.imageUrl && (
-                <TouchableOpacity
-                  onPress={() => setViewerImage(comment.imageUrl!)}
-                  activeOpacity={0.9}
-                  style={styles.commentImageWrap}
-                >
-                  <Image source={{ uri: comment.imageUrl }} style={styles.commentImage} resizeMode="cover" />
-                </TouchableOpacity>
-              )}
-            </View>
-            {/* Ações do comentário — como num post: curtir, responder, encaminhar */}
-            <View style={styles.commentActions}>
-              <TouchableOpacity
-                style={styles.commentAction}
-                onPress={() => toggleCommentLike(comment)}
-                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-              >
-                <LikeHeart liked={comment.liked} size={15} />
-                {comment.likesCount > 0 && (
-                  <Text style={[styles.commentActionText, comment.liked && { color: Colors.error }]}>
-                    {comment.likesCount}
-                  </Text>
-                )}
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.commentAction}
-                onPress={() => startReply(comment)}
-                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-              >
-                <Ionicons name="chatbubble-outline" size={14} color={Colors.textTertiary} />
-                <Text style={styles.commentActionText}>{t('postDetail.reply')}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.commentAction}
-                onPress={() => setRepostMenuComment(comment)}
-                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-              >
-                <Ionicons
-                  name="repeat-outline"
-                  size={15}
-                  color={comment.reposted ? Colors.primary : Colors.textTertiary}
-                />
-                {comment.repostsCount > 0 && (
-                  <Text style={[styles.commentActionText, comment.reposted && { color: Colors.primary }]}>
-                    {comment.repostsCount}
-                  </Text>
-                )}
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.commentAction}
-                onPress={() => router.push(`/forward/${comment.postId}?commentId=${comment.id}` as any)}
-                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-              >
-                <Ionicons name="arrow-redo-outline" size={15} color={Colors.textTertiary} />
-              </TouchableOpacity>
-            </View>
-            {/* Respostas colapsadas: só carregam do backend ao clicar */}
-            {comment.repliesCount > 0 && (
-              <TouchableOpacity
-                style={styles.repliesToggle}
-                onPress={() => expandReplies(comment)}
-                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-              >
-                {isLoading ? (
-                  <ActivityIndicator size="small" color={Colors.primary} />
-                ) : (
-                  <>
-                    <Ionicons
-                      name={isExpanded ? 'chevron-up' : 'chevron-down'}
-                      size={14}
-                      color={Colors.primary}
-                    />
-                    <Text style={styles.repliesToggleText}>
-                      {isExpanded
-                        ? t('postDetail.hideReplies')
-                        : t('postDetail.viewReplies', { count: comment.repliesCount })}
-                    </Text>
-                  </>
-                )}
-              </TouchableOpacity>
+            <Ionicons
+              name="repeat-outline"
+              size={15}
+              color={comment.reposted ? Colors.primary : Colors.textTertiary}
+            />
+            {comment.repostsCount > 0 && (
+              <Text style={[styles.commentActionText, comment.reposted && { color: Colors.primary }]}>
+                {comment.repostsCount}
+              </Text>
             )}
-          </View>
-        </View>
-        {isExpanded && replies.map((r) => renderComment(r, depth + 1))}
-      </View>
-    );
-  };
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.commentAction}
+            onPress={() => router.push(`/forward/${comment.postId}?commentId=${comment.id}` as any)}
+            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+          >
+            <Ionicons name="arrow-redo-outline" size={15} color={Colors.textTertiary} />
+          </TouchableOpacity>
+        </>
+      }
+    />
+  );
 
   const catColor = post ? Colors.category[post.category] ?? Colors.primary : Colors.primary;
 
@@ -621,7 +377,7 @@ export default function PostDetailScreen() {
         <View style={[styles.authorRow, typesOpen && { zIndex: 20 }]}>
           <TouchableOpacity
             style={styles.authorRowLeft}
-            onPress={() => router.push(`/user/${post.author.username}` as any)}
+            onPress={() => router.push(profilePath(post.author.username) as any)}
             activeOpacity={0.8}
             focusable={false}
           >
@@ -835,84 +591,15 @@ export default function PostDetailScreen() {
             renderItem={({ item }) => renderComment(item, 0)}
           />
 
-          {!!replyingTo && (
-            <View style={styles.replyBanner}>
-              <Ionicons name="arrow-undo" size={14} color={Colors.primary} />
-              <Text style={styles.replyBannerText} numberOfLines={1}>
-                {t('postDetail.replyingTo', { name: replyingTo.author.name })}
-              </Text>
-              <TouchableOpacity onPress={() => setReplyingTo(null)} hitSlop={10}>
-                <Ionicons name="close" size={16} color={Colors.textTertiary} />
-              </TouchableOpacity>
-            </View>
-          )}
-
-          {!!imageDraft && (
-            <View style={styles.imagePreviewRow}>
-              <View style={styles.imagePreviewWrap}>
-                <Image source={{ uri: imageDraft.localUri }} style={styles.imagePreview} resizeMode="cover" />
-                {imageDraft.uploading && (
-                  <View style={styles.imagePreviewOverlay}>
-                    <ActivityIndicator color="#fff" size="small" />
-                  </View>
-                )}
-                {/* O position:absolute vive num View simples, não no
-                    TouchableOpacity — nesta build, as classes internas de
-                    estado (cursor/touchAction) do próprio Touchable empatam
-                    em especificidade com "position: absolute" e vencem por
-                    ordem de inserção, jogando o botão pro fluxo normal (canto
-                    errado) em vez de flutuar no canto (ver mesmo comentário
-                    em components/ChatView.tsx). */}
-                <View style={styles.imagePreviewRemoveWrap}>
-                  <TouchableOpacity
-                    style={styles.imagePreviewRemove}
-                    onPress={() => setImageDraft(null)}
-                    disabled={imageDraft.uploading}
-                    hitSlop={8}
-                  >
-                    <Ionicons name="close" size={12} color="#fff" />
-                  </TouchableOpacity>
-                </View>
-              </View>
-            </View>
-          )}
-          {!!imageError && <Text style={styles.imageErrorText}>{imageError}</Text>}
-
-          <View style={styles.composer}>
-            <Image source={{ uri: user?.avatar }} style={styles.composerAvatar} />
-            <MentionInput
-              inputRef={inputRef}
-              containerStyle={styles.composerInputWrap}
-              style={[styles.composerInput, styles.composerInputInner]}
-              dropdownDirection="up"
-              placeholder={replyingTo ? t('postDetail.replyPlaceholder', { name: replyingTo.author.name }) : t('postDetail.commentPlaceholder')}
-              placeholderTextColor={Colors.textTertiary}
-              value={text}
-              onChangeText={setText}
-              multiline
-              onKeyPress={submitOnEnter(submit)}
-            />
-            <TouchableOpacity style={styles.attachBtn} onPress={openAttach} hitSlop={8}>
-              <Ionicons name="image-outline" size={20} color={Colors.textTertiary} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={submit}
-              disabled={(!text.trim() && !imageDraft?.url) || sending || !!imageDraft?.uploading || commentCooldown > 0}
-              style={[
-                styles.sendBtn,
-                ((!text.trim() && !imageDraft?.url) || sending || !!imageDraft?.uploading || commentCooldown > 0) && styles.sendBtnDisabled,
-              ]}
-              accessibilityLabel={commentCooldown > 0 ? t('rateLimit.cooldownButton') : undefined}
-            >
-              {sending ? (
-                <ActivityIndicator color="#fff" size="small" />
-              ) : commentCooldown > 0 ? (
-                <Ionicons name="time-outline" size={16} color="#fff" />
-              ) : (
-                <Ionicons name="send" size={16} color="#fff" />
-              )}
-            </TouchableOpacity>
-          </View>
+          <CommentComposer
+            avatar={user?.avatar}
+            inputRef={inputRef}
+            replyingToName={replyingTo?.author.name}
+            onCancelReply={() => setReplyingTo(null)}
+            onSubmit={submit}
+            cooldown={commentCooldown}
+            cooldownLabel={t('rateLimit.cooldownButton')}
+          />
         </KeyboardAvoidingView>
       )}
       </View>
@@ -947,24 +634,6 @@ export default function PostDetailScreen() {
         onClose={() => setReportComment(null)}
         targetType="comment"
         targetId={reportComment?.id ?? ''}
-      />
-      <ActionMenu
-        visible={attachMenuVisible}
-        onClose={() => setAttachMenuVisible(false)}
-        options={[
-          {
-            key: 'camera',
-            label: t('postDetail.takePhoto'),
-            icon: 'camera-outline',
-            onPress: () => pickCommentImage('camera'),
-          },
-          {
-            key: 'library',
-            label: t('postDetail.chooseFromLibrary'),
-            icon: 'image-outline',
-            onPress: () => pickCommentImage('library'),
-          },
-        ]}
       />
       <ImageViewerModal
         visible={!!viewerImage}
@@ -1042,14 +711,30 @@ export default function PostDetailScreen() {
                   onPress: () => setConfirmDeletePost(true),
                 },
               ]
-            : [{
-                key: 'report',
-                label: t('report.titles.post'),
-                icon: 'flag-outline' as const,
-                destructive: true,
-                onPress: () => setReportPostVisible(true),
-              }]
+            : [
+                {
+                  key: 'report',
+                  label: t('report.titles.post'),
+                  icon: 'flag-outline' as const,
+                  destructive: true,
+                  onPress: () => setReportPostVisible(true),
+                },
+                {
+                  key: 'block',
+                  label: t('block.menuBlock', { username: post?.author.username ?? '' }),
+                  icon: 'ban-outline' as const,
+                  destructive: true,
+                  onPress: () => setBlockAuthorVisible(true),
+                },
+              ]
         }
+      />
+      <BlockUserModal
+        user={post ? { id: post.author.id, name: post.author.name, isBlocked: false } : null}
+        visible={blockAuthorVisible}
+        onClose={() => setBlockAuthorVisible(false)}
+        // Bloqueado, o post deixa de existir pra quem vê (404 no backend).
+        onChange={(isBlocked) => isBlocked && goBack('/')}
       />
       <ReportModal
         visible={reportPostVisible}
@@ -1187,56 +872,6 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     backgroundColor: Colors.surface,
   },
 
-  commentSubtree: {
-    position: 'relative',
-  },
-  commentThread: {
-    backgroundColor: Colors.surface,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Colors.border,
-  },
-  comment: {
-    flexDirection: 'row',
-    gap: 10,
-    paddingRight: 16,
-    paddingVertical: 12,
-    position: 'relative',
-  },
-  // Linha vertical à esquerda das respostas, reforçando a hierarquia da thread.
-  threadLine: {
-    position: 'absolute',
-    top: 46,
-    bottom: 18,
-    width: 2,
-    backgroundColor: Colors.border,
-    borderRadius: 1,
-  },
-  // borderRadius aqui (não só na Image filha) é o que evita o hover vazar
-  // quadrado por fora do avatar redondo — mesma lógica do commentAction.
-  // alignSelf: sem isso o TouchableOpacity esticava pra altura inteira da
-  // linha (alignItems padrão da row é "stretch"), então o círculo virava uma
-  // cápsula alta (34 de largura por ~100+ de altura) em vez de um círculo.
-  commentAvatarBtn: { borderRadius: 17, alignSelf: 'flex-start' },
-  commentAvatar: { width: 34, height: 34, borderRadius: 17 },
-  commentMain: { flex: 1, minWidth: 0 },
-  commentBubble: {
-    paddingTop: 1,
-  },
-  commentHead: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 },
-  commentAuthor: { fontSize: 13, fontWeight: '700', color: Colors.text, flexShrink: 1 },
-  commentUsername: { fontSize: 12, color: Colors.textTertiary, fontWeight: '500', flexShrink: 1 },
-  commentTime: { fontSize: 11, color: Colors.textTertiary },
-  commentText: { fontSize: 14, color: Colors.textSecondary, lineHeight: 19 },
-  commentImageWrap: { marginTop: 8, alignSelf: 'flex-start' },
-  commentImage: { width: 160, height: 160, borderRadius: 12, backgroundColor: Colors.border },
-  commentActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginLeft: -8,
-    paddingTop: 6,
-  },
-  // Empurra os "..." para o fim do espaço horizontal do comentário.
-  commentMenuBtn: { marginLeft: 'auto' },
   // borderRadius aqui (não só num filho) é o que dá o hover redondo — ver
   // nota em lib/globalStyles.web.ts sobre `div[tabindex="0"]::after`.
   commentAction: {
@@ -1248,96 +883,4 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     borderRadius: 14,
   },
   commentActionText: { fontSize: 12, color: Colors.textTertiary, fontWeight: '600' },
-  repliesToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    alignSelf: 'flex-start',
-    paddingVertical: 6,
-    paddingLeft: 4,
-    minHeight: 26,
-  },
-  repliesToggleText: { fontSize: 12, color: Colors.primary, fontWeight: '700' },
-  replyBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    backgroundColor: Colors.primaryFaint,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Colors.border,
-  },
-  replyBannerText: { flex: 1, fontSize: 13, color: Colors.primary, fontWeight: '600' },
-
-  imagePreviewRow: {
-    paddingHorizontal: 12,
-    paddingTop: 10,
-    backgroundColor: Colors.surface,
-  },
-  imagePreviewWrap: { position: 'relative', width: 64, height: 64 },
-  imagePreview: { width: 64, height: 64, borderRadius: 12, backgroundColor: Colors.border },
-  imagePreviewOverlay: {
-    position: 'absolute',
-    inset: 0,
-    borderRadius: 12,
-    backgroundColor: 'rgba(15,23,42,0.45)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  } as any,
-  imagePreviewRemoveWrap: { position: 'absolute', top: -6, right: -6, width: 20, height: 20 },
-  imagePreviewRemove: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: Colors.error,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  imageErrorText: {
-    fontSize: 12,
-    color: Colors.error,
-    paddingHorizontal: 16,
-    paddingTop: 6,
-    backgroundColor: Colors.surface,
-  },
-
-  composer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Colors.border,
-    backgroundColor: Colors.surface,
-  },
-  composerAvatar: { width: 32, height: 32, borderRadius: 16 },
-  // Mesma caixa 38×38 do sendBtn — garante que os dois ícones fiquem
-  // exatamente na mesma altura em vez de só aproximarem por padding.
-  attachBtn: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
-  composerInput: {
-    flex: 1,
-    maxHeight: 100,
-    backgroundColor: Colors.background,
-    borderRadius: 18,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    fontSize: 14,
-    color: Colors.text,
-    outlineStyle: 'none',
-  } as any,
-  // MentionInput embrulha o campo num wrapper; ele ocupa a vaga flex:1 da
-  // linha e o input interno preenche a largura (sem flex vertical).
-  composerInputWrap: { flex: 1 },
-  composerInputInner: { flex: 0, alignSelf: 'stretch' },
-  sendBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: Colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sendBtnDisabled: { backgroundColor: Colors.textTertiary, opacity: 0.5 },
 });

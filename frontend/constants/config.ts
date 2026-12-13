@@ -336,6 +336,9 @@ export const MAX_POST_MEDIA = 10;
 // ── Comentários (ver app/post/[id].tsx) ──────────────────────────────
 // Além dessa profundidade, não indenta mais (evita "escada" infinita).
 export const MAX_COMMENT_INDENT_DEPTH = 4;
+// Abrir/fechar as respostas de um comentário: a caixa da thread cresce/encolhe
+// com fade em vez de as respostas surgirem de uma vez.
+export const COMMENT_REPLIES_EXPAND_MS = 240;
 
 // ── Ajuda / chamados de suporte (ver app/help/index.tsx) ─────────────
 export const MAX_TICKET_SUBJECT = 120;
