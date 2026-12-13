@@ -268,6 +268,9 @@ export const MAP_NEIGHBORHOOD_RESOLVE_DELAY_MS = 600;
 // "continuo aqui" (sem geocodificar); senão, a presença completa.
 export const PRESENCE_REFRESH_MS = 15 * 60_000;
 export const PRESENCE_MOVE_THRESHOLD_M = 150;
+// Envio que falhou (sem rede, servidor fora, 429 do escopo `geo`...) tenta
+// de novo depois disto — nunca na hora, senão vira laço.
+export const PRESENCE_RETRY_MS = 60_000;
 
 // ── Bairros (ver app/neighborhoods/index.tsx) ────────────────────────
 // Limites dos bairros da cidade: na primeira vez o servidor busca em segundo

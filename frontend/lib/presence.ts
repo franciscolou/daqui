@@ -13,13 +13,17 @@
 //
 // Liga/desliga junto com push/analytics em lib/auth.tsx.
 import { AppState, AppStateStatus, Platform } from 'react-native';
-import { PRESENCE_MOVE_THRESHOLD_M, PRESENCE_REFRESH_MS } from '../constants/config';
-import { api } from './api';
+import { PRESENCE_MOVE_THRESHOLD_M, PRESENCE_REFRESH_MS, PRESENCE_RETRY_MS } from '../constants/config';
+import { api, ApiError } from './api';
 import { Coords, getDeviceCoordsIfGranted, haversineMeters } from './location';
 
 let enabled = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
-let lastSentAt = 0; // último envio (completo ou "continuo aqui")
+// Quando tentar de novo. Todo ciclo que chega a rodar empurra isto pra
+// frente — sucesso pro próximo intervalo, falha pra PRESENCE_RETRY_MS —,
+// então nunca reagenda pra "agora" (antes, falha não mexia no relógio e o
+// heartbeat batia sem parar, até em 429).
+let nextAt = 0;
 let lastFull: Coords | null = null; // ponto do último envio completo
 let running = false;
 let unsubscribe: (() => void) | null = null;
@@ -28,7 +32,7 @@ let unsubscribe: (() => void) | null = null;
 // avisa aqui — o próximo ciclo compara com esse ponto e conta a partir dele.
 export function rememberPresence(coords: Coords): void {
   lastFull = coords;
-  lastSentAt = Date.now();
+  nextAt = Date.now() + PRESENCE_REFRESH_MS;
 }
 
 function isForeground(): boolean {
@@ -36,39 +40,47 @@ function isForeground(): boolean {
   return AppState.currentState === 'active';
 }
 
+// Um ciclo. Só quem de fato roda reagenda: chamado com outro ciclo em
+// andamento ou com o app em segundo plano, não faz nada (o que está rodando
+// reagenda ao terminar; a volta pro primeiro plano chama `onForeground`).
 async function tick(): Promise<void> {
   if (!enabled || running || !isForeground()) return;
   running = true;
   try {
     const coords = await getDeviceCoordsIfGranted();
-    if (!coords || !enabled) return;
+    if (!enabled) return;
+    if (!coords) {
+      // Sem permissão: nada a enviar; confere de novo no próximo intervalo.
+      nextAt = Date.now() + PRESENCE_REFRESH_MS;
+      return;
+    }
     const stayed = lastFull != null && haversineMeters(lastFull, coords) < PRESENCE_MOVE_THRESHOLD_M;
     if (stayed && (await api.refreshPresence())) {
-      lastSentAt = Date.now();
+      nextAt = Date.now() + PRESENCE_REFRESH_MS;
       return;
     }
     await api.reportPresence(coords.latitude, coords.longitude);
     rememberPresence(coords);
-  } catch {
-    // Best-effort: sem rede, bairro não resolvido etc. — tenta no próximo ciclo.
+  } catch (e) {
+    // Best-effort: sem rede, bairro não resolvido, limite estourado — espera
+    // e tenta de novo (o 429 já mostra o aviso de limite; não insiste antes).
+    nextAt = Date.now() + (e instanceof ApiError && e.status === 429 ? PRESENCE_REFRESH_MS : PRESENCE_RETRY_MS);
   } finally {
     running = false;
+    schedule();
   }
 }
 
 function schedule(): void {
   clearTimeout(timer);
-  if (!enabled) return;
-  const wait = Math.max(0, lastSentAt + PRESENCE_REFRESH_MS - Date.now());
-  timer = setTimeout(() => {
-    void tick().finally(schedule);
-  }, wait);
+  if (!enabled || !isForeground()) return;
+  timer = setTimeout(() => void tick(), Math.max(0, nextAt - Date.now()));
 }
 
-// Voltou pro primeiro plano: se já passou do intervalo, envia na hora.
+// Voltou pro primeiro plano: se já passou da hora, envia agora.
 function onForeground(): void {
-  if (!enabled) return;
-  if (Date.now() - lastSentAt >= PRESENCE_REFRESH_MS) void tick().finally(schedule);
+  if (!enabled || running) return;
+  if (Date.now() >= nextAt) void tick();
   else schedule();
 }
 
@@ -95,6 +107,6 @@ export function disablePresence(): void {
   clearTimeout(timer);
   unsubscribe?.();
   unsubscribe = null;
-  lastSentAt = 0;
+  nextAt = 0;
   lastFull = null;
 }
