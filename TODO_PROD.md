@@ -15,11 +15,11 @@ Escopo: backend + web. **Não inclui publicação nas lojas iOS/Android** (EAS B
 ## 🔴 Bloqueador central: domínio próprio
 
 Vários itens abaixo dependem só disso. Sem domínio, ficam presos:
-- `ADS_CHECKOUT_SUCCESS_URL`/`ADS_CHECKOUT_CANCEL_URL` (Asaas rejeita `localhost`, confirmado testando)
+- Retorno do checkout do Asaas, derivado do `BASE_URL` (Asaas rejeita `localhost`, confirmado testando)
 - Webhook do Asaas (precisa de URL pública)
 - `R2_PUBLIC_URL` custom (hoje usa `r2.dev`, que é rate-limited — "should only be used for development")
 - Verificação de domínio no Resend (e-mail transacional)
-- `FRONTEND_URL`, `MODERATOR_URL`, `ADS_ADMIN_URL` de produção
+- `BASE_URL` de produção (origem única: app em `/`, API em `/api/v1`, moderação em `/admin`, anúncios em `/ads`)
 
 ## Infra / deploy do backend
 
@@ -27,9 +27,9 @@ Vários itens abaixo dependem só disso. Sem domínio, ficam presos:
 - [ ] Auto-restart do processo (systemd `Restart=always` ou restart policy do Docker/plataforma escolhida) — é o que dá a maior parte da "confiabilidade" numa instância única
 - [ ] Rodar `alembic upgrade head` no banco de produção
 - [ ] Preencher as env vars de produção (ver seção abaixo)
-- [ ] CORS: trocar `allow_origins=["*"]` (`main.py`) pelos domínios reais (app web, `moderator/`, `ads-admin/`)
-- [ ] HTTPS/TLS na frente do backend
-- [ ] Apontar `EXPO_PUBLIC_API_URL`/`EXPO_PUBLIC_ADS_API_URL` (frontend) pro domínio de produção
+- [x] CORS: fora de `development` só aceita o `BASE_URL` (app e painéis estão na mesma origem da API)
+- [ ] Subir o `deploy/Caddyfile` (HTTPS automático, origem única) com o build de `deploy/build-web.sh` e o uvicorn com `--proxy-headers --forwarded-allow-ips=127.0.0.1`
+- [ ] Apontar `EXPO_PUBLIC_API_URL`/`EXPO_PUBLIC_ADS_API_URL` do **build nativo** (EAS) pra `<BASE_URL>/api/v1` — a web já usa a própria origem
 
 ## Variáveis de ambiente — o que falta valor real
 
@@ -37,15 +37,13 @@ Vários itens abaixo dependem só disso. Sem domínio, ficam presos:
 |---|---|---|
 | `ASAAS_API_KEY` | chave **sandbox** (`$aact_hmlg_...`) | trocar pela chave de **produção** (`$aact_prod_...`), de uma conta Asaas de produção separada |
 | Chave PIX no Asaas | criada só no **sandbox** | criar de novo na conta de **produção** (Pix → Minhas Chaves) — sandbox e produção são contas independentes |
-| `ASAAS_WEBHOOK_TOKEN` | vazio | escolher um valor forte, configurar o Webhook no dashboard do Asaas (produção) apontando pra `{domínio}/api/v1/ads/webhook/asaas`, evento `PAYMENT_CONFIRMED` |
-| `ADS_CHECKOUT_SUCCESS_URL`/`CANCEL_URL` | `localhost:8081` | domínio de produção (bloqueado por domínio) |
+| `ASAAS_WEBHOOK_TOKEN` | vazio | escolher um valor forte, configurar o Webhook no dashboard do Asaas (produção) apontando pra `{BASE_URL}/api/v1/ads/webhook/asaas`, evento `PAYMENT_CONFIRMED` |
 | `RESEND_API_KEY` | vazio (e-mail só loga no console) | conta Resend real + domínio verificado |
 | `EMAIL_FROM` | `Daqui <team.daqui@gmail.com>` | precisa ser um endereço do **domínio verificado** no Resend — não dá pra verificar `gmail.com` (não é seu), então isso muda quando tiver domínio próprio |
 | `R2_PUBLIC_URL` | `pub-....r2.dev` | conectar domínio customizado (`media.daqui.com` ou similar) no bucket R2 — `r2.dev` é rate-limited, não é pra produção |
-| `FRONTEND_URL` / `MODERATOR_URL` / `ADS_ADMIN_URL` | `localhost` | URLs de produção |
+| `BASE_URL` | `http://localhost:8080` (gateway de dev) | domínio de produção — dele saem o link de redefinição de senha, os convites de staff (`/admin`, `/ads`), o retorno do checkout do Asaas (`/advertise/checkout...`) e os links assinados de mídia |
 | `MESSAGE_ENCRYPTION_KEY` | vazia (dev deriva do `SECRET_KEY`) | gerar 32 bytes aleatórios em base64 (comando no `.env.example`), **guardar uma cópia fora do servidor** (sem ela as mensagens ficam ilegíveis) e só então rodar `alembic upgrade head` em produção, que cifra o que já existir com essa chave. A API não sobe em produção sem ela |
 | `R2_PRIVATE_BUCKET_NAME` | vazio | criar um segundo bucket R2 **sem** acesso público, para fotos e vídeos de conversas (links assinados). A API não sobe em produção com R2 configurado e sem ele |
-| `PUBLIC_API_URL` | vazio (usa o host da requisição) | URL pública da API, para os links assinados de mídia saírem com o domínio certo atrás do proxy |
 | `SECRET_KEY` | valor real gerado | ✅ ok, só confirmar que é diferente entre ambientes se houver staging |
 | `HERE_API_KEY` | preenchida | ✅ ok — mas o free tier específico do plano de Geocoding & Search nunca foi confirmado por documentação; checar limite na conta antes de depender disso sob carga real |
 | `GOOGLE_WEB_CLIENT_ID` | preenchida | parece ok, mas **login com Google nunca foi testado de ponta a ponta** nesta sessão — vale validar antes do lançamento |
