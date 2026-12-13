@@ -23,6 +23,7 @@ import { CONTENT_MAX_W } from '../components/WideLayout';
 import BlockUserModal from '../components/BlockUserModal';
 import HomeNeighborhoodSetup from '../components/HomeNeighborhoodSetup';
 import { maskDocument } from '../lib/brDocuments';
+import { goBack } from '../lib/navigation';
 
 // Larguras fixas das colunas (mesmo modelo do FeedLayout, centralizado).
 const LEFT_W = 220;
@@ -156,7 +157,7 @@ export default function SettingsScreen() {
           <View style={styles.mobileHeader}>
             <TouchableOpacity
               style={styles.mobileHeaderButton}
-              onPress={() => router.back()}
+              onPress={() => goBack('/')}
               activeOpacity={0.7}
               accessibilityRole="button"
               accessibilityLabel={t('common.back')}

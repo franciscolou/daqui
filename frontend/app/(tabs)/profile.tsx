@@ -22,8 +22,10 @@ import AdPostCard from '../../components/AdPostCard';
 import ProfileHeader from '../../components/ProfileHeader';
 import ProfileCategoryFilter, { effectiveProfileCategory } from '../../components/ProfileCategoryFilter';
 import MobileMenu from '../../components/MobileMenu';
+import { PostCardSkeleton } from '../../components/Skeleton';
 import { useRegisterScrollToTop } from '../../lib/scrollToTop';
 import { useT } from '../../lib/i18n';
+import { goBack } from '../../lib/navigation';
 
 const normalizeSearch = (value: string) =>
   value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR').trim();
@@ -41,6 +43,7 @@ export default function ProfileScreen() {
   const [linkedAds, setLinkedAds] = useState<Ad[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [category, setCategory] = useState<PostCategory | null>(null);
+  const [timelineLoaded, setTimelineLoaded] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
 
   useRegisterScrollToTop('profile', () => {
@@ -50,8 +53,16 @@ export default function ProfileScreen() {
   useFocusEffect(
     useCallback(() => {
       if (!user) return;
-      api.getUserPosts(user.id).then(setMyPosts).catch(() => setMyPosts([]));
-      adsApi.getLinkedPosts(user.id, user.id).then(setLinkedAds).catch(() => setLinkedAds([]));
+      // As duas listas chegam juntas: a timeline só troca o skeleton pelo
+      // conteúdo (ou pelo "nenhum post") quando as duas responderam.
+      Promise.all([
+        api.getUserPosts(user.id).catch(() => [] as Post[]),
+        adsApi.getLinkedPosts(user.id).catch(() => [] as Ad[]),
+      ]).then(([posts, ads]) => {
+        setMyPosts(posts);
+        setLinkedAds(ads);
+        setTimelineLoaded(true);
+      });
     }, [user]),
   );
 
@@ -129,7 +140,9 @@ export default function ProfileScreen() {
       <View style={styles.timelineSection}>
         <Text style={styles.timelineTitle}>{t('profile.myPosts')}</Text>
         <ProfileCategoryFilter posts={myPosts} selected={activeCategory} onChange={setCategory} />
-        {visibleTimelineItems.length === 0 ? (
+        {!timelineLoaded ? (
+          <PostCardSkeleton count={2} />
+        ) : visibleTimelineItems.length === 0 ? (
           <View style={styles.noPosts}>
             <Ionicons
               name={searchQuery || activeCategory ? 'search-outline' : 'document-text-outline'}
@@ -156,7 +169,7 @@ export default function ProfileScreen() {
         <View style={styles.mobileHeader}>
           <TouchableOpacity
             style={styles.mobileHeaderButton}
-            onPress={() => router.back()}
+            onPress={() => goBack('/')}
             activeOpacity={0.7}
             accessibilityRole="button"
             accessibilityLabel={t('common.back')}
