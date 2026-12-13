@@ -1,27 +1,30 @@
+import { useEffect } from 'react';
 import {
   View,
   Text,
   StyleSheet,
-  Image,
   Modal,
   Pressable,
   TouchableOpacity,
-  TextInput,
-  FlatList,
+  useWindowDimensions,
 } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useMemo, useState } from 'react';
 import { Palette } from '../constants/Colors';
+import { DESKTOP_BREAKPOINT } from '../constants/config';
 import { User } from '../data/mock';
-import { api } from '../lib/api';
 import { useTheme, useThemedStyles } from '../lib/theme';
 import { useT } from '../lib/i18n';
-import { ListRowSkeleton } from './Skeleton';
 import { GlassBackdrop, glassSurface } from '../lib/glass';
+import { profilePath } from '../lib/routes';
+import LikersList from './LikersList';
+import { ModalGlassScope } from '../lib/rootBlurTarget';
 
-/** Modal "Curtidas": lista quem curtiu um post, com busca por nome/@username.
- * Tocar num curtidor fecha o modal e vai pro perfil dele. */
+/**
+ * "Curtidas": lista quem curtiu um post, com busca por nome/@username. Modal
+ * no desktop; no mobile, abrir vira navegar pra tela cheia (app/likers/[postId].tsx),
+ * mesmo esquema do ReportModal. Tocar num curtidor vai pro perfil dele.
+ */
 export default function LikersModal({
   visible,
   postId,
@@ -34,36 +37,23 @@ export default function LikersModal({
   const { t } = useT();
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
-  const [likers, setLikers] = useState<User[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [search, setSearch] = useState('');
+  const { width } = useWindowDimensions();
+  const isWide = width >= DESKTOP_BREAKPOINT;
 
   useEffect(() => {
-    if (!visible) return;
-    setLoading(true);
-    setSearch('');
-    api
-      .getPostLikers(postId)
-      .then(setLikers)
-      .catch(() => setLikers([]))
-      .finally(() => setLoading(false));
-  }, [visible, postId]);
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return likers;
-    return likers.filter(
-      (u) => u.name.toLowerCase().includes(q) || u.username.toLowerCase().includes(q),
-    );
-  }, [likers, search]);
+    if (!visible || isWide) return;
+    router.push(`/likers/${postId}` as any);
+    onClose();
+  }, [visible, isWide, postId, onClose]);
 
   const goToProfile = (user: User) => {
     onClose();
-    router.push(`/user/${user.username}` as any);
+    router.push(profilePath(user.username) as any);
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={visible && isWide} transparent animationType="fade" onRequestClose={onClose}>
+      <ModalGlassScope>
       <Pressable style={styles.overlay} onPress={onClose} tabIndex={-1}>
         <Pressable style={[styles.card, glassSurface(Colors, 20)]} onPress={() => {}} tabIndex={-1}>
           <GlassBackdrop radius={20} interactive={false} />
@@ -74,55 +64,18 @@ export default function LikersModal({
             </TouchableOpacity>
           </View>
 
-          <View style={styles.searchBar}>
-            <Ionicons name="search-outline" size={16} color={Colors.textTertiary} />
-            <TextInput
-              style={styles.searchInput}
-              placeholder={t('common.search')}
-              placeholderTextColor={Colors.textTertiary}
-              value={search}
-              onChangeText={setSearch}
-            />
-          </View>
-
-          {loading ? (
-            <ListRowSkeleton count={5} />
-          ) : (
-            <FlatList
-              data={filtered}
-              keyExtractor={(u) => u.id}
-              keyboardShouldPersistTaps="handled"
-              style={styles.list}
-              ListEmptyComponent={
-                <Text style={styles.empty}>
-                  {search ? t('likers.notFound') : t('likers.empty')}
-                </Text>
-              }
-              renderItem={({ item }) => (
-                <TouchableOpacity
-                  style={styles.row}
-                  activeOpacity={0.7}
-                  onPress={() => goToProfile(item)}
-                >
-                  <Image source={{ uri: item.avatar }} style={styles.avatar} />
-                  <View style={styles.rowInfo}>
-                    <Text style={styles.rowName} numberOfLines={1}>{item.name}</Text>
-                    <Text style={styles.rowSub} numberOfLines={1}>@{item.username}</Text>
-                  </View>
-                </TouchableOpacity>
-              )}
-            />
-          )}
+          {visible && isWide && <LikersList postId={postId} onSelect={goToProfile} />}
         </Pressable>
       </Pressable>
-    </Modal>
+      </ModalGlassScope>
+      </Modal>
   );
 }
 
 const makeStyles = (Colors: Palette) => StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(15,23,42,0.45)',
+    backgroundColor: Colors.scrim,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
@@ -137,30 +90,4 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
   headerTitle: { fontSize: 18, fontWeight: '800', color: Colors.text },
   closeBtn: { width: 30, height: 30, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
-  searchBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: Colors.background,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    height: 40,
-    marginBottom: 8,
-  },
-  searchInput: { flex: 1, fontSize: 14, color: Colors.text, outlineStyle: 'none' } as any,
-  loader: { marginVertical: 24 },
-  list: { flexGrow: 0 },
-  empty: { fontSize: 14, color: Colors.textTertiary, textAlign: 'center', paddingVertical: 24 },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 8,
-    paddingHorizontal: 8,
-    borderRadius: 12,
-  },
-  avatar: { width: 42, height: 42, borderRadius: 14, backgroundColor: Colors.border },
-  rowInfo: { flex: 1, minWidth: 0 },
-  rowName: { fontSize: 14, fontWeight: '700', color: Colors.text },
-  rowSub: { fontSize: 12, color: Colors.textTertiary, marginTop: 1 },
 });

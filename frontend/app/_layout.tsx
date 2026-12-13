@@ -82,6 +82,9 @@ export default function RootLayout() {
                   <Stack.Screen name="neighbors/index" />
                   <Stack.Screen name="neighborhoods/index" />
                   <Stack.Screen name="rate/index" />
+                  <Stack.Screen name="report/index" />
+                  <Stack.Screen name="likers/[postId]" />
+                  <Stack.Screen name="removed/[id]" />
                   <Stack.Screen name="help/index" />
                   <Stack.Screen name="forward/[postId]" />
                   <Stack.Screen name="quote/[postId]" />

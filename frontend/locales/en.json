@@ -259,6 +259,7 @@
   "removed": {
     "post": "Post removed",
     "comment": "Comment removed",
+    "unavailable": "This preview is no longer available. Open it again from the Notifications tab.",
     "noticeBefore": "This content was removed by moderation and is no longer available in the app. See section 5 of the"
   },
   "rate": {

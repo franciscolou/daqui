@@ -362,9 +362,11 @@ export const EVENT_TYPE_BURST_LONG_PRESS_MS = 350;
 // ── Avaliação do app (ver lib/useRateForm.ts) ────────────────────────
 export const RATE_COMMENT_MAX_LENGTH = 1000;
 
-// ── Denúncias (ver components/ReportModal.tsx) ───────────────────────
+// ── Denúncias (ver components/ReportForm.tsx) ────────────────────────
 // Diferente de RATE_COMMENT_MAX_LENGTH acima — regra própria, não é a mesma.
 export const REPORT_COMMENT_MAX_LENGTH = 3000;
+// Tempo com a confirmação de envio na tela antes de fechar sozinho.
+export const REPORT_SUCCESS_CLOSE_MS = 1400;
 
 // ── Enquetes (ver components/PollEditor.tsx) ─────────────────────────
 export const MAX_POLL_OPTIONS = 10;

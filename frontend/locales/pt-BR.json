@@ -259,6 +259,7 @@
   "removed": {
     "post": "Post removido",
     "comment": "Comentário removido",
+    "unavailable": "Esta prévia não está mais disponível. Abra de novo pela aba Novidades.",
     "noticeBefore": "Este conteúdo foi removido pela moderação e não está mais disponível no app. Consulte a seção 5 dos"
   },
   "rate": {
