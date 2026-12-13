@@ -12,7 +12,10 @@ import { AuthProvider, useAuth } from '../lib/auth';
 import { daquiGeoAdapter } from '../lib/daquiGeo';
 import { GeoProvider } from '../lib/geoProvider';
 import { I18nProvider } from '../lib/i18n';
+import { KeyboardInset } from '../lib/keyboardInset';
+import { RootBlurTarget } from '../lib/rootBlurTarget';
 import { recordTouchPoint } from '../lib/menuAnchor';
+import { isPanelPath } from '../lib/panelRoute';
 import { addNotificationTapListener } from '../lib/push';
 import { RealtimeProvider } from '../lib/realtime';
 import { ScrollToTopProvider } from '../lib/scrollToTop';
@@ -32,12 +35,13 @@ function PushNotificationTapHandler() {
 }
 
 // Reporta cada troca de rota pro tracker de uso (ver lib/analytics.ts) — só
-// enquanto autenticado, telas de login/cadastro ficam de fora de propósito.
+// enquanto autenticado, telas de login/cadastro ficam de fora de propósito,
+// e os painéis internos (/admin, /ads) também: não são uso do app.
 function AnalyticsRouteTracker() {
   const pathname = usePathname();
   const { user } = useAuth();
   useEffect(() => {
-    if (user) trackScreenView(normalizeScreen(pathname));
+    if (user && !isPanelPath(pathname)) trackScreenView(normalizeScreen(pathname));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname, user?.id]);
   return null;
@@ -63,12 +67,15 @@ export default function RootLayout() {
                 <ThemedStatusBar />
                 <PushNotificationTapHandler />
                 <AnalyticsRouteTracker />
+                {/* Android: o vidro dos modais desfoca o app por este alvo (lib/rootBlurTarget). */}
+                <RootBlurTarget>
+                <KeyboardInset>
                 <Stack screenOptions={{ headerShown: false }}>
                   <Stack.Screen name="index" />
                   <Stack.Screen name="(auth)" />
                   <Stack.Screen name="(tabs)" />
-                  <Stack.Screen name="user/[username]" />
-                  <Stack.Screen name="[username]/post/[publicId]" />
+                  <Stack.Screen name="[handle]/index" />
+                  <Stack.Screen name="[handle]/post/[publicId]" />
                   <Stack.Screen name="ad/[id]" />
                   <Stack.Screen name="poll/[id]" />
                   <Stack.Screen name="messages/[username]/index" />
@@ -99,7 +106,11 @@ export default function RootLayout() {
                   <Stack.Screen name="settings" />
                   <Stack.Screen name="legal/terms" />
                   <Stack.Screen name="legal/privacy" />
+                  <Stack.Screen name="admin/index" />
+                  <Stack.Screen name="ads/index" />
                 </Stack>
+                </KeyboardInset>
+                </RootBlurTarget>
                 <RateLimitBanner />
               </ScrollToTopProvider>
             </GeoProvider>
