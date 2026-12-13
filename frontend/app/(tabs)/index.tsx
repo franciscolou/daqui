@@ -89,6 +89,8 @@ export default function FeedScreen() {
   const [error, setError] = useState<string | null>(null);
   const listRef = useRef<FlatList<FeedItem>>(null);
   const scrollOffsetRef = useRef(getScreenMemory('feed.scrollY', 0));
+  // Offset salvo ainda a restaurar nesta montagem (0 = já restaurado/nada a fazer).
+  const pendingScrollRestoreRef = useRef(getScreenMemory('feed.scrollY', 0));
 
   // Visualização ativa e preferência de "redondezas" por visualização.
   // Padrão "perto de mim": "Meu bairro" pode exigir configurar o bairro antes.
@@ -357,6 +359,9 @@ export default function FeedScreen() {
   const handlePostDeleted = useCallback((postId: string) => {
     setPosts((prev) => prev.filter((p) => p.id !== postId));
   }, []);
+  const handleAuthorBlocked = useCallback((authorId: string) => {
+    setPosts((prev) => prev.filter((p) => p.author.id !== authorId));
+  }, []);
 
   const switchView = useCallback((mode: ViewMode) => {
     if (mode === viewMode) {
@@ -416,6 +421,7 @@ export default function FeedScreen() {
     // no início, passa a funcionar como atualização explícita no desktop.
     if (scrollOffsetRef.current > 8) {
       scrollOffsetRef.current = 0;
+      pendingScrollRestoreRef.current = 0;
       setScreenMemory('feed.scrollY', 0);
       listRef.current?.scrollToOffset({ offset: 0, animated: true });
       return;
@@ -644,6 +650,7 @@ export default function FeedScreen() {
               style={styles.saleHideSoldRow}
               onPress={() => setSaleHideSold((v) => !v)}
               activeOpacity={0.8}
+              id="sale-hide-sold-no-hover"
             >
               <View style={[styles.checkbox, saleHideSold && styles.checkboxChecked]}>
                 {saleHideSold && <Ionicons name="checkmark" size={12} color="#fff" />}
@@ -702,7 +709,9 @@ export default function FeedScreen() {
         </View>
       );
     }
-    if (loading) return <PostCardSkeleton />;
+    // Com posts em mãos mas a lista ainda vazia, a intercalação de anúncios
+    // (efeito assíncrono acima) ainda não terminou — não é feed vazio.
+    if (loading || filteredPosts.length > 0) return <PostCardSkeleton />;
     return (
       <View style={styles.feedState}>
         <Ionicons
@@ -796,15 +805,21 @@ export default function FeedScreen() {
         setScreenMemory('feed.scrollY', y);
       }}
       scrollEventThrottle={100}
-      onContentSizeChange={() => {
-        const y = getScreenMemory('feed.scrollY', 0);
-        if (y > 0) listRef.current?.scrollToOffset({ offset: y, animated: false });
+      onContentSizeChange={(_w, h) => {
+        // Restaura a posição salva UMA vez, quando o conteúdo já é alto o
+        // bastante pra ela. Restaurar a cada mudança de tamanho (página nova,
+        // spinner do rodapé) puxava a lista de volta pra um offset atrasado
+        // pelo throttle do onScroll — a tela tremia enquanto carregava.
+        const y = pendingScrollRestoreRef.current;
+        if (y <= 0 || h < y) return;
+        pendingScrollRestoreRef.current = 0;
+        listRef.current?.scrollToOffset({ offset: y, animated: false });
       }}
       viewabilityConfigCallbackPairs={viewabilityPairs.current}
       ListHeaderComponent={feedHeader}
       renderItem={({ item }) => (
         <Animated.View style={contentStyle}>
-          {item.kind === 'post' ? <PostCard post={item.post} onDeleted={handlePostDeleted} /> : <AdPostCard ad={item.ad} viewerId={adViewerId} viewerUserId={user?.id} />}
+          {item.kind === 'post' ? <PostCard post={item.post} onDeleted={handlePostDeleted} onAuthorBlocked={handleAuthorBlocked} /> : <AdPostCard ad={item.ad} viewerId={adViewerId} viewerUserId={user?.id} />}
         </Animated.View>
       )}
       contentContainerStyle={styles.listContent}
@@ -814,10 +829,11 @@ export default function FeedScreen() {
       ListEmptyComponent={renderEmpty}
       onEndReached={loadMorePosts}
       onEndReachedThreshold={0.6}
+      // Altura fixa: o spinner aparecer/sumir não mexe no tamanho do conteúdo.
       ListFooterComponent={
-        loadingMorePosts ? (
+        feedItems.length ? (
           <View style={styles.feedFooterLoading}>
-            <ActivityIndicator color={Colors.primary} size="small" />
+            {loadingMorePosts && <ActivityIndicator color={Colors.primary} size="small" />}
           </View>
         ) : null
       }
@@ -1103,7 +1119,7 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
   },
 
   listContent: { paddingBottom: 24 },
-  feedFooterLoading: { paddingVertical: 20, alignItems: 'center' },
+  feedFooterLoading: { height: 60, alignItems: 'center', justifyContent: 'center' },
   feedState: {
     alignItems: 'center',
     justifyContent: 'center',

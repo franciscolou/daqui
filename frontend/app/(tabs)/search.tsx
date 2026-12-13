@@ -32,6 +32,8 @@ import LeftSidebar from '../../components/LeftSidebar';
 import RightSidebar from '../../components/RightSidebar';
 import AdSearchPoster from '../../components/AdSearchPoster';
 import { ListRowSkeleton, PostCardSkeleton } from '../../components/Skeleton';
+import { profilePath } from '../../lib/routes';
+import { ROUND_ICON_HIT } from '../../lib/iconHit';
 
 export default function SearchScreen() {
   const { width } = useWindowDimensions();
@@ -208,6 +210,9 @@ export default function SearchScreen() {
   const handlePostDeleted = (postId: string) => {
     setPosts((prev) => prev.filter((p) => p.id !== postId));
   };
+  const handleAuthorBlocked = (authorId: string) => {
+    setPosts((prev) => prev.filter((p) => p.author.id !== authorId));
+  };
 
   const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     setScreenMemory('search.scrollY', e.nativeEvent.contentOffset.y);
@@ -239,7 +244,7 @@ export default function SearchScreen() {
             onSubmitEditing={() => runSearch(query, type)}
           />
           {query.length > 0 && (
-            <TouchableOpacity onPress={clear} hitSlop={8}>
+            <TouchableOpacity style={ROUND_ICON_HIT} onPress={clear} hitSlop={8}>
               <Ionicons name="close-circle" size={18} color={Colors.textTertiary} />
             </TouchableOpacity>
           )}
@@ -275,10 +280,13 @@ export default function SearchScreen() {
         </>
       ) : !query.trim() ? (
         <>
-          <View style={styles.state}>
-            <Ionicons name="search-outline" size={34} color={Colors.textTertiary} />
-            <Text style={styles.stateText}>{t('search.emptyState')}</Text>
-          </View>
+          {/* Com anúncio, ele fica no topo (o aviso só aparece sem nenhum). */}
+          {!ads.length && (
+            <View style={styles.state}>
+              <Ionicons name="search-outline" size={34} color={Colors.textTertiary} />
+              <Text style={styles.stateText}>{t('search.emptyState')}</Text>
+            </View>
+          )}
           {ads.map((a) => (
             <AdSearchPoster key={a.id} ad={a} viewerId={adViewerId} neighborhood={user?.neighborhood} />
           ))}
@@ -304,7 +312,7 @@ export default function SearchScreen() {
                   key={u.id}
                   style={styles.userRow}
                   activeOpacity={0.7}
-                  onPress={() => router.push(`/user/${u.username}` as any)}
+                  onPress={() => router.push(profilePath(u.username) as any)}
                 >
                   <Image source={{ uri: u.avatar }} style={styles.userAvatar} />
                   <View style={styles.userInfo}>
@@ -329,7 +337,7 @@ export default function SearchScreen() {
           {showPosts && posts.length > 0 && (
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>{t('search.sectionPosts')}</Text>
-              {posts.map((p) => <PostCard key={p.id} post={p} onDeleted={handlePostDeleted} />)}
+              {posts.map((p) => <PostCard key={p.id} post={p} onDeleted={handlePostDeleted} onAuthorBlocked={handleAuthorBlocked} />)}
             </View>
           )}
         </>

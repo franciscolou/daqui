@@ -374,36 +374,51 @@ function PostDetailScreen() {
   const header = post && (
     <View>
       <View style={styles.post}>
+        {/* Faixa vermelha na esquerda, como no feed. */}
+        {post.important && <View style={styles.importantBar} />}
         <View style={[styles.authorRow, typesOpen && { zIndex: 20 }]}>
           <TouchableOpacity
-            style={styles.authorRowLeft}
             onPress={() => router.push(profilePath(post.author.username) as any)}
             activeOpacity={0.8}
             focusable={false}
           >
             <Image source={{ uri: post.author.avatar }} style={styles.avatar} />
-            <View style={{ flex: 1 }}>
-              <View style={styles.authorNameRow}>
+          </TouchableOpacity>
+          <View style={styles.authorCol}>
+            <View style={styles.authorNameRow}>
+              <TouchableOpacity
+                style={styles.authorNameLink}
+                onPress={() => router.push(profilePath(post.author.username) as any)}
+                activeOpacity={0.8}
+                focusable={false}
+              >
                 <Text style={styles.authorName} numberOfLines={1}>{post.author.name}</Text>
                 {!!post.author.username && (
                   <Text style={styles.authorUsername} numberOfLines={1}>@{post.author.username}</Text>
                 )}
-                {post.authorIsResident && <ResidentBadge />}
+              </TouchableOpacity>
+              {post.authorIsResident && <ResidentBadge neighborhood={post.neighborhood} />}
+            </View>
+            {/* Abaixo do nome, pra sobrar espaço pra nome e @: categoria,
+                tipos do evento ("Tipo +N", os demais pulam pra fora no
+                hover/toque longo — mesmo do feed) e "Importante". */}
+            <View style={styles.catRow}>
+              <View style={[styles.catTag, { backgroundColor: catColor + '18' }]}>
+                <Ionicons name={CATEGORY_ICONS[post.category] as any} size={10} color={catColor} />
+                <Text style={[styles.catText, { color: catColor }]}>
+                  {t(`categories.${post.category}`)}
+                </Text>
               </View>
+              {post.category === 'evento' && !!post.eventTypes?.length && (
+                <EventTypeBurst types={post.eventTypes} onOpenChange={setTypesOpen} compact />
+              )}
+              {post.important && (
+                <View style={styles.importantTag}>
+                  <Ionicons name="alert-circle" size={10} color={Colors.error} />
+                  <Text style={styles.importantTagText}>{t('post.important')}</Text>
+                </View>
+              )}
             </View>
-          </TouchableOpacity>
-          {/* Tag da categoria e, em eventos, os tipos na mesma linha ("Tipo +N",
-              os demais pulam pra fora no hover/toque longo — mesmo do feed) */}
-          <View style={styles.catColumn}>
-            <View style={[styles.catTag, { backgroundColor: catColor + '18' }]}>
-              <Ionicons name={CATEGORY_ICONS[post.category] as any} size={10} color={catColor} />
-              <Text style={[styles.catText, { color: catColor }]}>
-                {t(`categories.${post.category}`)}
-              </Text>
-            </View>
-            {post.category === 'evento' && !!post.eventTypes?.length && (
-              <EventTypeBurst types={post.eventTypes} onOpenChange={setTypesOpen} compact />
-            )}
           </View>
           <TouchableOpacity
             style={styles.iconBtn}
@@ -792,13 +807,34 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
 
   post: { paddingHorizontal: 16, paddingTop: 14 },
   authorRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 },
-  authorRowLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 },
+  authorCol: { flex: 1, minWidth: 0, gap: 5 },
+  authorNameLink: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1, minWidth: 0 },
+  catRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
+  importantBar: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 3,
+    backgroundColor: Colors.error,
+    borderTopRightRadius: 2,
+    borderBottomRightRadius: 2,
+  },
+  importantTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: Colors.error + '15',
+  },
+  importantTagText: { fontSize: 11, fontWeight: '700', color: Colors.error },
   avatar: { width: 44, height: 44, borderRadius: 22 },
   authorNameRow: { flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 },
   authorName: { fontSize: 15, fontWeight: '700', color: Colors.text, flexShrink: 1 },
   authorUsername: { fontSize: 13, color: Colors.textTertiary, fontWeight: '500', flexShrink: 1 },
   time: { fontSize: 12, color: Colors.textTertiary, marginTop: 1 },
-  catColumn: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '55%' },
   eventSchedule: { marginTop: 2, marginBottom: 14 },
   catTag: {
     flexDirection: 'row',

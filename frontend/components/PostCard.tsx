@@ -1,7 +1,8 @@
-import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Image, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Palette } from '../constants/Colors';
+import { DESKTOP_BREAKPOINT } from '../constants/config';
 import { Post, CATEGORY_ICONS } from '../data/mock';
 import { trackClick } from '../lib/analytics';
 import { api } from '../lib/api';
@@ -12,6 +13,7 @@ import { useTheme, useThemedStyles } from '../lib/theme';
 import { useT } from '../lib/i18n';
 import { activeLocale } from '../lib/time';
 import ActionMenu from './ActionMenu';
+import BlockUserModal from './BlockUserModal';
 import ConfirmModal from './ConfirmModal';
 import HoverTime from './HoverTime';
 import MentionText from './MentionText';
@@ -31,6 +33,7 @@ import SharedCommentPreview from './SharedCommentPreview';
 import SharedPostPreview from './SharedPostPreview';
 import SharedAdPreview from './SharedAdPreview';
 import { LikeHeart } from './LikeHeart';
+import { postPath, profilePath } from '../lib/routes';
 
 interface PostCardProps {
   post: Post;
@@ -38,9 +41,12 @@ interface PostCardProps {
   // Chamado após excluir o post com sucesso (menu de ações, só no próprio post)
   // — quem renderiza a lista remove o item localmente.
   onDeleted?: (postId: string) => void;
+  // Chamado após bloquear o autor pelo menu de ações — quem renderiza a lista
+  // tira os posts dele. Sem isso, cai no `onDeleted` (some só este post).
+  onAuthorBlocked?: (authorId: string) => void;
 }
 
-export default function PostCard({ post, onPress, onDeleted }: PostCardProps) {
+export default function PostCard({ post, onPress, onDeleted, onAuthorBlocked }: PostCardProps) {
   const { t } = useT();
   const Colors = useTheme();
   const styles = useThemedStyles(makeStyles);
@@ -54,6 +60,7 @@ export default function PostCard({ post, onPress, onDeleted }: PostCardProps) {
   const [menuVisible, setMenuVisible] = useState(false);
   const [repostMenuVisible, setRepostMenuVisible] = useState(false);
   const [reportVisible, setReportVisible] = useState(false);
+  const [blockVisible, setBlockVisible] = useState(false);
   const [confirmDeleteVisible, setConfirmDeleteVisible] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const catColor = Colors.category[post.category] ?? Colors.primary;
@@ -61,6 +68,10 @@ export default function PostCard({ post, onPress, onDeleted }: PostCardProps) {
   const [quotedAd, setQuotedAd] = useState<Ad | null>(null);
   const cardRef = useRef<View>(null);
   useInViewPostImpression(cardRef, post.id);
+  // Mobile: só nome e tags ficam ao lado do avatar; do título pra baixo o
+  // conteúdo usa a largura toda (o recuo da coluna do avatar custava ~60px).
+  const { width } = useWindowDimensions();
+  const isWide = width >= DESKTOP_BREAKPOINT;
 
   useEffect(() => {
     if (post.quotedAdId == null) {
@@ -70,9 +81,9 @@ export default function PostCard({ post, onPress, onDeleted }: PostCardProps) {
     adsApi.getAdById(post.quotedAdId).then(setQuotedAd).catch(() => setQuotedAd(null));
   }, [post.quotedAdId]);
 
-  const openPost = () => router.push(`/${post.author.username}/post/${post.publicId}` as any);
+  const openPost = () => router.push(postPath(post.author.username, post.publicId) as any);
   // Comentar abre o post já com o campo de comentário em foco.
-  const openComments = () => router.push(`/${post.author.username}/post/${post.publicId}?comment=1` as any);
+  const openComments = () => router.push(`${postPath(post.author.username, post.publicId)}?comment=1` as any);
   // Tags do evento abertas: a linha sobe por cima do título/texto abaixo
   // (que vêm depois no DOM e pintariam por cima das tags que descem).
   const [typesOpen, setTypesOpen] = useState(false);
@@ -127,7 +138,7 @@ export default function PostCard({ post, onPress, onDeleted }: PostCardProps) {
     if (post.repostedBy) {
       (onPress ?? openPost)();
     } else {
-      router.push(`/user/${post.author.username}` as any);
+      router.push(profilePath(post.author.username) as any);
     }
   };
 
@@ -145,6 +156,99 @@ export default function PostCard({ post, onPress, onDeleted }: PostCardProps) {
     }
   };
 
+  // Do título pra baixo — ao lado do avatar no desktop, embaixo dele no mobile.
+  const body = (
+    <>
+      {/* Expirado / Vendido / Encontrado */}
+      <PostStatusBanner status={getPostStatus(post)} />
+
+      {/* Title */}
+      {post.title && (
+        <MentionText style={styles.title}>{post.title}</MentionText>
+      )}
+
+      {/* Body — mensagem passou a ser opcional em Vendas (ver publish.tsx) */}
+      {!!post.content && (
+        <MentionText style={styles.body} numberOfLines={4}>{post.content}</MentionText>
+      )}
+
+      {/* Enquete */}
+      {post.poll && <PollBlock poll={post.poll} postId={post.id} />}
+
+      {/* Campos específicos por categoria */}
+      <PostDetails post={post} styles={styles} Colors={Colors} />
+
+      {/* Presença ("Quero ir" / "Vou") */}
+      <EventAttendance
+        key={`${post.id}:${post.myAttendance}:${post.goingCount}:${post.interestedCount}`}
+        post={post}
+        spaced={!!post.media?.length}
+      />
+
+      {/* Fotos */}
+      {!!post.media?.length && (
+        <PostMediaGallery
+          media={post.media}
+          post={post}
+          onLikeChange={(nextLiked, nextCount) => {
+            setLiked(nextLiked);
+            setLikesCount(nextCount);
+          }}
+        />
+      )}
+
+      {/* Citação (repost com comentário, estilo Twitter) */}
+      {post.quotedComment ? (
+        <SharedCommentPreview comment={post.quotedComment} />
+      ) : post.quotedPost ? (
+        <SharedPostPreview post={post.quotedPost} />
+      ) : quotedAd ? (
+        <SharedAdPreview ad={quotedAd} />
+      ) : null}
+
+      {/* Actions */}
+      <View style={styles.actions}>
+        <TouchableOpacity style={styles.actionBtn} onPress={toggleLike}>
+          <LikeHeart liked={liked} size={18} />
+          <Text style={[styles.actionCount, liked && { color: Colors.error }]}>
+            {likesCount}
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity style={styles.actionBtn} onPress={openComments}>
+          <Ionicons name="chatbubble-outline" size={17} color={Colors.textTertiary} />
+          <Text style={styles.actionCount}>{post.commentsCount}</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity style={styles.actionBtn} onPress={() => setRepostMenuVisible(true)}>
+          <Ionicons
+            name="repeat-outline"
+            size={19}
+            color={reposted ? Colors.primary : Colors.textTertiary}
+          />
+          <Text style={[styles.actionCount, reposted && { color: Colors.primary }]}>
+            {sharesCount}
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.actionBtn}
+          onPress={() => router.push(`/forward/${post.id}` as any)}
+        >
+          <Ionicons name="arrow-redo-outline" size={18} color={Colors.textTertiary} />
+        </TouchableOpacity>
+
+        <View
+          style={styles.impressions}
+          accessibilityLabel={t('post.impressions', { count: post.impressionsCount ?? 0 })}
+        >
+          <Ionicons name="eye-outline" size={16} color={Colors.textTertiary} />
+          <Text style={styles.actionCount}>{formatCompactNumber(post.impressionsCount ?? 0)}</Text>
+        </View>
+      </View>
+    </>
+  );
+
   return (
     <>
     <TouchableOpacity ref={cardRef} style={styles.row} onPress={onPress ?? openPost} activeOpacity={0.92} focusable={false}>
@@ -156,7 +260,7 @@ export default function PostCard({ post, onPress, onDeleted }: PostCardProps) {
       {!!post.repostedBy && (
         <TouchableOpacity
           style={styles.repostBanner}
-          onPress={() => router.push(`/user/${post.repostedBy!.username}` as any)}
+          onPress={() => router.push(profilePath(post.repostedBy!.username) as any)}
           activeOpacity={0.7}
           focusable={false}
         >
@@ -169,7 +273,7 @@ export default function PostCard({ post, onPress, onDeleted }: PostCardProps) {
         </TouchableOpacity>
       )}
 
-      <View style={styles.contentRow}>
+      <View style={[styles.contentRow, typesOpen && styles.raised]}>
       {/* Left col: avatar */}
       <TouchableOpacity style={styles.leftCol} onPress={goToAuthorOrPost} activeOpacity={0.8} focusable={false}>
         <View style={styles.avatarWrapper}>
@@ -188,7 +292,7 @@ export default function PostCard({ post, onPress, onDeleted }: PostCardProps) {
             {!!post.author.username && (
               <Text style={styles.authorUsername} numberOfLines={1}>@{post.author.username}</Text>
             )}
-            {post.authorIsResident && <ResidentBadge />}
+            {post.authorIsResident && <ResidentBadge compact={!isWide} neighborhood={post.neighborhood} />}
             <Text style={styles.dot}>·</Text>
             <HoverTime iso={post.createdAt} style={styles.time} />
             {!!post.distance && (
@@ -229,86 +333,10 @@ export default function PostCard({ post, onPress, onDeleted }: PostCardProps) {
           )}
         </View>
 
-        {/* Expirado / Vendido / Encontrado */}
-        <PostStatusBanner status={getPostStatus(post)} />
-
-        {/* Title */}
-        {post.title && (
-          <MentionText style={styles.title}>{post.title}</MentionText>
-        )}
-
-        {/* Body — mensagem passou a ser opcional em Vendas (ver publish.tsx) */}
-        {!!post.content && (
-          <MentionText style={styles.body} numberOfLines={4}>{post.content}</MentionText>
-        )}
-
-        {/* Enquete */}
-        {post.poll && <PollBlock poll={post.poll} postId={post.id} />}
-
-        {/* Campos específicos por categoria */}
-        <PostDetails post={post} styles={styles} Colors={Colors} />
-
-        {/* Presença ("Quero ir" / "Vou") */}
-        <EventAttendance
-          key={`${post.id}:${post.myAttendance}:${post.goingCount}:${post.interestedCount}`}
-          post={post}
-          spaced={!!post.media?.length}
-        />
-
-        {/* Fotos */}
-        {!!post.media?.length && <PostMediaGallery media={post.media} />}
-
-        {/* Citação (repost com comentário, estilo Twitter) */}
-        {post.quotedComment ? (
-          <SharedCommentPreview comment={post.quotedComment} />
-        ) : post.quotedPost ? (
-          <SharedPostPreview post={post.quotedPost} />
-        ) : quotedAd ? (
-          <SharedAdPreview ad={quotedAd} />
-        ) : null}
-
-        {/* Actions */}
-        <View style={styles.actions}>
-          <TouchableOpacity style={styles.actionBtn} onPress={toggleLike}>
-            <LikeHeart liked={liked} size={18} />
-            <Text style={[styles.actionCount, liked && { color: Colors.error }]}>
-              {likesCount}
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.actionBtn} onPress={openComments}>
-            <Ionicons name="chatbubble-outline" size={17} color={Colors.textTertiary} />
-            <Text style={styles.actionCount}>{post.commentsCount}</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.actionBtn} onPress={() => setRepostMenuVisible(true)}>
-            <Ionicons
-              name="repeat-outline"
-              size={19}
-              color={reposted ? Colors.primary : Colors.textTertiary}
-            />
-            <Text style={[styles.actionCount, reposted && { color: Colors.primary }]}>
-              {sharesCount}
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.actionBtn}
-            onPress={() => router.push(`/forward/${post.id}` as any)}
-          >
-            <Ionicons name="arrow-redo-outline" size={18} color={Colors.textTertiary} />
-          </TouchableOpacity>
-
-          <View
-            style={styles.impressions}
-            accessibilityLabel={t('post.impressions', { count: post.impressionsCount ?? 0 })}
-          >
-            <Ionicons name="eye-outline" size={16} color={Colors.textTertiary} />
-            <Text style={styles.actionCount}>{formatCompactNumber(post.impressionsCount ?? 0)}</Text>
-          </View>
-        </View>
+        {isWide && body}
       </View>
       </View>
+      {!isWide && body}
     </TouchableOpacity>
 
     <ActionMenu
@@ -333,8 +361,25 @@ export default function PostCard({ post, onPress, onDeleted }: PostCardProps) {
                 destructive: true,
                 onPress: () => setReportVisible(true),
               },
+              {
+                key: 'block',
+                label: t('block.menuBlock', { username: post.author.username }),
+                icon: 'ban-outline',
+                destructive: true,
+                onPress: () => setBlockVisible(true),
+              },
             ]
       }
+    />
+    <BlockUserModal
+      user={{ id: post.author.id, name: post.author.name, isBlocked: false }}
+      visible={blockVisible}
+      onClose={() => setBlockVisible(false)}
+      onChange={(isBlocked) => {
+        if (!isBlocked) return;
+        if (onAuthorBlocked) onAuthorBlocked(post.author.id);
+        else onDeleted?.(post.id);
+      }}
     />
     <ActionMenu
       visible={repostMenuVisible}
@@ -476,7 +521,9 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 14,
     paddingBottom: 2,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    // 1 e não hairlineWidth: no Android de alta densidade o hairline vira
+    // ~0,3dp e a divisão entre posts quase some (na web os dois dão 1px).
+    borderBottomWidth: 1,
     borderBottomColor: Colors.border,
     position: 'relative',
   },

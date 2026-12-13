@@ -7,6 +7,8 @@
     "done": "Concluir",
     "retry": "Tentar novamente",
     "resident": "Morador",
+    "residentOf": "Esse usuário é morador de {{neighborhood}}.",
+    "residentHere": "Esse usuário é morador deste bairro.",
     "search": "Buscar...",
     "searching": "Buscando…",
     "confirm": "Confirmar",

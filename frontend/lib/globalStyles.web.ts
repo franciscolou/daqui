@@ -299,6 +299,11 @@ if (typeof document !== 'undefined') {
           display: none !important;
         }
 
+        /* "Apenas não vendidos" (feed, categoria Vendas): mesmo caso. */
+        #sale-hide-sold-no-hover::after {
+          display: none !important;
+        }
+
         /* Fotos e vídeos enviados em DMs/grupos já comunicam o clique pelo
            próprio conteúdo e não devem receber a película global de hover. */
         [id^="chat-media-no-hover-"]::after {
