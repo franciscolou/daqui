@@ -12,6 +12,7 @@ import {
   Modal,
   Pressable,
   Linking,
+  Animated,
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -42,7 +43,10 @@ import MobileMenu from '../../components/MobileMenu';
 import ChatView, { ChatTarget } from '../../components/ChatView';
 import { CONTENT_MAX_W } from '../../components/WideLayout';
 import { useT } from '../../lib/i18n';
+import { onNewConversationRequest, useHideTabFab } from '../../lib/tabFab';
+import { foldText } from '../../lib/text';
 import { ListRowSkeleton } from '../../components/Skeleton';
+import { ROUND_ICON_HIT } from '../../lib/iconHit';
 
 const LEFT_W = 220;
 const MIDDLE_W = 360;
@@ -71,6 +75,10 @@ export default function MessagesScreen() {
   const [displayInbox, setDisplayInbox] = useState<InboxItem[]>([]);
   const [adViewerId, setAdViewerId] = useState<string | undefined>(undefined);
   const [newConvOpen, setNewConvOpen] = useState(false);
+  // Botão flutuante das abas (celular): em Mensagens ele abre a nova conversa.
+  useEffect(() => onNewConversationRequest(() => setNewConvOpen(true)), []);
+  // Conversa aberta no celular: o botão cobriria o campo de texto.
+  useHideTabFab(!isWide && !!selected);
   const [neighbors, setNeighbors] = useState<User[]>([]);
 
   const [search, setSearch] = useState('');
@@ -256,10 +264,13 @@ export default function MessagesScreen() {
       <View style={styles.listHeaderTop}>
         <Text style={styles.listTitle}>{t('messages.title')}</Text>
         <View style={styles.headerActions}>
-          <TouchableOpacity style={styles.composeBtn} activeOpacity={0.85} onPress={() => setNewConvOpen(true)}>
-            <Ionicons name="create-outline" size={18} color="#fff" />
-            <Text style={styles.composeBtnText}>{t('messages.new')}</Text>
-          </TouchableOpacity>
+          {/* No celular, "nova conversa" é o botão flutuante (lib/tabFab). */}
+          {isWide && (
+            <TouchableOpacity style={styles.composeBtn} activeOpacity={0.85} onPress={() => setNewConvOpen(true)}>
+              <Ionicons name="create-outline" size={18} color="#fff" />
+              <Text style={styles.composeBtnText}>{t('messages.new')}</Text>
+            </TouchableOpacity>
+          )}
           {!isWide && <MobileMenu inline />}
         </View>
       </View>
@@ -335,7 +346,9 @@ export default function MessagesScreen() {
             ) : null
           }
           ListEmptyComponent={
-            loading ? (
+            // Conversas em mãos mas a lista ainda vazia: a intercalação de
+            // anúncios (efeito assíncrono acima) ainda não terminou.
+            loading || (!searching && filteredInbox.length > 0) ? (
               <ListRowSkeleton trailing />
             ) : searching ? null : (
               <View style={styles.empty}>
@@ -391,6 +404,7 @@ export default function MessagesScreen() {
       )}
 
       <NewConversationModal
+        key={newConvOpen ? 'open' : 'closed'}
         visible={newConvOpen}
         neighbors={neighbors}
         onClose={() => setNewConvOpen(false)}
@@ -613,15 +627,41 @@ function NewConversationModal({
   onCreateGroup: () => void;
 }) {
   const { t } = useT();
+  const { user: me } = useAuth();
   const styles = useThemedStyles(makeStyles);
   const Colors = useTheme();
+  // Busca: os vizinhos que casam aparecem na hora; o resto vem do servidor
+  // (qualquer pessoa, não só do bairro — DM não tem restrição de bairro).
+  const [query, setQuery] = useState('');
+  const [remote, setRemote] = useState<{ q: string; users: User[] }>({ q: '', users: [] });
+  const term = query.trim();
+  useEffect(() => {
+    if (!term) return;
+    const timer = setTimeout(() => {
+      api
+        .search(term, 'users')
+        .then((r) => setRemote({ q: term, users: r.users }))
+        .catch(() => setRemote({ q: term, users: [] }));
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [term]);
+  const results = useMemo(() => {
+    if (!term) return neighbors;
+    const needle = foldText(term);
+    const local = neighbors.filter((u) => foldText(`${u.name} ${u.username}`).includes(needle));
+    const seen = new Set(local.map((u) => u.id));
+    const extra = (remote.q === term ? remote.users : []).filter((u) => !seen.has(u.id) && u.id !== me?.id);
+    return [...local, ...extra];
+  }, [term, neighbors, remote, me?.id]);
+  const searching = !!term && remote.q !== term;
+
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.modalOverlay} onPress={onClose} tabIndex={-1}>
         <Pressable style={styles.modalCard} onPress={() => {}} tabIndex={-1}>
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>{t('messages.newConversation')}</Text>
-            <TouchableOpacity onPress={onClose} hitSlop={8}>
+            <TouchableOpacity style={ROUND_ICON_HIT} onPress={onClose} hitSlop={8}>
               <Ionicons name="close" size={22} color={Colors.textSecondary} />
             </TouchableOpacity>
           </View>
@@ -630,33 +670,88 @@ function NewConversationModal({
             <View style={styles.newGroupIcon}>
               <Ionicons name="people" size={20} color="#fff" />
             </View>
-            <View style={styles.flex}>
-              <Text style={styles.newGroupTitle}>{t('messages.createGroup')}</Text>
-              <Text style={styles.newGroupDesc}>{t('messages.createGroupDesc')}</Text>
-            </View>
+            <Text style={[styles.newGroupTitle, styles.flex]}>{t('messages.createGroup')}</Text>
             <Ionicons name="chevron-forward" size={18} color={Colors.textTertiary} />
           </TouchableOpacity>
 
-          <Text style={styles.modalSection}>{t('messages.neighbors')}</Text>
-          <ScrollView style={styles.modalList} showsVerticalScrollIndicator={false}>
-            {neighbors.length === 0 ? (
-              <Text style={styles.modalEmpty}>{t('messages.noNeighbors')}</Text>
+          <View style={styles.modalSearch}>
+            <Ionicons name="search-outline" size={17} color={Colors.textTertiary} />
+            <TextInput
+              style={styles.searchInput}
+              placeholder={t('messages.searchPeople')}
+              placeholderTextColor={Colors.textTertiary}
+              value={query}
+              onChangeText={setQuery}
+              autoCorrect={false}
+              autoCapitalize="none"
+            />
+            {searching && <ActivityIndicator size="small" color={Colors.textTertiary} />}
+          </View>
+
+          <Text style={styles.modalSection}>{t(term ? 'messages.results' : 'messages.neighbors')}</Text>
+          <ScrollView style={styles.modalList} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+            {results.length === 0 ? (
+              searching ? null : (
+                <Text style={styles.modalEmpty}>{t(term ? 'messages.noPeopleFound' : 'messages.noNeighbors')}</Text>
+              )
             ) : (
-              neighbors.map((u) => (
-                <TouchableOpacity key={u.id} style={styles.neighborRow} activeOpacity={0.8} onPress={() => onPickNeighbor(u)}>
-                  <Image source={{ uri: u.avatar }} style={styles.neighborAvatar} />
-                  <View style={styles.flex}>
-                    <Text style={styles.neighborName} numberOfLines={1}>{u.name}</Text>
-                    <Text style={styles.neighborSub} numberOfLines={1}>@{u.username}</Text>
-                  </View>
-                  <Ionicons name="chatbubble-outline" size={18} color={Colors.textTertiary} />
-                </TouchableOpacity>
-              ))
+              results.map((u) => <NeighborRow key={u.id} user={u} onPress={() => onPickNeighbor(u)} />)
             )}
           </ScrollView>
         </Pressable>
       </Pressable>
     </Modal>
+  );
+}
+
+// Linha de pessoa no "Nova conversa": no hover (web), o balãozinho vira uma
+// seta pra direita — um sai encolhendo/girando enquanto o outro entra
+// deslizando, no mesmo lugar.
+function NeighborRow({ user, onPress }: { user: User; onPress: () => void }) {
+  const styles = useThemedStyles(makeStyles);
+  const Colors = useTheme();
+  const [hover] = useState(() => new Animated.Value(0));
+  const to = (v: number) => Animated.timing(hover, { toValue: v, duration: 160, useNativeDriver: true }).start();
+  return (
+    <Pressable
+      style={({ pressed }) => [styles.neighborRow, pressed && styles.neighborRowPressed]}
+      onPress={onPress}
+      onHoverIn={() => to(1)}
+      onHoverOut={() => to(0)}
+    >
+      <Image source={{ uri: user.avatar }} style={styles.neighborAvatar} />
+      <View style={styles.flex}>
+        <Text style={styles.neighborName} numberOfLines={1}>{user.name}</Text>
+        <Text style={styles.neighborSub} numberOfLines={1}>@{user.username}</Text>
+      </View>
+      <View style={styles.neighborIcon}>
+        <Animated.View
+          style={[
+            styles.neighborIconLayer,
+            {
+              opacity: hover.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
+              transform: [
+                { scale: hover.interpolate({ inputRange: [0, 1], outputRange: [1, 0.5] }) },
+                { rotate: hover.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '-30deg'] }) },
+              ],
+            },
+          ]}
+        >
+          <Ionicons name="chatbubble-outline" size={18} color={Colors.textTertiary} />
+        </Animated.View>
+        <Animated.View
+          style={[
+            styles.neighborIconLayer,
+            {
+              opacity: hover,
+              transform: [{ translateX: hover.interpolate({ inputRange: [0, 1], outputRange: [-8, 0] }) }],
+            },
+          ]}
+        >
+          <Ionicons name="arrow-forward" size={18} color={Colors.primary} />
+        </Animated.View>
+      </View>
+    </Pressable>
   );
 }
 
@@ -843,7 +938,6 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     justifyContent: 'center',
   },
   newGroupTitle: { fontSize: 15, fontWeight: '700', color: Colors.text },
-  newGroupDesc: { fontSize: 12, color: Colors.textTertiary, marginTop: 1 },
   modalSection: {
     fontSize: 12,
     fontWeight: '800',
@@ -853,9 +947,33 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     marginTop: 18,
     marginBottom: 4,
   },
-  modalList: { maxHeight: 320 },
+  // Lista um pouco mais larga que o card (a rolagem corta o que passa dela):
+  // as linhas ganham folga pro realce do hover sem desalinhar com o resto.
+  modalList: { maxHeight: 320, marginHorizontal: -10 },
   modalEmpty: { fontSize: 13, color: Colors.textTertiary, paddingVertical: 14, textAlign: 'center' },
-  neighborRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
+  // Folga em volta: o realce do hover não encosta na foto nem no ícone. O
+  // raio fica no próprio Pressable, senão o realce sai com canto reto.
+  neighborRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+    borderRadius: 14,
+  },
+  neighborRowPressed: { opacity: 0.8 },
+  neighborIcon: { width: 22, height: 22, marginRight: 2 },
+  neighborIconLayer: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
+  modalSearch: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 42,
+    paddingHorizontal: 12,
+    marginTop: 14,
+    borderRadius: 12,
+    backgroundColor: Colors.background,
+  },
   neighborAvatar: { width: 44, height: 44, borderRadius: 14, backgroundColor: Colors.border },
   neighborName: { fontSize: 15, fontWeight: '600', color: Colors.text },
   neighborSub: { fontSize: 12, color: Colors.textTertiary, marginTop: 1 },

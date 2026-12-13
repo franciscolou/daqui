@@ -1,9 +1,12 @@
-import { Tabs } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { View, StyleSheet, TouchableOpacity, Pressable, useWindowDimensions } from 'react-native';
+import { router, Tabs, usePathname } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Animated, View, StyleSheet, TouchableOpacity, Pressable, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useKeyboardHeight } from '../../lib/keyboardInset';
+import { useTabBarHidden } from '../../lib/immersive';
+import { requestNewConversation, useTabFabHidden } from '../../lib/tabFab';
 import { Palette } from '../../constants/Colors';
 import { DESKTOP_BREAKPOINT } from '../../constants/config';
 import { trackClick } from '../../lib/analytics';
@@ -15,14 +18,14 @@ import type { ComponentProps } from 'react';
 
 type BottomTabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
 
-// Ordem da barra inferior (mobile), da esquerda para a direita.
-// 'perfil' fica de fora de propósito — é acessível pelo avatar/menu.
-// 'mapa' também fica de fora — acessível pela barra lateral/menu — para abrir
-// espaço para as notificações aqui embaixo.
+// Ordem da barra inferior (mobile), da esquerda para a direita — o mapa no
+// centro. 'perfil' fica de fora de propósito (acessível pelo avatar/menu), e
+// "novo post" não é aba: é o botão redondo flutuante logo acima da barra, à
+// direita (PublishFab, no TabsLayout).
 const TAB_ITEMS = [
   { name: 'index', labelKey: 'nav.home', icon: 'home-outline', iconActive: 'home' },
   { name: 'search', labelKey: 'nav.search', icon: 'search-outline', iconActive: 'search' },
-  { name: 'publish', labelKey: '', icon: 'add', iconActive: 'add' },
+  { name: 'map', labelKey: 'nav.map', icon: 'map-outline', iconActive: 'map' },
   { name: 'notifications', labelKey: 'nav.notifications', icon: 'notifications-outline', iconActive: 'notifications' },
   { name: 'messages', labelKey: 'nav.messages', icon: 'chatbubbles-outline', iconActive: 'chatbubbles' },
 ] as const;
@@ -31,7 +34,8 @@ function CustomTabBar({
   state,
   navigation,
   onTabChange,
-}: BottomTabBarProps & { onTabChange: () => void }) {
+  onHeight,
+}: BottomTabBarProps & { onTabChange: () => void; onHeight: (height: number) => void }) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const Colors = useTheme();
@@ -39,8 +43,13 @@ function CustomTabBar({
   const { unreadMessages, unreadNotifications } = useRealtime();
   const { trigger } = useScrollToTop();
   const { t } = useT();
+  const keyboardHeight = useKeyboardHeight();
+  const immersive = useTabBarHidden();
 
-  if (width >= DESKTOP_BREAKPOINT) return null;
+  // Teclado aberto (Android): a barra subiria junto com o recuo do
+  // KeyboardInset e roubaria espaço do campo — some até ele fechar. Tela
+  // imersiva (mapa em tela cheia, lib/immersive.ts) também esconde.
+  if (width >= DESKTOP_BREAKPOINT || keyboardHeight > 0 || immersive) return null;
 
   const activeName = state.routes[state.index]?.name;
 
@@ -63,36 +72,17 @@ function CustomTabBar({
   };
 
   return (
-    <View style={[styles.tabBarContainer, { paddingBottom: 10 + insets.bottom }]}>
+    <View
+      style={[styles.tabBarContainer, { paddingBottom: 10 + insets.bottom }]}
+      onLayout={(e) => onHeight(e.nativeEvent.layout.height)}
+    >
       <View style={styles.tabBar}>
         {/* tabIndex={-1} (via cast — RNW aceita, o tipo do RN não declara) tira os
             botões desta barra da regra de hover global (lib/globalStyles.web.ts
             aplica hover a todo div[tabindex="0"]); o hover redondo por item abaixo
-            é local (`hovered` do Pressable), exceto no "Novo post", que não tem
-            hover nenhum. */}
+            é local (`hovered` do Pressable). */}
         {TAB_ITEMS.map((tabItem) => {
           const isFocused = activeName === tabItem.name;
-
-          if (tabItem.name === 'publish') {
-            return (
-              <TouchableOpacity
-                key={tabItem.name}
-                onPress={() => go('publish')}
-                style={styles.publishBtnWrapper}
-                activeOpacity={0.85}
-                {...({ tabIndex: -1 } as any)}
-              >
-                <LinearGradient
-                  colors={Colors.gradient.primary}
-                  style={styles.publishBtn}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                >
-                  <Ionicons name="add" size={28} color="#fff" />
-                </LinearGradient>
-              </TouchableOpacity>
-            );
-          }
 
           const showDot =
             (tabItem.name === 'messages' && unreadMessages > 0) ||
@@ -134,11 +124,22 @@ export default function TabsLayout() {
   const enableTabAnimation = useCallback(() => setAnimateTabChange(true), []);
   const disableTabAnimation = useCallback(() => setAnimateTabChange(false), []);
   const isMobile = width < DESKTOP_BREAKPOINT;
+  // "Novo post" flutua logo acima da barra (que ele não cobre): precisa da
+  // altura dela, e some quando ela some (teclado, tela imersiva) e na
+  // própria tela de publicar.
+  const [barHeight, setBarHeight] = useState(0);
+  const pathname = usePathname();
+  const keyboardHeight = useKeyboardHeight();
+  const immersive = useTabBarHidden();
+  const fabHidden = useTabFabHidden();
+  // Só nas telas principais da barra; em Mensagens vira "nova conversa".
+  const fabScreen = FAB_SCREENS.includes(pathname);
+  const showFab = isMobile && barHeight > 0 && keyboardHeight === 0 && !immersive && !fabHidden && fabScreen;
 
   return (
     <View style={[styles.navigatorBackground, { backgroundColor: Colors.surface }]}>
       <Tabs
-        tabBar={(props) => <CustomTabBar {...props} onTabChange={enableTabAnimation} />}
+        tabBar={(props) => <CustomTabBar {...props} onTabChange={enableTabAnimation} onHeight={setBarHeight} />}
         screenListeners={{ transitionEnd: disableTabAnimation }}
         screenOptions={{
           headerShown: false,
@@ -154,13 +155,75 @@ export default function TabsLayout() {
       >
         <Tabs.Screen name="index" />
         <Tabs.Screen name="search" />
-        <Tabs.Screen name="publish" />
+        <Tabs.Screen name="map" />
         <Tabs.Screen name="notifications" />
         <Tabs.Screen name="messages" />
-        <Tabs.Screen name="map" options={{ href: null }} />
+        <Tabs.Screen name="publish" options={{ href: null }} />
         <Tabs.Screen name="profile" options={{ href: null }} />
       </Tabs>
+      {showFab && <PublishFab bottom={barHeight + 14} chat={pathname === '/messages'} />}
     </View>
+  );
+}
+
+// Rotas das abas da barra inferior em que o botão flutuante aparece.
+const FAB_SCREENS = ['/', '/search', '/map', '/notifications', '/messages'];
+
+// Botão redondo com o gradiente da marca, à direita, logo acima da barra
+// inferior (mobile): "novo post" nas abas, "nova conversa" em Mensagens — o
+// "+" gira e some enquanto o balão com o "+" no canto surge (e vice-versa).
+function PublishFab({ bottom, chat }: { bottom: number; chat: boolean }) {
+  const Colors = useTheme();
+  const styles = useThemedStyles(makeStyles);
+  const { t } = useT();
+  const morph = useRef(new Animated.Value(chat ? 1 : 0)).current;
+  useEffect(() => {
+    Animated.spring(morph, { toValue: chat ? 1 : 0, useNativeDriver: true, speed: 18, bounciness: 6 }).start();
+  }, [chat, morph]);
+  const postStyle = {
+    opacity: morph.interpolate({ inputRange: [0, 0.5], outputRange: [1, 0], extrapolate: 'clamp' }),
+    transform: [
+      { rotate: morph.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '90deg'] }) },
+      { scale: morph.interpolate({ inputRange: [0, 1], outputRange: [1, 0.4] }) },
+    ],
+  };
+  const chatStyle = {
+    opacity: morph.interpolate({ inputRange: [0.5, 1], outputRange: [0, 1], extrapolate: 'clamp' }),
+    transform: [
+      { rotate: morph.interpolate({ inputRange: [0, 1], outputRange: ['-90deg', '0deg'] }) },
+      { scale: morph.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }) },
+    ],
+  };
+  return (
+    <TouchableOpacity
+      style={[styles.fab, { bottom }]}
+      onPress={() => {
+        if (chat) {
+          trackClick('fab_new_conversation');
+          requestNewConversation();
+          return;
+        }
+        trackClick('tab_publish');
+        router.navigate('/publish');
+      }}
+      activeOpacity={0.85}
+      accessibilityLabel={chat ? t('messages.newConversation') : t('nav.newPost')}
+      {...({ tabIndex: -1 } as any)}
+    >
+      <LinearGradient colors={Colors.gradient.primary} style={styles.fabInner} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}>
+        <Animated.View style={[styles.fabIcon, postStyle]}>
+          <Ionicons name="add" size={26} color="#fff" />
+        </Animated.View>
+        <Animated.View style={[styles.fabIcon, chatStyle]}>
+          <View>
+            <Ionicons name="chatbubble" size={21} color="#fff" />
+            <View style={[styles.fabBadge, { borderColor: Colors.primaryDark }]}>
+              <Ionicons name="add" size={11} color={Colors.primary} />
+            </View>
+          </View>
+        </Animated.View>
+      </LinearGradient>
+    </TouchableOpacity>
   );
 }
 
@@ -207,17 +270,32 @@ const makeStyles = (Colors: Palette) => StyleSheet.create({
     borderWidth: 1.5,
     borderColor: Colors.surface,
   },
-  publishBtnWrapper: {
+  fab: {
+    position: 'absolute',
+    right: 16,
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    ...Colors.shadow.lg,
+  },
+  fabInner: {
     flex: 1,
+    borderRadius: 25,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  publishBtn: {
-    width: 54,
-    height: 54,
-    borderRadius: 18,
+  fabIcon: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
+  // "+" no canto de baixo do balão.
+  fabBadge: {
+    position: 'absolute',
+    right: -6,
+    bottom: -4,
+    width: 15,
+    height: 15,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    backgroundColor: '#fff',
     alignItems: 'center',
     justifyContent: 'center',
-    ...Colors.shadow.md,
   },
 });
